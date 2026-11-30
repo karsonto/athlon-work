@@ -15,9 +15,9 @@ public sealed class RoomShareFileTool(
 {
     public ToolDefinition Definition { get; } = new(
         "room_share_file",
-        "Share a file from the host workspace into the LAN chat room so all members can download it. "
+        "Share a workspace file into the LAN chat room so all members can download it. "
             + "Use after creating or editing a document (e.g. Word/docx) that should appear in the room. "
-            + "In cloud sandbox mode the file is fetched from the remote session if it is not on the host yet.",
+            + "In cloud sandbox mode pass a /workspace/... path; the file is fetched from the remote session.",
         ToolSchema.Object()
             .String("path", "Absolute or workspace-relative path of the file to share.", required: true, minLength: 1)
             .String("caption", "Optional short note posted with the file.")
@@ -25,7 +25,8 @@ public sealed class RoomShareFileTool(
 
     public async Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
     {
-        var roomId = RoomAgentTurnScope.Current?.Options.RoomId;
+        var turn = RoomAgentTurnScope.Current?.Options;
+        var roomId = turn?.RoomId;
         if (string.IsNullOrWhiteSpace(roomId))
         {
             return ToolResult.Failure(
@@ -39,11 +40,11 @@ public sealed class RoomShareFileTool(
         }
 
         rawPath = rawPath.Trim();
-        string fullPath;
+        string normalizedPath;
         try
         {
-            fullPath = workspaceGuard.Normalize(rawPath);
-            if (workspaceGuard.HasConfiguredWorkspace && !workspaceGuard.IsInsideWorkspace(fullPath))
+            normalizedPath = workspaceGuard.Normalize(rawPath);
+            if (workspaceGuard.HasConfiguredWorkspace && !workspaceGuard.IsInsideWorkspace(normalizedPath))
             {
                 return ToolResult.Failure(
                     "Outside workspace",
@@ -63,29 +64,44 @@ public sealed class RoomShareFileTool(
             if (binding.IsSsh)
             {
                 var attachment = await sshAttachments
-                    .ShareRemoteFileAsync(roomId, fullPath, caption, cancellationToken)
+                    .ShareRemoteFileAsync(roomId, normalizedPath, caption, cancellationToken)
                     .ConfigureAwait(false);
                 return ToolResult.Success(
                     $"Shared {attachment.FileName} ({attachment.Size} bytes) to the room.");
             }
 
             var room = roomStore.GetRoom(roomId);
-            var workspaceRoot = room?.WorkspaceRoot;
-            await MaterializeFromCloudSandboxIfNeededAsync(
-                    roomId,
-                    room,
-                    fullPath,
-                    workspaceRoot,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            var hostWorkspaceRoot = turn?.HostWorkspaceRoot ?? room?.WorkspaceRoot;
 
-            if (!File.Exists(fullPath))
+            string hostFilePath;
+            if (turn?.UseContainerPaths == true)
+            {
+                hostFilePath = await MaterializeContainerPathAsync(
+                        roomId,
+                        normalizedPath,
+                        hostWorkspaceRoot,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await MaterializeFromCloudSandboxIfNeededAsync(
+                        roomId,
+                        room,
+                        normalizedPath,
+                        hostWorkspaceRoot,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                hostFilePath = normalizedPath;
+            }
+
+            if (string.IsNullOrWhiteSpace(hostFilePath) || !File.Exists(hostFilePath))
             {
                 return ToolResult.Failure("Not found", $"File not found: {rawPath}");
             }
 
             // Reference the workspace file in place — no second copy under rooms/ or user-upload.
-            var localAttachment = roomStore.SaveAttachmentFromPath(roomId, fullPath, workspaceRoot);
+            var localAttachment = roomStore.SaveAttachmentFromPath(roomId, hostFilePath, hostWorkspaceRoot);
 
             var kind = localAttachment.IsImage ? "image" : "file";
             roomStore.AppendMessage(roomId, new RoomMessage
@@ -108,9 +124,57 @@ public sealed class RoomShareFileTool(
     }
 
     /// <summary>
-    /// Cloud Docker sessions are not bind-mounted; host only updates on PullWorkspace (turn end).
-    /// Fetch the single file via gRPC before sharing so mid-turn room_share_file works.
+    /// Cloud container-native path → read via gRPC → write under host sync root for room attachment.
     /// </summary>
+    private async Task<string> MaterializeContainerPathAsync(
+        string roomId,
+        string containerPath,
+        string? hostWorkspaceRoot,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(hostWorkspaceRoot))
+        {
+            throw new InvalidOperationException("云沙箱分享需要本机工作区路径。");
+        }
+
+        if (!RemotePathNormalizer.IsUnderRoot(containerPath, RoomSandboxPathMap.ContainerWorkspaceRoot))
+        {
+            throw new InvalidOperationException("Path must be under /workspace.");
+        }
+
+        var sandbox = sandboxResolver.Resolve(RoomAgentRuntimeModes.CloudSandbox)
+            ?? throw new InvalidOperationException("云沙箱后端不可用。");
+
+        var bytes = await sandbox.ReadFileAsync(roomId, containerPath, cancellationToken).ConfigureAwait(false);
+        if (bytes is null)
+        {
+            if (!await sandbox.PathExistsAsync(roomId, containerPath, cancellationToken).ConfigureAwait(false))
+            {
+                throw new FileNotFoundException("File not found in cloud sandbox.", containerPath);
+            }
+
+            bytes = Array.Empty<byte>();
+        }
+
+        var relative = containerPath.Length == RoomSandboxPathMap.ContainerWorkspaceRoot.Length
+            ? string.Empty
+            : containerPath[(RoomSandboxPathMap.ContainerWorkspaceRoot.Length)..].TrimStart('/');
+        var hostRoot = Path.GetFullPath(hostWorkspaceRoot);
+        var hostPath = string.IsNullOrEmpty(relative)
+            ? hostRoot
+            : Path.GetFullPath(Path.Combine(hostRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+        var dir = Path.GetDirectoryName(hostPath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        await File.WriteAllBytesAsync(hostPath, bytes, cancellationToken).ConfigureAwait(false);
+        return hostPath;
+    }
+
+    /// <summary>Legacy host-path materialize for non-container cloud turns (should be unused).</summary>
     private async Task MaterializeFromCloudSandboxIfNeededAsync(
         string roomId,
         RoomInfo? room,
@@ -147,7 +211,6 @@ public sealed class RoomShareFileTool(
             return;
         }
 
-        // Prefer remote bytes when present so share sees the just-produced cloud file.
         byte[]? bytes;
         try
         {
@@ -160,7 +223,6 @@ public sealed class RoomShareFileTool(
 
         if (bytes is null || bytes.Length == 0)
         {
-            // Empty file is rare but valid; distinguish missing vs empty via PathExists.
             try
             {
                 if (!await sandbox.PathExistsAsync(roomId, containerPath, cancellationToken).ConfigureAwait(false))

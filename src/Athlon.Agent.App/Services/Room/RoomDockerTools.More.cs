@@ -37,8 +37,13 @@ internal sealed class RoomDockerApplyPatchTool(IRoomSandboxBackend sandbox, Work
         }
 
         var roomId = RoomDockerToolFactory.RequireRoomId();
-        var map = RoomAgentTurnScope.Current?.Options.PathMap
-            ?? throw new InvalidOperationException("Sandbox path map missing.");
+        var useContainerPaths = RoomDockerToolFactory.UseContainerPaths;
+        var map = useContainerPaths ? null : RoomAgentTurnScope.Current?.Options.PathMap;
+        if (!useContainerPaths && map is null)
+        {
+            throw new InvalidOperationException("Sandbox path map missing.");
+        }
+
         var applied = new List<string>();
 
         foreach (var file in files)
@@ -50,10 +55,23 @@ internal sealed class RoomDockerApplyPatchTool(IRoomSandboxBackend sandbox, Work
                 continue;
             }
 
-            var containerPath = map.ToContainer(hostPath);
-            if (containerPath is null)
+            string? containerPath;
+            if (useContainerPaths)
             {
-                return ToolResult.Failure("Outside sandbox mounts", hostPath);
+                containerPath = hostPath;
+                if (!RemotePathNormalizer.IsUnderRoot(containerPath, RoomSandboxPathMap.ContainerWorkspaceRoot)
+                    && !RemotePathNormalizer.IsUnderRoot(containerPath, RoomSandboxPathMap.ContainerSkillsRoot))
+                {
+                    return ToolResult.Failure("Outside sandbox mounts", hostPath);
+                }
+            }
+            else
+            {
+                containerPath = map!.ToContainer(hostPath);
+                if (containerPath is null)
+                {
+                    return ToolResult.Failure("Outside sandbox mounts", hostPath);
+                }
             }
 
             var existingBytes = await sandbox.ReadFileAsync(roomId, containerPath, cancellationToken)
@@ -127,11 +145,12 @@ internal sealed class RoomDockerGrepFilesTool(IRoomSandboxBackend sandbox, Works
             return ToolResult.Failure("grep failed", result.Stderr);
         }
 
-        var map = RoomAgentTurnScope.Current?.Options.PathMap;
+        var useContainerPaths = RoomDockerToolFactory.UseContainerPaths;
+        var map = useContainerPaths ? null : RoomAgentTurnScope.Current?.Options.PathMap;
         var lines = new List<string>();
         foreach (var line in result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            if (map is null)
+            if (useContainerPaths || map is null)
             {
                 lines.Add(line);
                 continue;
@@ -211,13 +230,19 @@ internal sealed class RoomDockerGlobFilesTool(IRoomSandboxBackend sandbox, Works
             return ToolResult.Failure("glob failed", result.Stderr);
         }
 
-        var map = RoomAgentTurnScope.Current?.Options.PathMap;
+        var useContainerPaths = RoomDockerToolFactory.UseContainerPaths;
+        var map = useContainerPaths ? null : RoomAgentTurnScope.Current?.Options.PathMap;
         var lines = result.Stdout
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line =>
             {
                 var rel = line.StartsWith("./", StringComparison.Ordinal) ? line[2..] : line.TrimStart('.');
                 var cPath = containerRoot.TrimEnd('/') + "/" + rel.TrimStart('/');
+                if (useContainerPaths)
+                {
+                    return RoomDockerToolFactory.HostDisplay(cPath);
+                }
+
                 var host = map?.ToHost(cPath) ?? Path.Combine(hostRoot, rel.Replace('/', Path.DirectorySeparatorChar));
                 return RoomDockerToolFactory.HostDisplay(host);
             })
@@ -279,16 +304,30 @@ internal sealed class RoomDockerExecuteCommandTool(
             return error;
         }
 
-        var map = RoomAgentTurnScope.Current?.Options.PathMap;
-        if (map is null)
+        string? containerCwd;
+        if (RoomDockerToolFactory.UseContainerPaths)
         {
-            return ToolResult.Failure("Sandbox path map missing", "Room sandbox path map is not configured.");
+            containerCwd = hostCwd;
+            if (!RemotePathNormalizer.IsUnderRoot(containerCwd, RoomSandboxPathMap.ContainerWorkspaceRoot)
+                && !RemotePathNormalizer.IsUnderRoot(containerCwd, RoomSandboxPathMap.ContainerSkillsRoot)
+                && !guard.IsAllowedExecuteCommandWorkingDirectory(containerCwd))
+            {
+                return ToolResult.Failure("Outside sandbox mounts", hostCwd);
+            }
         }
-
-        var containerCwd = map.ToContainer(hostCwd);
-        if (containerCwd is null)
+        else
         {
-            return ToolResult.Failure("Outside sandbox mounts", hostCwd);
+            var map = RoomAgentTurnScope.Current?.Options.PathMap;
+            if (map is null)
+            {
+                return ToolResult.Failure("Sandbox path map missing", "Room sandbox path map is not configured.");
+            }
+
+            containerCwd = map.ToContainer(hostCwd);
+            if (containerCwd is null)
+            {
+                return ToolResult.Failure("Outside sandbox mounts", hostCwd);
+            }
         }
 
         var timeoutSeconds = Math.Clamp(
@@ -394,22 +433,31 @@ internal sealed class RoomDockerLoadSkillTool(
             return ToolResult.Failure("Skill load failed", ex.Message);
         }
 
-        var map = RoomAgentTurnScope.Current?.Options.PathMap;
-        if (map is null)
-        {
-            return ToolResult.Failure("Sandbox path map missing", "Room sandbox path map is not configured.");
-        }
-
         var hostSkillDir = skill.SkillDirectory;
         if (string.IsNullOrWhiteSpace(hostSkillDir))
         {
             return ToolResult.Failure("Skill load failed", $"Skill '{skillId}' has no files directory.");
         }
 
-        var containerSkillDir = map.ToContainer(Path.GetFullPath(hostSkillDir));
-        if (containerSkillDir is null)
+        string? containerSkillDir;
+        if (RoomDockerToolFactory.UseContainerPaths)
         {
-            // Skill may live under paths.SkillsPath — ensure map covers it
+            containerSkillDir = MapHostSkillsDirToContainer(hostSkillDir, paths.SkillsPath);
+            if (containerSkillDir is null)
+            {
+                return ToolResult.Failure(
+                    "Skill outside sandbox mounts",
+                    $"Skill directory is not under mounted skills root ({paths.SkillsPath}).");
+            }
+        }
+        else
+        {
+            var map = RoomAgentTurnScope.Current?.Options.PathMap;
+            if (map is null)
+            {
+                return ToolResult.Failure("Sandbox path map missing", "Room sandbox path map is not configured.");
+            }
+
             containerSkillDir = map.ToContainer(Path.GetFullPath(hostSkillDir));
             if (containerSkillDir is null)
             {
@@ -457,6 +505,33 @@ internal sealed class RoomDockerLoadSkillTool(
         }
 
         return ToolResult.Success($"Loaded skill resource from {skillId}", sb.ToString());
+    }
+
+    private static string? MapHostSkillsDirToContainer(string hostSkillDir, string hostSkillsRoot)
+    {
+        try
+        {
+            var full = Path.GetFullPath(hostSkillDir);
+            var root = Path.GetFullPath(hostSkillsRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var relative = Path.GetRelativePath(root, full).Replace('\\', '/');
+            if (relative is "." or "")
+            {
+                return RoomSandboxPathMap.ContainerSkillsRoot;
+            }
+
+            return RoomSandboxPathMap.ContainerSkillsRoot + "/" + relative.TrimStart('/');
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string NormalizeResourcePath(string path)

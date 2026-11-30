@@ -48,6 +48,9 @@ public static class RoomDockerToolFactory
         ];
     }
 
+    internal static bool UseContainerPaths =>
+        RoomAgentTurnScope.Current?.Options.UseContainerPaths == true;
+
     internal static bool TryResolveContainerPath(
         ToolInvocation invocation,
         WorkspaceGuard guard,
@@ -66,6 +69,19 @@ public static class RoomDockerToolFactory
                 requireInsideWorkspace))
         {
             return false;
+        }
+
+        if (UseContainerPaths)
+        {
+            if (!IsAllowedContainerPath(hostPath, requireInsideWorkspace, guard))
+            {
+                error = ToolResult.Failure("Outside sandbox mounts", hostPath);
+                return false;
+            }
+
+            containerPath = hostPath;
+            error = ToolResult.Success("OK");
+            return true;
         }
 
         var map = RoomAgentTurnScope.Current?.Options.PathMap;
@@ -119,6 +135,19 @@ public static class RoomDockerToolFactory
             return false;
         }
 
+        if (UseContainerPaths)
+        {
+            if (!IsAllowedContainerPath(hostPath, requireInsideWorkspace, guard))
+            {
+                error = ToolResult.Failure("Outside sandbox mounts", hostPath);
+                return false;
+            }
+
+            containerPath = hostPath;
+            error = ToolResult.Success("OK");
+            return true;
+        }
+
         var map = RoomAgentTurnScope.Current?.Options.PathMap;
         if (map is null)
         {
@@ -144,6 +173,22 @@ public static class RoomDockerToolFactory
         return true;
     }
 
+    private static bool IsAllowedContainerPath(string path, bool requireInsideWorkspace, WorkspaceGuard guard)
+    {
+        if (RemotePathNormalizer.IsUnderRoot(path, RoomSandboxPathMap.ContainerWorkspaceRoot))
+        {
+            return true;
+        }
+
+        if (!requireInsideWorkspace
+            && RemotePathNormalizer.IsUnderRoot(path, RoomSandboxPathMap.ContainerSkillsRoot))
+        {
+            return true;
+        }
+
+        return guard.IsAllowedExecuteCommandWorkingDirectory(path);
+    }
+
     internal static string RequireRoomId()
     {
         var id = RoomAgentTurnScope.Current?.Options.RoomId;
@@ -155,7 +200,9 @@ public static class RoomDockerToolFactory
         return id;
     }
 
-    internal static string HostDisplay(string hostPath) => ToolPathNormalizer.ForModel(hostPath);
+    /// <summary>Model-facing path display (host or container depending on turn mode).</summary>
+    internal static string HostDisplay(string path) =>
+        UseContainerPaths ? RemotePathNormalizer.ForModel(path) : ToolPathNormalizer.ForModel(path);
 }
 
 internal sealed class RoomDockerFileListTool(IRoomSandboxBackend sandbox, WorkspaceGuard guard)

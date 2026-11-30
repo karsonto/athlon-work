@@ -98,7 +98,16 @@ internal sealed class RoomDockerBrowserNavigateTool(IRoomSandboxBackend sandbox)
     private static string NormalizeNavigateUrl(string raw)
     {
         var url = raw.Trim();
-        var map = RoomAgentTurnScope.Current?.Options.PathMap;
+        var useContainerPaths = RoomDockerToolFactory.UseContainerPaths;
+        var map = useContainerPaths ? null : RoomAgentTurnScope.Current?.Options.PathMap;
+
+        // Container-native absolute path → file:///workspace/...
+        if (useContainerPaths
+            && url.StartsWith('/')
+            && !url.Contains("://", StringComparison.Ordinal))
+        {
+            return "file://" + RemotePathNormalizer.Collapse(url);
+        }
 
         // Host absolute path → file:///workspace/...
         if (map is not null

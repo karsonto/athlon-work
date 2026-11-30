@@ -11,7 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ATHLON_CHROME_BIN=chromium \
     ATHLON_CDP=http://127.0.0.1:9222 \
     ATHLON_CHROME_PROFILE=/tmp/athlon-chrome \
-    HOME=/tmp/athlon-home
+    HOME=/tmp/athlon-home \
+    MPLBACKEND=Agg
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -38,7 +39,16 @@ RUN apt-get update \
     && curl -fsSL "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u432-b06/OpenJDK8U-jdk_${jdk_arch}_linux_hotspot_8u432b06.tar.gz" \
         | tar -xz -C /opt/java \
     && ln -s /opt/java/jdk8u432-b06 /opt/java/openjdk \
-    && pip install --no-cache-dir numpy pandas openpyxl python-docx Pillow websocket-client \
+    && pip install --no-cache-dir \
+        numpy pandas scipy matplotlib seaborn scikit-learn statsmodels sympy \
+        plotly tabulate duckdb \
+        openpyxl xlsxwriter python-docx python-pptx reportlab \
+        pypdf pdfplumber Pillow opencv-python-headless \
+        requests httpx beautifulsoup4 lxml \
+        pyyaml pydantic orjson jsonschema jinja2 markdown \
+        python-dateutil pytz tqdm rich tenacity \
+        aiohttp aiofiles websockets websocket-client \
+        fastapi uvicorn flask \
     && useradd --create-home --uid 10001 --shell /bin/bash athlon \
     && mkdir -p /workspace /skills /tmp/athlon /tmp/athlon-home /tmp/athlon-chrome \
     && chown -R athlon:athlon /workspace /tmp/athlon /tmp/athlon-home /tmp/athlon-chrome /opt/athlon \

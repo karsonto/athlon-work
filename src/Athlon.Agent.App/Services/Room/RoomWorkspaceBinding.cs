@@ -148,7 +148,7 @@ public readonly record struct RoomWorkspaceBinding(
     {
         _ = roomId;
         const string folder = "user-upload";
-        if (kind == WorkspaceKind.Ssh)
+        if (WorkspaceKinds.UsesUnixPaths(kind))
         {
             return RemotePathNormalizer.Combine(
                 RemotePathNormalizer.NormalizeRoot(workspaceRoot),
@@ -160,7 +160,7 @@ public readonly record struct RoomWorkspaceBinding(
 
     private static bool RootsEqual(string configured, string candidate, WorkspaceKind kind)
     {
-        if (kind == WorkspaceKind.Ssh)
+        if (WorkspaceKinds.UsesUnixPaths(kind))
         {
             return string.Equals(
                 RemotePathNormalizer.NormalizeRoot(configured),

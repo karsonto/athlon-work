@@ -39,7 +39,7 @@ public sealed class WorkspaceGuard(
             return false;
         }
 
-        if (CurrentKind == WorkspaceKind.Ssh)
+        if (WorkspaceKinds.UsesUnixPaths(CurrentKind))
         {
             if (!TryGetWorkspaceRootInternal(out var remoteRoot))
             {
@@ -69,6 +69,11 @@ public sealed class WorkspaceGuard(
             return false;
         }
 
+        if (CurrentKind == WorkspaceKind.Container)
+        {
+            return RemotePathNormalizer.IsUnderRoot(path, "/skills");
+        }
+
         if (string.IsNullOrWhiteSpace(paths.SkillsPath))
         {
             return false;
@@ -79,9 +84,9 @@ public sealed class WorkspaceGuard(
 
     public string Normalize(string path, string? cwd = null)
     {
-        if (CurrentKind == WorkspaceKind.Ssh)
+        if (WorkspaceKinds.UsesUnixPaths(CurrentKind))
         {
-            return NormalizeRemote(path, cwd);
+            return NormalizeUnix(path, cwd);
         }
 
         path = ToolPathNormalizer.ForModel(path);
@@ -102,9 +107,15 @@ public sealed class WorkspaceGuard(
         return Path.GetFullPath(Path.Combine(fallbackBase, path));
     }
 
-    private string NormalizeRemote(string path, string? cwd)
+    private string NormalizeUnix(string path, string? cwd)
     {
         path = RemotePathNormalizer.ForModel(path);
+        // Host drive-letter paths must not be treated as relative under /workspace.
+        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
+        {
+            return path;
+        }
+
         if (!TryGetWorkspaceRootInternal(out var remoteRoot))
         {
             return RemotePathNormalizer.Collapse(path.StartsWith('/') ? path : "/" + path);
@@ -180,7 +191,7 @@ public sealed class WorkspaceGuard(
             return false;
         }
 
-        rootPath = configured.WorkspaceKind == WorkspaceKind.Ssh
+        rootPath = WorkspaceKinds.UsesUnixPaths(configured.WorkspaceKind)
             ? RemotePathNormalizer.NormalizeRoot(configured.RootPath)
             : configured.RootPath;
         return true;
@@ -193,7 +204,7 @@ public sealed class WorkspaceGuard(
             yield return workspaceRoot;
         }
 
-        if (!string.IsNullOrWhiteSpace(paths.RootPath) && CurrentKind != WorkspaceKind.Ssh)
+        if (!string.IsNullOrWhiteSpace(paths.RootPath) && !WorkspaceKinds.UsesUnixPaths(CurrentKind))
         {
             yield return paths.RootPath;
         }
@@ -201,7 +212,7 @@ public sealed class WorkspaceGuard(
 
     private static bool RootsEqual(string configuredRoot, string activeRoot, WorkspaceKind kind)
     {
-        if (kind == WorkspaceKind.Ssh)
+        if (WorkspaceKinds.UsesUnixPaths(kind))
         {
             return string.Equals(
                 RemotePathNormalizer.NormalizeRoot(configuredRoot),

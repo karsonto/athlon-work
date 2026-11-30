@@ -1,15 +1,4 @@
-using System.Diagnostics;
-using System.Net.Http.Json;
-using System.Runtime.Versioning;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Athlon.Agent.Core;
-using Athlon.Agent.Core.Compaction;
-using Microsoft.Extensions.DependencyInjection;
-using Serilog;
-using Serilog.Core;
-using Serilog.Events;
 
 namespace Athlon.Agent.Infrastructure;
 
@@ -43,11 +32,11 @@ public sealed class ActiveWorkspaceContext : IActiveWorkspaceContext
 
         Kind = kind;
         WorkspaceId = string.IsNullOrWhiteSpace(workspaceId) ? null : workspaceId.Trim();
-        RootPath = kind == WorkspaceKind.Ssh
+        RootPath = WorkspaceKinds.UsesUnixPaths(kind)
             ? RemotePathNormalizer.NormalizeRoot(rootPath)
             : Path.GetFullPath(rootPath);
         DisplayName = displayName
-            ?? (kind == WorkspaceKind.Ssh
+            ?? (WorkspaceKinds.UsesUnixPaths(kind)
                 ? RemotePathNormalizer.GetFileName(RootPath)
                 : PathUtil.DirectoryName(RootPath));
         IgnorePatterns = ignorePatterns is { Count: > 0 }

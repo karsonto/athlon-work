@@ -329,6 +329,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         var allowList = RoomAgentProfileStore.ResolveToolAllowList(profile);
 
         var runtimeMode = RoomAgentRuntimeModes.Normalize(room?.AgentRuntimeMode);
+        var useContainerPaths = RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode);
+        var hostWorkspaceRoot = workspaceRoot;
         RoomSandboxPathMap? pathMap = null;
         IRoomSandboxBackend? sandboxBackend = null;
         if (RoomAgentRuntimeModes.IsSandbox(runtimeMode))
@@ -339,10 +341,10 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                     "SSH 远程工作区不支持 Docker / 云沙箱，请在房间设置中改为「本地运行」。");
             }
 
-            if (string.IsNullOrWhiteSpace(workspaceRoot))
+            if (string.IsNullOrWhiteSpace(hostWorkspaceRoot))
             {
                 throw new InvalidOperationException(
-                    RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode)
+                    useContainerPaths
                         ? "云沙箱模式需要先在房间设置中配置本机工作区（将同步至云端）。"
                         : "Sandbox 模式需要先在房间设置中配置本机工作区。");
             }
@@ -350,7 +352,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             sandboxBackend = _sandboxResolver.Resolve(runtimeMode)
                 ?? throw new InvalidOperationException("沙箱后端不可用。");
 
-            if (RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode))
+            if (useContainerPaths)
             {
                 _store.UpdateMessageText(roomId, placeholder.Id, "正在准备云沙箱…");
             }
@@ -358,17 +360,28 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             await sandboxBackend
                 .EnsureRoomSessionAsync(
                     roomId,
-                    workspaceRoot,
+                    hostWorkspaceRoot,
                     _paths.SkillsPath,
                     profile.SkillNames,
                     cancellationToken)
                 .ConfigureAwait(false);
-            pathMap = new RoomSandboxPathMap(workspaceRoot, _paths.SkillsPath);
+
+            if (useContainerPaths)
+            {
+                // Model-facing paths are container-native; no host↔container remap in tools.
+                workspaceRoot = RoomSandboxPathMap.ContainerWorkspaceRoot;
+                workspaceKind = WorkspaceKind.Container;
+                session = session.WithWorkspace(workspaceRoot, workspaceId);
+            }
+            else
+            {
+                pathMap = new RoomSandboxPathMap(hostWorkspaceRoot, _paths.SkillsPath);
+            }
         }
 
         var hostTools = _services.GetServices<IAgentTool>();
         IEnumerable<IAgentTool> localTools = hostTools;
-        if (pathMap is not null && sandboxBackend is not null)
+        if (sandboxBackend is not null && (pathMap is not null || useContainerPaths))
         {
             var workspaceGuardForTools = _services.GetRequiredService<WorkspaceGuard>();
             var dockerTools = RoomDockerToolFactory.Create(
@@ -509,7 +522,12 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
 
         using var roomScope = RoomAgentTurnScope.Enter(
-            new RoomAgentTurnOptions(roomId, runtimeMode, pathMap));
+            new RoomAgentTurnOptions(
+                roomId,
+                runtimeMode,
+                pathMap,
+                HostWorkspaceRoot: string.IsNullOrWhiteSpace(hostWorkspaceRoot) ? null : hostWorkspaceRoot,
+                UseContainerPaths: useContainerPaths));
         using var profileScope = AgentProfileTurnScope.Enter(profileOptions);
         using var runScope = runContextAccessor.Push(member);
 
@@ -694,12 +712,12 @@ public sealed class RoomAgentBridge : IAsyncDisposable
 
             if (sandboxBackend is not null
                 && RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode)
-                && !string.IsNullOrWhiteSpace(workspaceRoot))
+                && !string.IsNullOrWhiteSpace(hostWorkspaceRoot))
             {
                 try
                 {
                     await sandboxBackend
-                        .PullWorkspaceAsync(roomId, workspaceRoot!, CancellationToken.None)
+                        .PullWorkspaceAsync(roomId, hostWorkspaceRoot!, CancellationToken.None)
                         .ConfigureAwait(false);
                 }
                 catch (Exception pullEx)
@@ -868,12 +886,28 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         sb.AppendLine("When the user wants a file shared with the room (especially after editing a Word/docx or other document), call room_share_file with the workspace path.");
         if (!string.IsNullOrWhiteSpace(workspaceRoot))
         {
-            var rootLabel = workspaceKind == WorkspaceKind.Ssh
+            var unixFacing = WorkspaceKinds.UsesUnixPaths(workspaceKind);
+            var rootLabel = unixFacing
                 ? RemotePathNormalizer.NormalizeRoot(workspaceRoot)
                 : workspaceRoot;
             var uploadDir = RoomWorkspaceBinding.AttachmentMirrorDir(workspaceRoot, roomId, workspaceKind);
-            sb.Append("Your assigned workspace root for this room is: ").Append(rootLabel).AppendLine(
-                workspaceKind == WorkspaceKind.Ssh ? " (SSH remote)." : ".");
+            sb.Append("Your assigned workspace root for this room is: ").Append(rootLabel);
+            if (workspaceKind == WorkspaceKind.Container)
+            {
+                sb.AppendLine(" (cloud sandbox container).");
+                sb.AppendLine(
+                    "All tool path/cwd arguments must be absolute Unix paths under /workspace or /skills. "
+                    + "Do not use host drive-letter paths.");
+            }
+            else if (workspaceKind == WorkspaceKind.Ssh)
+            {
+                sb.AppendLine(" (SSH remote).");
+            }
+            else
+            {
+                sb.AppendLine(".");
+            }
+
             sb.Append("Chat uploads from members are mirrored under: ")
                 .Append(uploadDir)
                 .AppendLine(" (per-room subfolders). Prefer those absolute paths when analyzing user files.");

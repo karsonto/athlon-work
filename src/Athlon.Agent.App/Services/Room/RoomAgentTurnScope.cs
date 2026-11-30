@@ -3,7 +3,11 @@ namespace Athlon.Agent.App.Services.Room;
 public sealed record RoomAgentTurnOptions(
     string RoomId,
     string AgentRuntimeMode = RoomAgentRuntimeModes.Local,
-    RoomSandboxPathMap? PathMap = null);
+    RoomSandboxPathMap? PathMap = null,
+    /// <summary>Host workspace used for cloud sync / attachment materialization.</summary>
+    string? HostWorkspaceRoot = null,
+    /// <summary>When true, model-facing and tool paths are container Unix paths (/workspace).</summary>
+    bool UseContainerPaths = false);
 
 /// <summary>Ambient scope so room-only tools know the active room.</summary>
 public sealed class RoomAgentTurnScope : IDisposable

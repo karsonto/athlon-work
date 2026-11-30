@@ -60,7 +60,7 @@ public static class WorkspaceSessionResolver
             return null;
         }
 
-        return ResolveKind(session, settings) == WorkspaceKind.Ssh
+        return WorkspaceKinds.UsesUnixPaths(ResolveKind(session, settings))
             ? RemotePathNormalizer.NormalizeRoot(session.ActiveWorkspace)
             : Path.GetFullPath(session.ActiveWorkspace);
     }

@@ -65,7 +65,7 @@ public sealed record AgentRunContext
             RunId = runId,
             WorkspaceRoot = string.IsNullOrWhiteSpace(session.ActiveWorkspace)
                 ? null
-                : workspaceKind == WorkspaceKind.Ssh
+                : WorkspaceKinds.UsesUnixPaths(workspaceKind)
                     ? RemotePathNormalizer.NormalizeRoot(session.ActiveWorkspace)
                     : Path.GetFullPath(session.ActiveWorkspace),
             WorkspaceKind = workspaceKind,
