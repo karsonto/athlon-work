@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Windows;
+using System.Windows.Threading;
 using Athlon.Agent.App.Localization;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.Terminal;
@@ -22,6 +24,8 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     private readonly SessionRuntimeStore? _runtime;
     private SessionWorkspacePaneBag _bag;
     private NotifyCollectionChangedEventHandler? _tabsChangedHandler;
+    private bool _suppressActiveTabBagWrite;
+    private int _bindGeneration;
 
     public WorkspacePaneViewModel(
         ILocalizationService localization,
@@ -66,7 +70,13 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     partial void OnActiveTabChanged(WorkspaceTabViewModel? value)
     {
         IsAddMenuOpen = false;
-        _bag.ActiveTab = value;
+        // While swapping bags, the ListBox TwoWay SelectedItem binding can transiently write null
+        // into ActiveTab; never let that clobber the session bag's restored selection.
+        if (!_suppressActiveTabBagWrite)
+        {
+            _bag.ActiveTab = value;
+        }
+
         OnPropertyChanged(nameof(CanMaximizeActiveTab));
     }
 
@@ -84,24 +94,115 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     public void BindDisplayedSession(string sessionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        _bag.ActiveTab = ActiveTab;
+        var bindGeneration = ++_bindGeneration;
+
+        // Persist the visible selection onto the outgoing bag before swapping collections.
+        if (!string.IsNullOrWhiteSpace(_bag.SessionId))
+        {
+            _bag.ActiveTab = ActiveTab;
+        }
+
         _cache.SetDisplayed(sessionId);
         var next = _cache.GetOrCreate(sessionId);
+        var restoreTab = next.ActiveTab;
+        if (restoreTab is not null && !next.Tabs.Contains(restoreTab))
+        {
+            restoreTab = next.Tabs.LastOrDefault();
+            next.ActiveTab = restoreTab;
+        }
+        else if (restoreTab is null && next.Tabs.Count > 0)
+        {
+            restoreTab = next.Tabs[0];
+            next.ActiveTab = restoreTab;
+        }
+
         if (ReferenceEquals(_bag, next))
         {
-            ActiveTab = _bag.ActiveTab;
+            RestoreActiveTab(restoreTab, bindGeneration);
             NotifyBagSurfaceChanged();
             return;
         }
 
-        DetachTabsListener(_bag);
-        _bag = next;
-        AttachTabsListener(_bag);
-        OnPropertyChanged(nameof(Tabs));
-        ActiveTab = _bag.ActiveTab;
-        NotifyBagSurfaceChanged();
+        _suppressActiveTabBagWrite = true;
+        try
+        {
+            DetachTabsListener(_bag);
+            _bag = next;
+            AttachTabsListener(_bag);
+            // Notify Tabs first so ItemsSource swaps, then set SelectedItem while bag writes are
+            // suppressed so a transient null from the ListBox cannot erase next.ActiveTab.
+            OnPropertyChanged(nameof(Tabs));
+            ActiveTab = restoreTab;
+            NotifyBagSurfaceChanged();
+        }
+        finally
+        {
+            _suppressActiveTabBagWrite = false;
+        }
+
+        // After the ListBox finishes its TwoWay pass, force the bag's tab back onto ActiveTab.
+        RestoreActiveTab(restoreTab, bindGeneration);
         DisplayedBagChanged?.Invoke(this, EventArgs.Empty);
         App.StartupTrace($"Workspace pane bound session={sessionId} fingerprint={_bag.Fingerprint}");
+    }
+
+    private void RestoreActiveTab(WorkspaceTabViewModel? restoreTab, int bindGeneration)
+    {
+        if (bindGeneration != _bindGeneration)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(ActiveTab, restoreTab))
+        {
+            _suppressActiveTabBagWrite = true;
+            try
+            {
+                ActiveTab = restoreTab;
+            }
+            finally
+            {
+                _suppressActiveTabBagWrite = false;
+            }
+        }
+
+        if (restoreTab is not null)
+        {
+            _bag.ActiveTab = restoreTab;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return;
+        }
+
+        dispatcher.BeginInvoke(() =>
+        {
+            if (bindGeneration != _bindGeneration)
+            {
+                return;
+            }
+
+            if (restoreTab is not null
+                && _bag.Tabs.Contains(restoreTab)
+                && !ReferenceEquals(ActiveTab, restoreTab))
+            {
+                _suppressActiveTabBagWrite = true;
+                try
+                {
+                    ActiveTab = restoreTab;
+                }
+                finally
+                {
+                    _suppressActiveTabBagWrite = false;
+                }
+
+                _bag.ActiveTab = restoreTab;
+            }
+
+            NotifyBagSurfaceChanged();
+        }, DispatcherPriority.Loaded);
     }
 
     public void RemoveSession(string sessionId)

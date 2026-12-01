@@ -1,4 +1,5 @@
 using Athlon.Agent.App.Services.Terminal;
+using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 
 namespace Athlon.Agent.App.Services.Workspace;
@@ -164,10 +165,7 @@ public sealed class SessionWorkspacePaneCache
         {
             // Never evict the MRU entry (just created / touched) — only older tails.
             var node = _lru.Last;
-            while (node is not null
-                   && (node == _lru.First
-                       || string.Equals(node.Value, _displayedSessionId, StringComparison.Ordinal)
-                       || _pinned.Contains(node.Value)))
+            while (node is not null && IsProtectedLocked(node.Value))
             {
                 node = node.Previous;
             }
@@ -185,6 +183,38 @@ public sealed class SessionWorkspacePaneCache
         }
 
         return evicted ?? [];
+    }
+
+    private bool IsProtectedLocked(string sessionId)
+    {
+        if (sessionId == _lru.First?.Value
+            || string.Equals(sessionId, _displayedSessionId, StringComparison.Ordinal)
+            || _pinned.Contains(sessionId))
+        {
+            return true;
+        }
+
+        // Keep bags that still hold interactive Terminal/Browser tabs so switching back
+        // restores the same ConPTY / browser tab strip instead of an empty pane.
+        if (!_bags.TryGetValue(sessionId, out var bag))
+        {
+            return false;
+        }
+
+        foreach (var tab in bag.Tabs)
+        {
+            if (tab is TerminalWorkspaceTabViewModel terminal && !terminal.IsDisposed)
+            {
+                return true;
+            }
+
+            if (tab is BrowserWorkspaceTabViewModel)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void DisposeAll(List<SessionWorkspacePaneBag>? bags)

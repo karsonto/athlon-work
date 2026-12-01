@@ -42,7 +42,9 @@ Right-side Workspace tabs are **session-scoped**, not a single app-global strip:
   Displayed and running-turn (**pinned**) sessions are never evicted; eviction disposes Terminal
   ConPTYs in the dropped bag.
 - `WorkspacePaneViewModel` remains a DI singleton **facade**: XAML still binds `WorkspacePane.Tabs`,
-  while `BindDisplayedSession` swaps the underlying bag on chat session switch.
+  while `BindDisplayedSession` swaps the underlying bag on chat session switch. Bag swaps suppress
+  transient `ActiveTab=null` writes from the tab ListBox TwoWay binding and re-apply the bag's
+  saved tab on `DispatcherPriority.Loaded` so Terminal/Browser content is not wiped on switch-back.
 - `IWorkspacePaneResolver` lets automation hosts resolve the bag for the **run** `SessionId`
   (`IAgentRunContextAccessor`), not blindly the displayed session.
 - **Terminal**: off-screen ConPTY is preserved on the tab VM and kept in `TerminalSessionRegistry`

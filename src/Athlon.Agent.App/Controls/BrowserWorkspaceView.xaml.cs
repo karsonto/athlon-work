@@ -277,7 +277,10 @@ public partial class BrowserWorkspaceView : UserControl
             return;
         }
 
-        var url = BrowserWorkspaceTabViewModel.NormalizeUrl(_tab.AddressText);
+        // Prefer the last committed navigation URL so remounting after a session switch restores
+        // the page the tab was on, not a stale address-bar draft.
+        var url = BrowserWorkspaceTabViewModel.NormalizeUrl(
+            !string.IsNullOrWhiteSpace(_tab.CurrentUrl) ? _tab.CurrentUrl : _tab.AddressText);
         if (!string.IsNullOrWhiteSpace(url))
         {
             NavigateTo(url);

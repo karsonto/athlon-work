@@ -101,6 +101,53 @@ public sealed class SessionWorkspacePaneCacheTests
         Assert.DoesNotContain(tabB, pane.Tabs);
     }
 
+    [Fact]
+    public void WorkspacePaneViewModel_BindDisplayedSession_SurvivesTransientActiveTabClear()
+    {
+        var settings = new AppSettings();
+        var cache = new SessionWorkspacePaneCache(settings, capacity: 4);
+        var pane = new WorkspacePaneViewModel(
+            new LocalizationService(),
+            new StubWorkspaceContext(),
+            settings,
+            ssh: null!,
+            cache);
+
+        pane.BindDisplayedSession("s-a");
+        var tabA = pane.AddBrowserTabAndActivate();
+        pane.BindDisplayedSession("s-b");
+        _ = pane.AddBrowserTabAndActivate();
+
+        pane.PropertyChanged += (_, e) =>
+        {
+            // Simulate ListBox TwoWay SelectedItem clearing while ItemsSource rebinds.
+            if (e.PropertyName == nameof(WorkspacePaneViewModel.Tabs))
+            {
+                pane.ActiveTab = null;
+            }
+        };
+
+        pane.BindDisplayedSession("s-a");
+        Assert.Same(tabA, pane.ActiveTab);
+        Assert.True(pane.TryGetBag("s-a", out var bagA));
+        Assert.Same(tabA, bagA!.ActiveTab);
+    }
+
+    [Fact]
+    public void EvictOverflow_KeepsBagsWithBrowserOrTerminalTabs()
+    {
+        var cache = new SessionWorkspacePaneCache(capacity: 2);
+        cache.SetDisplayed("a");
+        cache.GetOrCreate("kept").Tabs.Add(new BrowserWorkspaceTabViewModel("browser"));
+        cache.GetOrCreate("empty");
+        cache.GetOrCreate("c");
+
+        Assert.True(cache.TryGet("a", out _));
+        Assert.True(cache.TryGet("kept", out _));
+        Assert.False(cache.TryGet("empty", out _));
+        Assert.True(cache.TryGet("c", out _));
+    }
+
     private sealed class StubWorkspaceContext : IActiveWorkspaceContext
     {
         public string? RootPath { get; private set; }

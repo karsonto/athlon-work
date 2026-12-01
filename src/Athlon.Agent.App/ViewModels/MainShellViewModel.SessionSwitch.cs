@@ -590,7 +590,9 @@ public partial class MainShellViewModel
         }
 
         _runtime.Remove(sessionId);
-        WorkspacePane.RemoveSession(sessionId);
+        // Keep the workspace pane bag (Terminal/Browser) until explicit delete or LRU eviction so
+        // a later reopen of the same session id — or a mistaken ephemeral discard — does not kill
+        // live ConPTY / browser tabs the user still expects to see.
         _sessionNavigation.Invalidate(sessionId);
     }
 
