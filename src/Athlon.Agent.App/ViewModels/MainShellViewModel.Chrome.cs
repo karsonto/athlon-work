@@ -435,8 +435,12 @@ public partial class MainShellViewModel
         public TeamTracePreviewState Preview { get; } = new();
     }
 
-    private void SyncSessionUiPin(string sessionId) =>
-        _uiCache.SetPinned(sessionId, IsSessionRunning(sessionId));
+    private void SyncSessionUiPin(string sessionId)
+    {
+        var pinned = IsSessionRunning(sessionId);
+        _uiCache.SetPinned(sessionId, pinned);
+        WorkspacePane.SetSessionPinned(sessionId, pinned);
+    }
 
     private void RefreshTeamComposerStatusForDisplayedSession()
     {

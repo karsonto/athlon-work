@@ -136,17 +136,27 @@ public static class ServiceCollectionExtensions
 
             sp.GetRequiredService<ISshWorkspaceClient>()));
 
+        services.AddSingleton<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>();
+        services.AddSingleton(sp => new Athlon.Agent.App.Services.Workspace.SessionWorkspacePaneCache(
+            sp.GetRequiredService<AppSettings>(),
+            sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>()));
         services.AddSingleton(sp => new WorkspacePaneViewModel(
             sp.GetRequiredService<ILocalizationService>(),
             sp.GetRequiredService<IActiveWorkspaceContext>(),
             sp.GetRequiredService<AppSettings>(),
-            sp.GetRequiredService<Athlon.Agent.Infrastructure.Ssh.SshWorkspaceConnectionService>()));
+            sp.GetRequiredService<Athlon.Agent.Infrastructure.Ssh.SshWorkspaceConnectionService>(),
+            sp.GetRequiredService<Athlon.Agent.App.Services.Workspace.SessionWorkspacePaneCache>(),
+            sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>(),
+            sp.GetService<Athlon.Agent.App.Services.SessionRuntimeStore>()));
+        services.AddSingleton<Athlon.Agent.App.Services.Workspace.IWorkspacePaneResolver>(sp =>
+            sp.GetRequiredService<WorkspacePaneViewModel>());
 
         services.AddSingleton<Athlon.Agent.App.Services.Browser.BrowserWebViewRegistry>();
         services.AddSingleton<Athlon.Agent.App.Services.Browser.BrowserDevToolsRegistry>();
         services.AddSingleton<Athlon.Agent.Core.Browser.IBrowserWorkspaceState>(sp =>
             new Athlon.Agent.App.Services.Browser.BrowserWorkspaceState(
-                sp.GetRequiredService<WorkspacePaneViewModel>()));
+                sp.GetRequiredService<Athlon.Agent.App.Services.Workspace.IWorkspacePaneResolver>(),
+                sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<Athlon.Agent.Core.Browser.IBrowserAutomationHost>(sp =>
             new Athlon.Agent.App.Services.Browser.BrowserAutomationHost(
                 sp.GetRequiredService<WorkspacePaneViewModel>(),
@@ -155,14 +165,15 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IAgentRunContextAccessor>(),
                 sp.GetRequiredService<IImageAttachmentStore>(),
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>()));
-        services.AddSingleton<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>();
         services.AddSingleton<Athlon.Agent.Core.Terminal.ITerminalWorkspaceState>(sp =>
             new Athlon.Agent.App.Services.Terminal.TerminalWorkspaceState(
-                sp.GetRequiredService<WorkspacePaneViewModel>()));
+                sp.GetRequiredService<Athlon.Agent.App.Services.Workspace.IWorkspacePaneResolver>(),
+                sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<Athlon.Agent.Core.Terminal.ITerminalAutomationHost>(sp =>
             new Athlon.Agent.App.Services.Terminal.TerminalAutomationHost(
                 sp.GetRequiredService<WorkspacePaneViewModel>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>()));
+                sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>(),
+                sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseOverlayRegistry>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IComputerUseDesktopCaptureSession,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseDesktopCaptureSession>();

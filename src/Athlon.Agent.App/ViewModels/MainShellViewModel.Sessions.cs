@@ -372,6 +372,7 @@ public partial class MainShellViewModel
         _sessionTurns.QueuedTurnPresenter.RemoveSession(item.Id);
 
         _runtime.Remove(item.Id);
+        WorkspacePane.RemoveSession(item.Id);
         await _sshWorkspace.DisconnectSessionAsync(item.Id).ConfigureAwait(true);
 
         string? workspaceKey = null;

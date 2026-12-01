@@ -513,6 +513,7 @@ public partial class MainShellViewModel
         _displayedSessionId = session.Id;
         // Non-turn (UI) SSH callers resolve the slot of the session that is currently visible.
         _sshWorkspace.SetDefaultSession(_displayedSessionId);
+        WorkspacePane.BindDisplayedSession(_displayedSessionId);
         _session = session;
         // Note: _runtime.Attach is intentionally NOT called here. Every caller (startup, new
         // session, switch, load) attaches first with the right SessionComplete flag; attaching
@@ -589,6 +590,7 @@ public partial class MainShellViewModel
         }
 
         _runtime.Remove(sessionId);
+        WorkspacePane.RemoveSession(sessionId);
         _sessionNavigation.Invalidate(sessionId);
     }
 

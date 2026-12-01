@@ -276,6 +276,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         Sidebar.Refresh(_appSettings);
         FileEditor = fileEditor;
         WorkspacePane = workspacePane;
+        WorkspacePane.BindDisplayedSession(_displayedSessionId);
         WorkspacePane.PropertyChanged += OnWorkspacePanePropertyChanged;
         FileEditor.Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasOpenEditorTabs));
         FileEditor.PropertyChanged += (_, e) =>

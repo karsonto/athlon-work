@@ -277,7 +277,10 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
 
     private BrowserWorkspaceTabViewModel EnsureBrowserTabCore()
     {
-        var existing = ResolveTargetTab();
+        var sessionId = ResolveRunSessionId();
+        EnsureBrowserSessionIsDisplayed(sessionId);
+
+        var existing = ResolveTargetTab(sessionId);
         if (existing is not null)
         {
             if (!ReferenceEquals(_pane.ActiveTab, existing))
@@ -288,7 +291,36 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             return existing;
         }
 
-        return _pane.AddBrowserTabAndActivate();
+        return _pane.AddBrowserTab(sessionId, activateInUi: true);
+    }
+
+    private void EnsureBrowserSessionIsDisplayed(string sessionId)
+    {
+        if (_pane.IsDisplayedSession(sessionId))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            "Browser automation requires the target session to be displayed. " +
+            "Switch to that conversation first, then retry the browser tool.");
+    }
+
+    private string ResolveRunSessionId()
+    {
+        var fromRun = _runContext.Current?.SessionId;
+        if (!string.IsNullOrWhiteSpace(fromRun))
+        {
+            return fromRun;
+        }
+
+        var displayed = _pane.DisplayedSessionId;
+        if (!string.IsNullOrWhiteSpace(displayed))
+        {
+            return displayed;
+        }
+
+        throw new InvalidOperationException("No agent session is available for browser automation.");
     }
 
     private const int MaxFullPageEdgeCssPx = 16_384;
@@ -304,7 +336,9 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     private async Task<VisiblePng?> ReadPngAsync(bool fullPage, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var tab = ResolveTargetTab();
+        var sessionId = ResolveRunSessionId();
+        EnsureBrowserSessionIsDisplayed(sessionId);
+        var tab = ResolveTargetTab(sessionId);
         if (tab is null)
         {
             return null;
@@ -469,14 +503,25 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         return width >= 1 && height >= 1;
     }
 
-    private BrowserWorkspaceTabViewModel? ResolveTargetTab()
+    private BrowserWorkspaceTabViewModel? ResolveTargetTab() =>
+        ResolveTargetTab(ResolveRunSessionId());
+
+    private BrowserWorkspaceTabViewModel? ResolveTargetTab(string sessionId)
     {
-        if (_pane.ActiveTab is BrowserWorkspaceTabViewModel active)
+        var bag = _pane.GetOrCreateBag(sessionId);
+        if (_pane.IsDisplayedSession(sessionId)
+            && _pane.ActiveTab is BrowserWorkspaceTabViewModel active
+            && bag.Tabs.Contains(active))
         {
             return active;
         }
 
-        return _pane.Tabs.OfType<BrowserWorkspaceTabViewModel>().LastOrDefault();
+        if (bag.ActiveTab is BrowserWorkspaceTabViewModel bagActive)
+        {
+            return bagActive;
+        }
+
+        return bag.Tabs.OfType<BrowserWorkspaceTabViewModel>().LastOrDefault();
     }
 
     private async Task<CoreWebView2> WaitForWebViewAsync(Guid tabId, CancellationToken cancellationToken)

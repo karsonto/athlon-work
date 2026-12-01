@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using Athlon.Agent.App.Localization;
 using Athlon.Agent.App.Services;
+using Athlon.Agent.App.Services.Terminal;
+using Athlon.Agent.App.Services.Workspace;
 using Athlon.Agent.Core;
 using Athlon.Agent.Infrastructure.Ssh;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -8,35 +11,44 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace Athlon.Agent.App.ViewModels;
 
-public sealed partial class WorkspacePaneViewModel : ObservableObject
+public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspacePaneResolver
 {
     private readonly ILocalizationService _loc;
     private readonly IActiveWorkspaceContext _workspaceContext;
     private readonly AppSettings _appSettings;
     private readonly SshWorkspaceConnectionService _ssh;
-    private int _browserSerial;
-    private int _terminalSerial;
+    private readonly SessionWorkspacePaneCache _cache;
+    private readonly TerminalSessionRegistry? _terminalRegistry;
+    private readonly SessionRuntimeStore? _runtime;
+    private SessionWorkspacePaneBag _bag;
+    private NotifyCollectionChangedEventHandler? _tabsChangedHandler;
 
     public WorkspacePaneViewModel(
         ILocalizationService localization,
         IActiveWorkspaceContext workspaceContext,
         AppSettings appSettings,
-        SshWorkspaceConnectionService ssh)
+        SshWorkspaceConnectionService ssh,
+        SessionWorkspacePaneCache cache,
+        TerminalSessionRegistry? terminalRegistry = null,
+        SessionRuntimeStore? runtime = null)
     {
         _loc = localization;
         _workspaceContext = workspaceContext;
         _appSettings = appSettings;
         _ssh = ssh;
-        Tabs = new ObservableCollection<WorkspaceTabViewModel>();
-        Tabs.CollectionChanged += (_, _) =>
-        {
-            OnPropertyChanged(nameof(HasTabs));
-            OnPropertyChanged(nameof(IsEmpty));
-            OnPropertyChanged(nameof(CanMaximizeActiveTab));
-        };
+        _cache = cache;
+        _terminalRegistry = terminalRegistry;
+        _runtime = runtime;
+        // Unbound placeholder until MainShell calls BindDisplayedSession.
+        _bag = new SessionWorkspacePaneBag(string.Empty);
+        AttachTabsListener(_bag);
     }
 
-    public ObservableCollection<WorkspaceTabViewModel> Tabs { get; }
+    public event EventHandler? DisplayedBagChanged;
+
+    public string? DisplayedSessionId => _cache.DisplayedSessionId;
+
+    public ObservableCollection<WorkspaceTabViewModel> Tabs => _bag.Tabs;
 
     [ObservableProperty]
     private WorkspaceTabViewModel? activeTab;
@@ -54,8 +66,70 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
     partial void OnActiveTabChanged(WorkspaceTabViewModel? value)
     {
         IsAddMenuOpen = false;
+        _bag.ActiveTab = value;
         OnPropertyChanged(nameof(CanMaximizeActiveTab));
     }
+
+    public SessionWorkspacePaneBag GetOrCreateBag(string sessionId) =>
+        _cache.GetOrCreate(sessionId);
+
+    public bool TryGetBag(string sessionId, out SessionWorkspacePaneBag? bag) =>
+        _cache.TryGet(sessionId, out bag);
+
+    public bool IsDisplayedSession(string sessionId) =>
+        !string.IsNullOrWhiteSpace(sessionId)
+        && string.Equals(sessionId, DisplayedSessionId, StringComparison.Ordinal);
+
+    /// <summary>Switches the facade onto the bag for <paramref name="sessionId"/>.</summary>
+    public void BindDisplayedSession(string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        _bag.ActiveTab = ActiveTab;
+        _cache.SetDisplayed(sessionId);
+        var next = _cache.GetOrCreate(sessionId);
+        if (ReferenceEquals(_bag, next))
+        {
+            ActiveTab = _bag.ActiveTab;
+            NotifyBagSurfaceChanged();
+            return;
+        }
+
+        DetachTabsListener(_bag);
+        _bag = next;
+        AttachTabsListener(_bag);
+        OnPropertyChanged(nameof(Tabs));
+        ActiveTab = _bag.ActiveTab;
+        NotifyBagSurfaceChanged();
+        DisplayedBagChanged?.Invoke(this, EventArgs.Empty);
+        App.StartupTrace($"Workspace pane bound session={sessionId} fingerprint={_bag.Fingerprint}");
+    }
+
+    public void RemoveSession(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return;
+        }
+
+        var wasDisplayed = IsDisplayedSession(sessionId);
+        _cache.Remove(sessionId);
+        if (!wasDisplayed)
+        {
+            return;
+        }
+
+        // Deleted the visible session: clear facade until SwitchDisplayedSession rebinds.
+        DetachTabsListener(_bag);
+        _bag = new SessionWorkspacePaneBag(string.Empty);
+        AttachTabsListener(_bag);
+        OnPropertyChanged(nameof(Tabs));
+        ActiveTab = null;
+        NotifyBagSurfaceChanged();
+        DisplayedBagChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetSessionPinned(string sessionId, bool pinned) =>
+        _cache.SetPinned(sessionId, pinned);
 
     [RelayCommand]
     private void AddFilesTab()
@@ -91,8 +165,11 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
         IsAddMenuOpen = false;
     }
 
-    /// <summary>Creates a Browser tab for <paramref name="url"/>, activates it, and returns the view model.</summary>
-    public BrowserWorkspaceTabViewModel OpenUrlInBrowserTab(string url)
+    /// <summary>Creates a Browser tab for <paramref name="url"/> on the displayed session.</summary>
+    public BrowserWorkspaceTabViewModel OpenUrlInBrowserTab(string url) =>
+        OpenUrlInBrowserTab(url, DisplayedSessionIdRequired(), activateInUi: true);
+
+    public BrowserWorkspaceTabViewModel OpenUrlInBrowserTab(string url, string sessionId, bool activateInUi)
     {
         var normalized = BrowserWorkspaceTabViewModel.NormalizeUrl(url);
         if (string.IsNullOrWhiteSpace(normalized))
@@ -100,31 +177,46 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
             throw new ArgumentException("A valid http(s) or file:// URL is required.", nameof(url));
         }
 
-        _browserSerial++;
-        var title = _browserSerial <= 1
+        var bag = _cache.GetOrCreate(sessionId);
+        bag.BrowserSerial++;
+        var title = bag.BrowserSerial <= 1
             ? _loc["Workspace_Browser"]
-            : string.Format(_loc["Workspace_BrowserN"], _browserSerial);
+            : string.Format(_loc["Workspace_BrowserN"], bag.BrowserSerial);
         var tab = new BrowserWorkspaceTabViewModel(title, normalized);
-        Tabs.Add(tab);
-        ActiveTab = tab;
-        IsAddMenuOpen = false;
+        bag.Tabs.Add(tab);
+        bag.ActiveTab = tab;
+        if (activateInUi && IsDisplayedSession(sessionId))
+        {
+            ActiveTab = tab;
+            IsAddMenuOpen = false;
+        }
+
         return tab;
     }
 
     [RelayCommand]
     private void AddBrowserTab() => AddBrowserTabAndActivate();
 
-    /// <summary>Creates a Browser tab, activates it, and returns the view model (used by automation host).</summary>
-    public BrowserWorkspaceTabViewModel AddBrowserTabAndActivate()
+    /// <summary>Creates a Browser tab on the displayed session and activates it.</summary>
+    public BrowserWorkspaceTabViewModel AddBrowserTabAndActivate() =>
+        AddBrowserTab(DisplayedSessionIdRequired(), activateInUi: true);
+
+    public BrowserWorkspaceTabViewModel AddBrowserTab(string sessionId, bool activateInUi)
     {
-        _browserSerial++;
-        var title = _browserSerial <= 1
+        var bag = _cache.GetOrCreate(sessionId);
+        bag.BrowserSerial++;
+        var title = bag.BrowserSerial <= 1
             ? _loc["Workspace_Browser"]
-            : string.Format(_loc["Workspace_BrowserN"], _browserSerial);
+            : string.Format(_loc["Workspace_BrowserN"], bag.BrowserSerial);
         var tab = new BrowserWorkspaceTabViewModel(title);
-        Tabs.Add(tab);
-        ActiveTab = tab;
-        IsAddMenuOpen = false;
+        bag.Tabs.Add(tab);
+        bag.ActiveTab = tab;
+        if (activateInUi && IsDisplayedSession(sessionId))
+        {
+            ActiveTab = tab;
+            IsAddMenuOpen = false;
+        }
+
         return tab;
     }
 
@@ -132,47 +224,62 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
     private Task AddTerminalTab(CancellationToken cancellationToken) =>
         AddTerminalTabAndActivateAsync(cancellationToken);
 
-    /// <summary>Creates a Terminal tab, activates it, and returns the view model (used by automation host).</summary>
-    public async Task<TerminalWorkspaceTabViewModel> AddTerminalTabAndActivateAsync(
+    /// <summary>Creates a Terminal tab on the displayed session and activates it.</summary>
+    public Task<TerminalWorkspaceTabViewModel> AddTerminalTabAndActivateAsync(
+        CancellationToken cancellationToken = default) =>
+        AddTerminalTabAsync(DisplayedSessionIdRequired(), activateInUi: true, cancellationToken);
+
+    public async Task<TerminalWorkspaceTabViewModel> AddTerminalTabAsync(
+        string sessionId,
+        bool activateInUi,
         CancellationToken cancellationToken = default)
     {
+        var workspace = ResolveWorkspaceContext(sessionId);
         var launch = await WorkspaceTerminalBootstrap.PrepareAsync(
             _appSettings,
-            _workspaceContext,
+            workspace,
             _ssh,
             cancellationToken).ConfigureAwait(true);
-        _terminalSerial++;
-        var title = BuildTerminalTitle(launch);
+        var bag = _cache.GetOrCreate(sessionId);
+        bag.TerminalSerial++;
+        var title = BuildTerminalTitle(bag, launch);
         var tab = new TerminalWorkspaceTabViewModel(title, launch.WorkingDirectory);
         WorkspaceTerminalBootstrap.Apply(tab, launch);
-        Tabs.Add(tab);
-        ActiveTab = tab;
-        IsAddMenuOpen = false;
+        bag.Tabs.Add(tab);
+        bag.ActiveTab = tab;
+        if (activateInUi && IsDisplayedSession(sessionId))
+        {
+            ActiveTab = tab;
+            IsAddMenuOpen = false;
+        }
+
         return tab;
     }
 
-    private string BuildTerminalTitle(TerminalLaunch launch)
+    private string BuildTerminalTitle(SessionWorkspacePaneBag bag, TerminalLaunch launch)
     {
         if (launch.IsRemote && !string.IsNullOrWhiteSpace(launch.RemoteHost))
         {
-            return _terminalSerial <= 1
-                ? launch.RemoteHost
-                : $"{launch.RemoteHost} {_terminalSerial}";
+            return bag.TerminalSerial <= 1
+                ? launch.RemoteHost!
+                : $"{launch.RemoteHost} {bag.TerminalSerial}";
         }
 
-        return _terminalSerial <= 1
+        return bag.TerminalSerial <= 1
             ? _loc["Workspace_Terminal"]
-            : string.Format(_loc["Workspace_TerminalN"], _terminalSerial);
+            : string.Format(_loc["Workspace_TerminalN"], bag.TerminalSerial);
     }
 
-    /// <summary>Opens or focuses the single Changes tab and loads this turn's files.</summary>
+    /// <summary>Opens or focuses the single Changes tab on the displayed session.</summary>
     public void ShowChanges(IReadOnlyList<ModifiedFileViewModel> files, string? selectedPath, string? sourceEntryId = null)
     {
-        var existing = Tabs.OfType<ChangesWorkspaceTabViewModel>().FirstOrDefault();
+        var sessionId = DisplayedSessionIdRequired();
+        var bag = _cache.GetOrCreate(sessionId);
+        var existing = bag.Tabs.OfType<ChangesWorkspaceTabViewModel>().FirstOrDefault();
         if (existing is null)
         {
             existing = new ChangesWorkspaceTabViewModel(_loc["Context_TabChanges"]);
-            Tabs.Add(existing);
+            bag.Tabs.Add(existing);
         }
 
         existing.Show(
@@ -182,8 +289,12 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
             _workspaceContext.RootPath,
             _workspaceContext.Kind,
             focusPath: !string.IsNullOrWhiteSpace(selectedPath));
-        ActiveTab = existing;
-        IsAddMenuOpen = false;
+        bag.ActiveTab = existing;
+        if (IsDisplayedSession(sessionId))
+        {
+            ActiveTab = existing;
+            IsAddMenuOpen = false;
+        }
     }
 
     /// <summary>Replaces the open changes list when the same turn publishes more files.</summary>
@@ -232,9 +343,69 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject
                 : Tabs[Math.Clamp(index, 0, Tabs.Count - 1)];
         }
 
+        if (tab is TerminalWorkspaceTabViewModel)
+        {
+            _terminalRegistry?.Unregister(tab.Id);
+        }
+
         if (tab is IDisposable disposable)
         {
             disposable.Dispose();
         }
+    }
+
+    private IActiveWorkspaceContext ResolveWorkspaceContext(string sessionId)
+    {
+        if (IsDisplayedSession(sessionId))
+        {
+            return _workspaceContext;
+        }
+
+        if (_runtime is not null
+            && _runtime.TryGetEntry(sessionId, out var entry)
+            && entry.Session is not null)
+        {
+            return SessionWorkspaceContextFactory.FromSession(entry.Session, _appSettings);
+        }
+
+        return _workspaceContext;
+    }
+
+    private string DisplayedSessionIdRequired()
+    {
+        var id = DisplayedSessionId;
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            return id;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_bag.SessionId))
+        {
+            return _bag.SessionId;
+        }
+
+        throw new InvalidOperationException("Workspace pane is not bound to a session yet.");
+    }
+
+    private void AttachTabsListener(SessionWorkspacePaneBag bag)
+    {
+        _tabsChangedHandler = (_, _) => NotifyBagSurfaceChanged();
+        bag.Tabs.CollectionChanged += _tabsChangedHandler;
+    }
+
+    private void DetachTabsListener(SessionWorkspacePaneBag bag)
+    {
+        if (_tabsChangedHandler is not null)
+        {
+            bag.Tabs.CollectionChanged -= _tabsChangedHandler;
+            _tabsChangedHandler = null;
+        }
+    }
+
+    private void NotifyBagSurfaceChanged()
+    {
+        OnPropertyChanged(nameof(HasTabs));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(CanMaximizeActiveTab));
     }
 }

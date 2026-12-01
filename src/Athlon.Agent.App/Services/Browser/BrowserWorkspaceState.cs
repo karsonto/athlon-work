@@ -1,25 +1,36 @@
-using System.Collections.Specialized;
+using Athlon.Agent.App.Services.Workspace;
 using Athlon.Agent.App.ViewModels;
+using Athlon.Agent.Core;
 using Athlon.Agent.Core.Browser;
 
 namespace Athlon.Agent.App.Services.Browser;
 
 public sealed class BrowserWorkspaceState : IBrowserWorkspaceState
 {
-    private readonly WorkspacePaneViewModel _pane;
-    private volatile bool _hasOpenBrowserTab;
+    private readonly IWorkspacePaneResolver _resolver;
+    private readonly IAgentRunContextAccessor _runContext;
 
-    public BrowserWorkspaceState(WorkspacePaneViewModel pane)
+    public BrowserWorkspaceState(
+        IWorkspacePaneResolver resolver,
+        IAgentRunContextAccessor runContext)
     {
-        _pane = pane;
-        _pane.Tabs.CollectionChanged += OnTabsChanged;
-        Refresh();
+        _resolver = resolver;
+        _runContext = runContext;
     }
 
-    public bool HasOpenBrowserTab => _hasOpenBrowserTab;
+    public bool HasOpenBrowserTab
+    {
+        get
+        {
+            var sessionId = _runContext.Current?.SessionId ?? _resolver.DisplayedSessionId;
+            if (string.IsNullOrWhiteSpace(sessionId)
+                || !_resolver.TryGetBag(sessionId, out var bag)
+                || bag is null)
+            {
+                return false;
+            }
 
-    private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Refresh();
-
-    private void Refresh() =>
-        _hasOpenBrowserTab = _pane.Tabs.OfType<BrowserWorkspaceTabViewModel>().Any();
+            return bag.Tabs.OfType<BrowserWorkspaceTabViewModel>().Any();
+        }
+    }
 }

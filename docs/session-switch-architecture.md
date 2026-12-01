@@ -19,6 +19,7 @@ MainShellViewModel.SessionSwitch.cs     OpenSessionByIdAsync / LoadSessionIntern
   -> PrepareSessionForSwitchAsync       save outgoing draft, persist
   -> LoadFullSessionAndAdoptAsync       hydrate the display window (paged)
   -> SwitchDisplayedSession             reuse the single WebChatView (no re-create)
+     -> WorkspacePane.BindDisplayedSession  swap session-scoped Terminal/Browser tab bag
   -> SessionTurnUiController.SyncChatView(immediate)
      -> SessionTurnUiController.Display.cs   HydrateDisplayAsync (vm rebuild)
      -> WebChatView.LoadMessagesAsync        replay shards -> WebView2
@@ -31,6 +32,28 @@ MainShellViewModel.SessionSwitch.cs     OpenSessionByIdAsync / LoadSessionIntern
 (`IAppLogger` + `RuntimeDiagnostics`) carrying the session id, the hit kind
 (`cold` / `replay` / `snapshot`) and the per-stage milliseconds. This is how the p50/p95 targets are
 measured; no user-visible behaviour depends on it.
+
+## Workspace pane bags (Terminal / Browser)
+
+Right-side Workspace tabs are **session-scoped**, not a single app-global strip:
+
+- `SessionWorkspacePaneBag` holds each session's `Tabs` / `ActiveTab` / browser·terminal serials.
+- `SessionWorkspacePaneCache` is an LRU (default capacity `Ui.WorkspacePaneCacheCapacity` = 4).
+  Displayed and running-turn (**pinned**) sessions are never evicted; eviction disposes Terminal
+  ConPTYs in the dropped bag.
+- `WorkspacePaneViewModel` remains a DI singleton **facade**: XAML still binds `WorkspacePane.Tabs`,
+  while `BindDisplayedSession` swaps the underlying bag on chat session switch.
+- `IWorkspacePaneResolver` lets automation hosts resolve the bag for the **run** `SessionId`
+  (`IAgentRunContextAccessor`), not blindly the displayed session.
+- **Terminal**: off-screen ConPTY is preserved on the tab VM and kept in `TerminalSessionRegistry`
+  so background turns can still `terminal_send_input` / read output.
+- **Browser**: WebView2 only mounts for the displayed session's active tab. Browser tools on a
+  non-displayed session fail fast with an explicit error (no silent cross-session writes).
+- Files / Skills templates still bind `MainShellViewModel` workspace data for the displayed session;
+  Changes lives inside the session bag (at most one tab per session).
+
+Delete / ephemeral discard paths call `WorkspacePane.RemoveSession` alongside `SessionRuntimeStore.Remove`.
+Pin state is synced from `SyncSessionUiPin` together with `SessionUiCache.SetPinned`.
 
 ## Caching levels
 

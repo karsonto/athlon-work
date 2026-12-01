@@ -343,6 +343,12 @@ public sealed class UiSettings
     public bool PreserveSessionUiState { get; set; } = true;
 
     /// <summary>
+    /// Max number of session-scoped workspace pane bags (Terminal/Browser tabs) retained in memory.
+    /// Displayed and running-turn sessions are never evicted. Default aligns with SessionUiCache.
+    /// </summary>
+    public int WorkspacePaneCacheCapacity { get; set; } = 4;
+
+    /// <summary>
     /// Build authoritative chat replays off-screen and swap them in once, so turn-end / session
     /// reloads do not blank <c>#messages</c> mid-render. False restores the legacy
     /// <c>resetTimeline</c> path that clears the visible tree before replaying.

@@ -214,13 +214,13 @@ public partial class TerminalWorkspaceView : UserControl
         TerminalHost.Children.Clear();
         _control = null;
 
-        if (_tab is not null)
-        {
-            UnregisterSession(_tab);
-        }
-
         if (_tab is null || _tab.IsDisposed || !preserveSession)
         {
+            if (_tab is not null)
+            {
+                UnregisterSession(_tab);
+            }
+
             WorkspaceTerminalBootstrap.DisposeSession(session);
             if (_tab is not null)
             {
@@ -230,7 +230,14 @@ public partial class TerminalWorkspaceView : UserControl
             return;
         }
 
+        // Keep ConPTY on the tab VM and in the registry so off-screen automation can write/read.
         _tab.Session = session;
+        if (session is not null)
+        {
+            _tab.OutputBuffer.Attach(session);
+            _registry ??= TryResolveRegistry();
+            _registry?.Register(_tab.Id, session, _tab.OutputBuffer);
+        }
     }
 
     private async Task WatchHandshakeAsync(TerminalWorkspaceTabViewModel tab, SshPtyHandshakeServer handshake)
