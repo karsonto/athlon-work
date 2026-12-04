@@ -14,7 +14,7 @@ public sealed class HarnessPlanningSection : IEnvironmentPromptSection
 
     public void Append(StringBuilder builder, EnvironmentPromptContext context)
     {
-        if (PromptModeHelper.IsChatOnly(context)
+        if (PromptModeHelper.IsToolUseDisabled(context)
             || PromptModeHelper.IsAskMode(context)
             || PromptModeHelper.IsPlanMode(context)
             || PromptModeHelper.IsDebugMode(context))

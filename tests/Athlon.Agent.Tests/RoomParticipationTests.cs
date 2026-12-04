@@ -78,6 +78,65 @@ public sealed class RoomParticipationTests
     }
 
     [Fact]
+    public void Decide_Teammate_TechTask_UsesFullAgentTurnEvenAtLowProactivity()
+    {
+        var settings = new RoomParticipationSettings
+        {
+            Mode = RoomParticipationModes.Teammate,
+            RequireMention = false,
+            Proactivity = 20,
+            MinIntervalSeconds = 0
+        };
+        // Score: question 40 + tech 40 = 80; threshold at proactivity 20 ≈ 68 → speak.
+        // Tech + LooksLikeTask → FullAgentTurn with tools (proactivity no longer gates tools).
+        var decision = RoomParticipationRouter.Decide(
+            settings,
+            [Human("帮我修一下这个 API timeout 报错")],
+            lastSpokeAt: null,
+            now: DateTimeOffset.UtcNow);
+
+        Assert.Equal(RoomParticipationActions.FullAgentTurn, decision.Action);
+        Assert.True(decision.EnableTools);
+    }
+
+    [Fact]
+    public void Decide_Teammate_SoftAsk_StaysLightReplyWithoutTools()
+    {
+        var settings = new RoomParticipationSettings
+        {
+            Mode = RoomParticipationModes.Teammate,
+            RequireMention = false,
+            Proactivity = 55,
+            MinIntervalSeconds = 0
+        };
+        var decision = RoomParticipationRouter.Decide(
+            settings,
+            [Human("这个方案大家觉得可行不")],
+            lastSpokeAt: null,
+            now: DateTimeOffset.UtcNow);
+
+        Assert.Equal(RoomParticipationActions.LightReply, decision.Action);
+        Assert.False(decision.EnableTools);
+    }
+
+    [Fact]
+    public void LightReplySanitizer_StripsInventedToolCallMarkup()
+    {
+        const string leaked =
+            "我先看一下文件。\n" +
+            "<tool_call>\n" +
+            "{\"name\":\"file_read\",\"arguments\":{\"path\":\"/tmp/a.txt\"}}\n" +
+            "</tool_call>\n" +
+            "看起来是超时。";
+
+        var cleaned = RoomLightReplyTextSanitizer.StripLeakedToolCalls(leaked);
+        Assert.Contains("我先看一下文件", cleaned, StringComparison.Ordinal);
+        Assert.Contains("看起来是超时", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("tool_call", cleaned, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("file_read", cleaned, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Decide_Teammate_SoftChineseAsk_WithoutQuestionMark_CanSpeak()
     {
         var settings = new RoomParticipationSettings

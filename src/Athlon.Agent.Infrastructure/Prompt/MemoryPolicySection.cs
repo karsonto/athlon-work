@@ -21,7 +21,9 @@ public sealed class MemoryPolicySection(AppSettings settings) : IEnvironmentProm
             && context.Tools.Any(
                 tool => string.Equals(tool.Name, "profile_get", StringComparison.OrdinalIgnoreCase));
 
-        if (!PromptModeHelper.IsChatOnly(context) && !string.IsNullOrWhiteSpace(context.WorkspaceRoot))
+        if (PromptModeHelper.HasAdvertisedTools(context)
+            && !PromptModeHelper.IsChatOnly(context)
+            && !string.IsNullOrWhiteSpace(context.WorkspaceRoot))
         {
             builder.AppendLine("Project session memory:");
             builder.AppendLine("- Long-term memory is scoped to the current workspace and this conversation session. It stores durable facts. The live task skeleton is session_note_read, not memory.");

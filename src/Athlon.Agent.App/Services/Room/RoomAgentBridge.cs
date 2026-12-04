@@ -584,6 +584,11 @@ public sealed class RoomAgentBridge : IAsyncDisposable
 
             lastFlush = now;
             var text = streamed.ToString();
+            if (!enableTools)
+            {
+                text = RoomLightReplyTextSanitizer.StripLeakedToolCalls(text);
+            }
+
             if (resolveMentions)
             {
                 var mentioned = RoomMentionResolver.Resolve(text, _server.GetPresenceMemberTuples(roomId));
@@ -751,6 +756,15 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             else if (streamed.Length == 0)
             {
                 streamed.Append("（无文本回复）");
+            }
+
+            if (!enableTools)
+            {
+                var cleaned = RoomLightReplyTextSanitizer.StripLeakedToolCalls(streamed.ToString());
+                streamed.Clear();
+                streamed.Append(string.IsNullOrWhiteSpace(cleaned)
+                    ? "先按讨论回复一下；要我查文件或跑命令的话直接 @我。"
+                    : cleaned);
             }
 
             FlushText(force: true, resolveMentions: true);
@@ -1096,7 +1110,9 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
         else
         {
-            sb.AppendLine("Tools are disabled for this turn. Reply from conversation context only; do not claim you edited files.");
+            sb.AppendLine("Tools are disabled for this turn. Reply in plain natural-language chat only.");
+            sb.AppendLine("Do not emit function calls, tool_call/function_call markup, JSON tool payloads, or pretend you invoked tools.");
+            sb.AppendLine("Do not claim you edited files or ran commands. If the task needs tools, ask them to @mention you with the concrete task.");
         }
 
         if (!string.IsNullOrWhiteSpace(profile.SoulMd))

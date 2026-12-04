@@ -16,6 +16,25 @@ public static class PromptModeHelper
 
 
 
+    /// <summary>
+    /// True when the model was not given any tool schemas for this turn.
+    /// Workspace may still be set (e.g. room LightReply); do not ask for function calling.
+    /// </summary>
+    public static bool HasAdvertisedTools(EnvironmentPromptContext context) =>
+
+        context.Tools.Count > 0;
+
+
+
+    /// <summary>
+    /// Chat-only session, or a turn that intentionally advertised zero tools.
+    /// </summary>
+    public static bool IsToolUseDisabled(EnvironmentPromptContext context) =>
+
+        IsChatOnly(context) || !HasAdvertisedTools(context);
+
+
+
     public static bool IsAgentMode(EnvironmentPromptContext context) =>
 
         context.AgentMode == SessionAgentMode.Agent;

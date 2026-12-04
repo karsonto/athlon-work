@@ -48,7 +48,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
 
 
-        if (PromptModeHelper.IsChatOnly(context))
+        if (PromptModeHelper.IsToolUseDisabled(context))
 
         {
 
@@ -67,6 +67,8 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
             {
 
                 builder.AppendLine("No tools are available in this session. Answer directly; do not attempt function calling.");
+
+                builder.AppendLine("Do not invent tool_call / function_call markup or JSON tool payloads in your reply.");
 
             }
 

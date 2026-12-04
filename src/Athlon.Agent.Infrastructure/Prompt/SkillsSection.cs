@@ -17,7 +17,7 @@ public sealed class SkillsSection(AppSettings settings, IAgentSkillCatalog catal
 
     public void Append(StringBuilder builder, EnvironmentPromptContext context)
     {
-        if (PromptModeHelper.IsChatOnly(context))
+        if (PromptModeHelper.IsToolUseDisabled(context))
         {
             return;
         }

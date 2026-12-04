@@ -29,7 +29,7 @@ public sealed class FileToolsPolicySection : IEnvironmentPromptSection
 
     {
 
-        if (PromptModeHelper.IsChatOnly(context))
+        if (PromptModeHelper.IsToolUseDisabled(context))
 
         {
 

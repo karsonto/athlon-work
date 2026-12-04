@@ -11,7 +11,7 @@ public sealed class AgentModeSection : IEnvironmentPromptSection
 
     public void Append(StringBuilder builder, EnvironmentPromptContext context)
     {
-        if (PromptModeHelper.IsChatOnly(context))
+        if (PromptModeHelper.IsToolUseDisabled(context))
         {
             return;
         }

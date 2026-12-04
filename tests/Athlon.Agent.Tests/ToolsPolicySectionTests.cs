@@ -110,6 +110,20 @@ public sealed class ToolsPolicySectionTests
         Assert.Contains("maintain an accurate todo list", withoutBuilder.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Append_WorkspaceWithNoTools_ForbidsFunctionCalling()
+    {
+        var builder = new StringBuilder();
+        new ToolsPolicySection().Append(
+            builder,
+            CreateContext(hasWorkspace: true, tools: Array.Empty<ToolDefinition>(), mode: SessionAgentMode.Agent));
+
+        var text = builder.ToString();
+        Assert.Contains("No tools are available", text, StringComparison.Ordinal);
+        Assert.Contains("do not attempt function calling", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Native tools via function calling", text, StringComparison.Ordinal);
+    }
+
     private static EnvironmentPromptContext CreateContext(
         bool hasWorkspace,
         IReadOnlyList<ToolDefinition> tools,
