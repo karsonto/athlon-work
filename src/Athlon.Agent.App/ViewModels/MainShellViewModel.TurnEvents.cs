@@ -109,6 +109,19 @@ public partial class MainShellViewModel
             _planSurface.OnEnteredPlanMode();
         }
 
+        // Mode guidance is frozen into the system prompt for the whole in-flight turn.
+        // Cancel the current / queued work so the next send rebuilds Plan/Ask/Agent
+        // instructions and tool catalogs instead of keeping the previous mode mid-loop.
+        if (from != to
+            && !string.IsNullOrWhiteSpace(_displayedSessionId)
+            && (IsSessionRunning(_displayedSessionId)
+                || _sessionTurns.TurnHost.HasQueuedTurns(_displayedSessionId)))
+        {
+            ComposerHarness.StopAutoContinueCommand.Execute(null);
+            StopSession(_displayedSessionId);
+            ShowShellToast(_loc["Harness_ModeSwitchStoppedTurn"], ShellToastKind.Info);
+        }
+
         QuestionBar.RefreshFromActiveSession();
     }
 

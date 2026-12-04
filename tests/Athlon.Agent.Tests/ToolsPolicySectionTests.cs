@@ -80,6 +80,20 @@ public sealed class ToolsPolicySectionTests
     }
 
     [Fact]
+    public void Append_PlanMode_RejectsMutationEvenIfRememberedFromAgentTurns()
+    {
+        var builder = new StringBuilder();
+        new ToolsPolicySection().Append(
+            builder,
+            CreateContext(hasWorkspace: true, tools: FullWorkspaceTools, mode: SessionAgentMode.Plan));
+
+        var text = builder.ToString();
+        Assert.Contains("publish_plan", text, StringComparison.Ordinal);
+        Assert.Contains("earlier Agent turns", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Native tools via function calling", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Append_TodoTool_RequiresTodoMaintenanceForWrites()
     {
         var builder = new StringBuilder();

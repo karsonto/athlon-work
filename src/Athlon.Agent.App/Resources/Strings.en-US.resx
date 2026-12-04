@@ -1285,6 +1285,9 @@ Error: {1}</value>
   <data name="Harness_PlanAutoContinueStop" xml:space="preserve">
     <value>Stop</value>
   </data>
+  <data name="Harness_ModeSwitchStoppedTurn" xml:space="preserve">
+    <value>Mode changed — the current reply was stopped. Send a new message to continue under the new mode.</value>
+  </data>
   <data name="Harness_TaskPlanCleared" xml:space="preserve">
     <value>All tasks and the plan are complete and have been cleared</value>
   </data>

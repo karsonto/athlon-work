@@ -1294,6 +1294,9 @@
   <data name="Harness_PlanAutoContinueStop" xml:space="preserve">
     <value>停止</value>
   </data>
+  <data name="Harness_ModeSwitchStoppedTurn" xml:space="preserve">
+    <value>已切换模式，当前回复已停止。请发送新消息以按新模式继续。</value>
+  </data>
   <data name="Harness_TaskPlanCleared" xml:space="preserve">
     <value>任务与计划已全部完成并清理</value>
   </data>

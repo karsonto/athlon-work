@@ -93,7 +93,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
             if (PromptModeHelper.IsPlanMode(context))
             {
                 builder.AppendLine("  2. Call publish_plan when the active phase says to publish; do not edit project files or run shell.");
-                builder.AppendLine("  3. Reject other mutation: do not call write/patch/shell/sub-agent tools.");
+                builder.AppendLine("  3. Reject other mutation: do not call write/patch/shell/sub-agent tools even if you remember them from earlier Agent turns in this conversation.");
             }
             else
             {
