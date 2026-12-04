@@ -41,7 +41,7 @@ public sealed class RoomParticipationTests
     }
 
     [Fact]
-    public void Decide_EmptyMention_IsClarifyHint()
+    public void Decide_EmptyMention_RepliesToPriorContext()
     {
         var settings = RoomParticipationSettings.CreateDefault();
         var decision = RoomParticipationRouter.Decide(
@@ -50,9 +50,11 @@ public sealed class RoomParticipationTests
             lastSpokeAt: null,
             now: DateTimeOffset.UtcNow);
 
-        Assert.Equal(RoomParticipationActions.FullAgentTurn, decision.Action);
+        Assert.Equal(RoomParticipationActions.LightReply, decision.Action);
         Assert.Equal("mention_empty", decision.Reason);
+        Assert.Equal(RoomReplyStyles.Clarify, decision.ReplyStyle);
         Assert.False(decision.EnableTools);
+        Assert.True(string.IsNullOrWhiteSpace(decision.TaskText));
     }
 
     [Fact]
@@ -68,6 +70,46 @@ public sealed class RoomParticipationTests
         var decision = RoomParticipationRouter.Decide(
             settings,
             [Human("这个 API timeout 是怎么回事？")],
+            lastSpokeAt: null,
+            now: DateTimeOffset.UtcNow);
+
+        Assert.NotEqual(RoomParticipationActions.Silence, decision.Action);
+        Assert.StartsWith("proactive_score_", decision.Reason);
+    }
+
+    [Fact]
+    public void Decide_Teammate_SoftChineseAsk_WithoutQuestionMark_CanSpeak()
+    {
+        var settings = new RoomParticipationSettings
+        {
+            Mode = RoomParticipationModes.Teammate,
+            RequireMention = false,
+            Proactivity = 55,
+            MinIntervalSeconds = 0
+        };
+        var decision = RoomParticipationRouter.Decide(
+            settings,
+            [Human("这个方案大家觉得可行不")],
+            lastSpokeAt: null,
+            now: DateTimeOffset.UtcNow);
+
+        Assert.NotEqual(RoomParticipationActions.Silence, decision.Action);
+        Assert.StartsWith("proactive_score_", decision.Reason);
+    }
+
+    [Fact]
+    public void Decide_Teammate_DiscussionInvite_CanSpeak()
+    {
+        var settings = new RoomParticipationSettings
+        {
+            Mode = RoomParticipationModes.Teammate,
+            RequireMention = false,
+            Proactivity = 60,
+            MinIntervalSeconds = 0
+        };
+        var decision = RoomParticipationRouter.Decide(
+            settings,
+            [Human("有没有人一起看下这段日志")],
             lastSpokeAt: null,
             now: DateTimeOffset.UtcNow);
 

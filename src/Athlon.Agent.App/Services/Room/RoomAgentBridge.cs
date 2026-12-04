@@ -252,20 +252,6 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             return;
         }
 
-        if (string.Equals(decision.Reason, "mention_empty", StringComparison.OrdinalIgnoreCase))
-        {
-            _store.AppendMessage(roomId, new RoomMessage
-            {
-                SenderId = RoomAgentIds.SenderId,
-                DisplayName = RoomAgentIds.DisplayName,
-                Kind = "agent",
-                Text = "请在 @agent 后面写上你的问题或任务。",
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            _participationRouter.MarkAgentSpoke(roomId);
-            return;
-        }
-
         var gate = _roomGates.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -358,7 +344,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             CreatedAt = DateTimeOffset.UtcNow
         });
 
-        var prompt = BuildUserPrompt(trigger, taskText, decision.ReplyStyle);
+        var prompt = BuildUserPrompt(trigger, taskText, decision.ReplyStyle, decision.Reason);
 
         var room = _store.GetRoom(roomId);
         var binding = RoomWorkspaceBinding.Resolve(_settings, room);
@@ -1128,10 +1114,27 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         return sb.ToString();
     }
 
-    private static string BuildUserPrompt(RoomMessage trigger, string taskText, string replyStyle)
+    private static string BuildUserPrompt(
+        RoomMessage trigger,
+        string taskText,
+        string replyStyle,
+        string? reason = null)
     {
         // Room chatter up to this point was mirrored into the session; this is only the current turn.
         var sb = new StringBuilder();
+        if (string.Equals(reason, "mention_empty", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(taskText)
+            && trigger.Attachments.Count == 0)
+        {
+            sb.Append(trigger.DisplayName)
+                .AppendLine(" @mentioned you without a specific question or task.");
+            sb.AppendLine(
+                "Using the recent room messages above as context, reply to the ongoing discussion: "
+                + "give a short, useful take on what people were talking about, "
+                + "and ask one clarifying question only if needed. Do not ask them to restate @agent.");
+            return sb.ToString();
+        }
+
         if (string.Equals(replyStyle, RoomReplyStyles.Task, StringComparison.OrdinalIgnoreCase))
         {
             sb.Append(trigger.DisplayName).Append(" asked you: ").AppendLine(

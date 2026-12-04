@@ -287,43 +287,63 @@ export default function App() {
 
   const upsertMessage = useCallback(
     (key: string, msg: RoomMessage) => {
-      let isNew = false;
+      // Decide side-effects from the ref BEFORE setState. Reading a flag mutated
+      // inside the setState updater is unreliable (SSE/async updates often flush later).
+      const cur = sessionsRef.current[key] ?? emptySession();
+      const existed = cur.seenIds.has(msg.id);
+      const prevMsg = existed ? cur.messages.find((m) => m.id === msg.id) : undefined;
       const isAgent =
         msg.kind === "agent" || msg.senderId === "athlon-agent";
+      const me = senderIdRef.current;
+      const nick = nicknameRef.current;
+      const mentionNow = messageMentionsSender(msg, me, nick);
+      const mentionBefore = prevMsg
+        ? messageMentionsSender(prevMsg, me, nick)
+        : false;
+      const mentionAppeared = !mentionBefore && mentionNow;
+
       setSessions((prev) => {
-        const cur = prev[key] ?? emptySession();
-        if (cur.seenIds.has(msg.id)) {
-          const index = cur.messages.findIndex((m) => m.id === msg.id);
+        const latest = prev[key] ?? emptySession();
+        if (latest.seenIds.has(msg.id)) {
+          const index = latest.messages.findIndex((m) => m.id === msg.id);
           if (index < 0) return prev;
-          const messages = [...cur.messages];
+          const messages = [...latest.messages];
           messages[index] = { ...messages[index], ...msg };
-          return {
+          const next = {
             ...prev,
             [key]: {
-              ...cur,
+              ...latest,
               messages,
-              agentTyping: isAgent ? false : cur.agentTyping,
+              agentTyping: isAgent ? false : latest.agentTyping,
             },
           };
+          sessionsRef.current = next;
+          return next;
         }
-        isNew = true;
-        const seenIds = new Set(cur.seenIds);
+        const seenIds = new Set(latest.seenIds);
         seenIds.add(msg.id);
-        const messages = [...cur.messages, msg].sort((a, b) =>
+        const messages = [...latest.messages, msg].sort((a, b) =>
           a.createdAt.localeCompare(b.createdAt),
         );
-        return {
+        const next = {
           ...prev,
           [key]: {
-            ...cur,
+            ...latest,
             messages,
             seenIds,
-            agentTyping: isAgent ? false : cur.agentTyping,
+            agentTyping: isAgent ? false : latest.agentTyping,
           },
         };
+        sessionsRef.current = next;
+        return next;
       });
-      if (isNew) {
+
+      if (!existed) {
         bumpUnread(key);
+        if (mentionNow) notifyMention(key, msg);
+      } else if (mentionAppeared) {
+        // Agent bubbles often land as "…" first; mentions arrive on message_updated.
+        notifiedMentionIds.current.delete(msg.id);
         notifyMention(key, msg);
       }
     },

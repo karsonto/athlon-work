@@ -13,16 +13,30 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         @"@(?:agent|athlon)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    /// <summary>Direct questions / asks for help or explanation.</summary>
     private static readonly Regex QuestionRegex = new(
-        @"[?？]|吗[?？\s]*$|呢[?？\s]*$|\b(how|what|why|when|where|who|can you|could you|please)\b|(怎么|如何|为什么|啥|哪个|有没有|能否|帮我|看看)",
+        @"[?？]"
+        + @"|吗[?？\s!！.。]*$"
+        + @"|呢[?？\s!！.。]*$"
+        + @"|么[?？\s!！.。]*$"
+        + @"|吧[?？\s!！.。]*$"
+        + @"|\b(how|what|why|when|where|who|which|whose|whom|can you|could you|would you|will you|should we|should i|do you|does anyone|anyone know|is it|are we|please|help me|any idea|thoughts on|what about|how about)\b"
+        + @"|(怎么|如何|为何|为什么|啥|哪个|哪些|哪里|哪儿|谁|有没有|有木有|能否|可否|是否|会不会|要不要|该不该|行不行|好不好|对不对|是不是|怎么办|怎么样|咋办|咋整|求教|请教|麻烦|帮我|帮忙|看看|看下|瞅瞅|解释一下|说明一下|确认一下|问一下|想问|请问|求解|求问)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>Open discussion invites that are not always phrased as questions.</summary>
+    private static readonly Regex DiscussionRegex = new(
+        @"\b(wdyt|any thoughts|thoughts\?|feedback|opinions?|suggestions?|ideas?|brainstorm|let'?s discuss|what do you think)\b"
+        + @"|(大家觉得|你们觉得|你觉得|有人知道|有没有人|谁知道|谁会|谁能|一起看看|一起看下|讨论一下|商量一下|评估一下|分析一下|对比一下|建议一下|给个意见|给点意见|怎么看|如何看|咋看|有何高见)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex TechRegex = new(
-        @"\b(error|bug|exception|timeout|stack|nullref|build|compile|deploy|api|pr|ci|docker|ssh|sql|http|500|502|404)\b|(报错|异常|超时|失败|接口|工作区|沙箱|编译|部署|日志)",
+        @"\b(error|bug|exception|timeout|stack|nullref|segfault|crash|panic|fail(?:ed|ure)?|broken|build|compile|deploy|release|api|endpoint|pr|mr|ci|cd|docker|k8s|kubernetes|ssh|sql|http|https|json|yaml|npm|yarn|pnpm|pipeline|lint|test|unit|e2e|500|502|503|504|404|401|403|npe|oom|latency|perf|performance|refactor|merge|conflict|rebase|commit|branch|repo|git|jwt|oauth|cors|ssl|tls|websocket|grpc|redis|kafka|mq|queue|cache|db|database|schema|migration|null|undefined|nan|debug|trace|log)\b"
+        + @"|(报错|异常|超时|失败|挂了|崩了|卡住|卡死|接口|工作区|沙箱|编译|构建|打包|部署|发布|日志|堆栈|空指针|内存|泄漏|慢|卡顿|性能|重构|冲突|合并|分支|仓库|鉴权|登录|权限|证书|数据库|表结构|迁移|缓存|队列|联调|回归|单测|用例|缺陷|缺陷单|线上|生产|预发|灰度|回滚|热修|hotfix)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex GreetingRegex = new(
-        @"^(hi|hello|hey|你好|嗨|哈喽|早上好|晚上好|在吗)[\s!！.。]*$",
+        @"^(hi|hello|hey|你好|嗨|哈喽|早上好|晚上好|在吗|在不在|hello\s*everyone)[\s!！.。～~]*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly RoomParticipationStore _store;
@@ -144,14 +158,15 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         {
             if (string.IsNullOrWhiteSpace(taskText) && trigger.Attachments.Count == 0)
             {
+                // Bare @agent/@athlon: reply to the prior room thread (no fixed tip).
                 return new RoomParticipationDecision
                 {
-                    Action = RoomParticipationActions.FullAgentTurn,
+                    Action = RoomParticipationActions.LightReply,
                     Reason = "mention_empty",
                     ReplyStyle = RoomReplyStyles.Clarify,
-                    DelayMs = 400,
+                    DelayMs = 500,
                     Trigger = trigger,
-                    TaskText = taskText,
+                    TaskText = "",
                     MaxReplyChars = settings.MaxReplyChars,
                     EnableTools = false
                 };
@@ -206,9 +221,16 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         }
 
         var score = 0;
-        if (QuestionRegex.IsMatch(taskText))
+        var isQuestion = QuestionRegex.IsMatch(taskText);
+        var isDiscussion = DiscussionRegex.IsMatch(taskText);
+        if (isQuestion)
         {
-            score += 35;
+            score += 40;
+        }
+
+        if (isDiscussion)
+        {
+            score += 30;
         }
 
         if (TechRegex.IsMatch(taskText))
@@ -224,13 +246,16 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         if (settings.Mode == RoomParticipationModes.Facilitator
             && (taskText.Contains("总结", StringComparison.Ordinal)
                 || taskText.Contains("归纳", StringComparison.Ordinal)
-                || taskText.Contains("summary", StringComparison.OrdinalIgnoreCase)))
+                || taskText.Contains("小结", StringComparison.Ordinal)
+                || taskText.Contains("梳理", StringComparison.Ordinal)
+                || taskText.Contains("summary", StringComparison.OrdinalIgnoreCase)
+                || taskText.Contains("recap", StringComparison.OrdinalIgnoreCase)))
         {
             score += 45;
         }
 
-        // Proactivity 0 → need ~100 score; 100 → need ~20 score.
-        var threshold = 100 - (settings.Proactivity * 0.8);
+        // Proactivity 0 → need ~85 score; 100 → need ~0 score (more willing than before).
+        var threshold = 85 - (settings.Proactivity * 0.85);
         if (score < threshold)
         {
             return Silence(trigger, $"score_{score}_lt_{threshold:0}", settings, taskText);
@@ -239,7 +264,7 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         var style = settings.Mode == RoomParticipationModes.Facilitator
             && score >= 70
                 ? RoomReplyStyles.Summarize
-                : QuestionRegex.IsMatch(taskText)
+                : (isQuestion || isDiscussion)
                     ? RoomReplyStyles.Clarify
                     : RoomReplyStyles.ShortChat;
 
