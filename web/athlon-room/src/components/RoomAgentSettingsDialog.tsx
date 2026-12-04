@@ -1,16 +1,35 @@
 import { useEffect, useState } from "react";
-import type { RoomAgentCatalog, RoomAgentProfileData } from "../types";
+import type {
+  RoomAgentCatalog,
+  RoomAgentProfileData,
+  RoomParticipationMode,
+  RoomParticipationSettings,
+} from "../types";
 import { Modal } from "./Modal";
 
 interface RoomAgentSettingsDialogProps {
   open: boolean;
   profile: RoomAgentProfileData | null;
   catalog: RoomAgentCatalog | null;
+  participation: RoomParticipationSettings | null;
   saving: boolean;
   error: string | null;
   onClose: () => void;
-  onSave: (profile: RoomAgentProfileData) => void;
+  onSave: (payload: {
+    profile: RoomAgentProfileData;
+    participation: RoomParticipationSettings;
+  }) => void;
 }
+
+const defaultParticipation = (): RoomParticipationSettings => ({
+  mode: "on_call",
+  proactivity: 20,
+  requireMention: true,
+  debounceMs: 1200,
+  minIntervalSeconds: 30,
+  maxReplyChars: 500,
+  allowHumor: false,
+});
 
 function toggle(list: string[], name: string, checked: boolean): string[] {
   const next = new Set(list.map((x) => x.trim()).filter(Boolean));
@@ -67,10 +86,18 @@ function CheckboxGroup({
   );
 }
 
+const modeHints: Record<string, string> = {
+  on_call: "仅在被 @agent / @athlon 时回复（与旧行为一致）",
+  teammate: "相关技术话题可短回；闲聊默认沉默",
+  facilitator: "偏总结与澄清，仍避免刷屏",
+  observer: "只旁听，从不主动发言",
+};
+
 export function RoomAgentSettingsDialog({
   open,
   profile,
   catalog,
+  participation,
   saving,
   error,
   onClose,
@@ -81,6 +108,7 @@ export function RoomAgentSettingsDialog({
     skillNames: [],
     mcpServerNames: [],
   });
+  const [partDraft, setPartDraft] = useState<RoomParticipationSettings>(defaultParticipation);
 
   useEffect(() => {
     if (!open || !profile) return;
@@ -91,9 +119,16 @@ export function RoomAgentSettingsDialog({
     });
   }, [open, profile]);
 
+  useEffect(() => {
+    if (!open) return;
+    setPartDraft(participation ? { ...participation } : defaultParticipation());
+  }, [open, participation]);
+
   const allTools = catalog?.tools ?? [];
   const baseCatalog = allTools.filter((t) => !isBrowserTool(t));
   const browserCatalog = allTools.filter(isBrowserTool);
+  const mode = (partDraft.mode || "on_call") as RoomParticipationMode;
+  const mentionLocked = mode === "on_call" || mode === "observer";
 
   const toggleTool = (name: string, checked: boolean) =>
     setDraft((prev) => ({
@@ -121,13 +156,148 @@ export function RoomAgentSettingsDialog({
             type="button"
             className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:opacity-50"
             disabled={saving || !catalog}
-            onClick={() => onSave(draft)}
+            onClick={() =>
+              onSave({
+                profile: draft,
+                participation: {
+                  ...partDraft,
+                  requireMention: mentionLocked ? true : partDraft.requireMention,
+                },
+              })
+            }
           >
             {saving ? "保存中…" : "保存"}
           </button>
         </>
       }
     >
+      <section className="mb-6 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-900/50">
+        <h3 className="mb-1 text-sm font-semibold text-slate-900 dark:text-zinc-100">参与方式</h3>
+        <p className="mb-3 text-xs text-slate-500 dark:text-zinc-400">
+          控制 Athlon 何时像群友一样插话。默认「待命」与旧版一致。
+        </p>
+
+        <label className="mb-3 block text-sm text-slate-700 dark:text-zinc-200">
+          <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">模式</span>
+          <select
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+            value={mode}
+            onChange={(e) =>
+              setPartDraft((prev) => ({
+                ...prev,
+                mode: e.target.value,
+                requireMention:
+                  e.target.value === "on_call" || e.target.value === "observer"
+                    ? true
+                    : prev.requireMention,
+              }))
+            }
+          >
+            <option value="on_call">待命（On Call）</option>
+            <option value="teammate">队友（Teammate）</option>
+            <option value="facilitator">主持（Facilitator）</option>
+            <option value="observer">旁听（Observer）</option>
+          </select>
+          <span className="mt-1 block text-xs text-slate-400 dark:text-zinc-500">
+            {modeHints[mode] ?? ""}
+          </span>
+        </label>
+
+        <label className="mb-3 block text-sm text-slate-700 dark:text-zinc-200">
+          <span className="mb-1 flex items-center justify-between text-xs font-medium text-slate-500 dark:text-zinc-400">
+            <span>主动程度</span>
+            <span>{partDraft.proactivity}</span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={partDraft.proactivity}
+            disabled={mode === "on_call" || mode === "observer"}
+            onChange={(e) =>
+              setPartDraft((prev) => ({ ...prev, proactivity: Number(e.target.value) }))
+            }
+            className="range range-xs range-info w-full disabled:opacity-40"
+          />
+        </label>
+
+        <label className="mb-3 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-zinc-200">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-sm checkbox-info"
+            checked={mentionLocked ? true : partDraft.requireMention}
+            disabled={mentionLocked}
+            onChange={(e) =>
+              setPartDraft((prev) => ({ ...prev, requireMention: e.target.checked }))
+            }
+          />
+          仅在被 @agent / @athlon 时回复
+        </label>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm text-slate-700 dark:text-zinc-200">
+            <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">
+              防抖（毫秒）
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={15000}
+              step={100}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+              value={partDraft.debounceMs}
+              onChange={(e) =>
+                setPartDraft((prev) => ({ ...prev, debounceMs: Number(e.target.value) || 0 }))
+              }
+            />
+          </label>
+          <label className="block text-sm text-slate-700 dark:text-zinc-200">
+            <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">
+              主动发言最短间隔（秒）
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={3600}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+              value={partDraft.minIntervalSeconds}
+              onChange={(e) =>
+                setPartDraft((prev) => ({
+                  ...prev,
+                  minIntervalSeconds: Number(e.target.value) || 0,
+                }))
+              }
+            />
+          </label>
+          <label className="block text-sm text-slate-700 dark:text-zinc-200">
+            <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">
+              轻量回复字数上限
+            </span>
+            <input
+              type="number"
+              min={80}
+              max={4000}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+              value={partDraft.maxReplyChars}
+              onChange={(e) =>
+                setPartDraft((prev) => ({ ...prev, maxReplyChars: Number(e.target.value) || 500 }))
+              }
+            />
+          </label>
+          <label className="flex items-end gap-2 pb-2 text-sm text-slate-700 dark:text-zinc-200">
+            <input
+              type="checkbox"
+              className="checkbox checkbox-sm checkbox-info"
+              checked={partDraft.allowHumor}
+              onChange={(e) =>
+                setPartDraft((prev) => ({ ...prev, allowHumor: e.target.checked }))
+              }
+            />
+            允许轻松语气
+          </label>
+        </div>
+      </section>
+
       <p className="mb-4 text-slate-500 dark:text-zinc-400">
         为本房间配置 @agent 可用的 Tools、Skills 与 MCP。各房间互相独立。
       </p>

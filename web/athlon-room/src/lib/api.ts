@@ -2,9 +2,12 @@ import type {
   AgentTraceStep,
   RoomAgentProfileData,
   RoomAgentProfileResponse,
+  RoomAgentTypingEvent,
   RoomAttachment,
   RoomMessage,
   RoomMeta,
+  RoomParticipationResponse,
+  RoomParticipationSettings,
   RoomPresenceSnapshot,
   WorkspaceItem,
 } from "../types";
@@ -250,6 +253,38 @@ export async function saveRoomAgentProfile(
   return res.json();
 }
 
+export async function fetchRoomParticipation(
+  roomId: string,
+  baseUrl = "",
+): Promise<RoomParticipationResponse> {
+  const res = await fetch(
+    apiUrl(baseUrl || localManageBaseUrl(), `/api/rooms/${roomId}/participation`),
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json();
+}
+
+export async function saveRoomParticipation(
+  roomId: string,
+  participation: RoomParticipationSettings,
+  baseUrl = "",
+): Promise<RoomParticipationResponse> {
+  const res = await fetch(
+    apiUrl(baseUrl || localManageBaseUrl(), `/api/rooms/${roomId}/participation`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participation }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json();
+}
+
 /** Host-only: cancel the in-flight @agent turn for this room. */
 export async function stopRoomAgent(roomId: string, baseUrl = ""): Promise<{ ok: boolean; stopped: boolean }> {
   const res = await fetch(
@@ -371,6 +406,7 @@ export function connectEvents(
   onAgentTrace?: (step: AgentTraceStep) => void,
   onPresence?: (snapshot: RoomPresenceSnapshot) => void,
   onError?: (err: Event) => void,
+  onAgentTyping?: (evt: RoomAgentTypingEvent) => void,
 ): EventSource {
   const qs = new URLSearchParams({
     t: token,
@@ -403,6 +439,13 @@ export function connectEvents(
   es.addEventListener("presence", (ev) => {
     try {
       onPresence?.(JSON.parse((ev as MessageEvent).data) as RoomPresenceSnapshot);
+    } catch {
+      // ignore
+    }
+  });
+  es.addEventListener("agent_typing", (ev) => {
+    try {
+      onAgentTyping?.(JSON.parse((ev as MessageEvent).data) as RoomAgentTypingEvent);
     } catch {
       // ignore
     }

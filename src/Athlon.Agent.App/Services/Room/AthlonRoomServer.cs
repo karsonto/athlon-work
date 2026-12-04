@@ -49,6 +49,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
     private readonly AppSettings _settings;
     private readonly IActiveWorkspaceContext _workspaceContext;
     private readonly RoomAgentProfileStore _profileStore;
+    private readonly RoomParticipationStore _participationStore;
     private readonly IAgentSkillCatalog _skillCatalog;
     private readonly IRoomSandboxBackendResolver _sandboxResolver;
     private readonly ICurrentSsoUserContext _ssoUser;
@@ -87,6 +88,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         AppSettings settings,
         IActiveWorkspaceContext workspaceContext,
         RoomAgentProfileStore profileStore,
+        RoomParticipationStore participationStore,
         IAgentSkillCatalog skillCatalog,
         IRoomSandboxBackendResolver sandboxResolver,
         ICurrentSsoUserContext ssoUser,
@@ -97,6 +99,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         _settings = settings;
         _workspaceContext = workspaceContext;
         _profileStore = profileStore;
+        _participationStore = participationStore;
         _skillCatalog = skillCatalog;
         _sandboxResolver = sandboxResolver;
         _ssoUser = ssoUser;
@@ -1020,6 +1023,36 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             }
         }
 
+        // GET/PUT /api/rooms/{id}/participation — localhost only
+        if (segments.Length == 4
+            && segments[3].Equals("participation", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!IsLocalRequest(context.Request))
+            {
+                await WriteJsonAsync(context.Response, HttpStatusCode.Forbidden, new { error = "local_only" }).ConfigureAwait(false);
+                return;
+            }
+
+            if (_store.GetRoom(roomId) is null)
+            {
+                await WriteJsonAsync(context.Response, HttpStatusCode.NotFound, new { error = "not_found" }).ConfigureAwait(false);
+                return;
+            }
+
+            if (method.Equals("GET", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteRoomParticipationAsync(context.Response, roomId).ConfigureAwait(false);
+                return;
+            }
+
+            if (method.Equals("PUT", StringComparison.OrdinalIgnoreCase)
+                || method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleSaveRoomParticipationAsync(context, roomId).ConfigureAwait(false);
+                return;
+            }
+        }
+
         // POST /api/rooms/{id}/agent-stop — localhost only
         if (segments.Length == 4
             && segments[3].Equals("agent-stop", StringComparison.OrdinalIgnoreCase)
@@ -1516,6 +1549,22 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             });
         }
 
+        // All members: Athlon composing indicator.
+        using var typingSubscription = _store.SubscribeAgentTyping(roomId, typingEvent =>
+        {
+            try
+            {
+                var json = JsonSerializer.Serialize(typingEvent, JsonOptions);
+                var payload = $"event: agent_typing\ndata: {json}\n\n";
+                var bytes = Encoding.UTF8.GetBytes(payload);
+                context.Response.WriteBodySync(bytes);
+            }
+            catch
+            {
+                // connection likely closed
+            }
+        });
+
         RegisterPresence(roomId, connectionId, senderId, displayName);
         BroadcastPresence(roomId);
 
@@ -1863,6 +1912,91 @@ public sealed class AthlonRoomServer : IAsyncDisposable
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes("athlon-room-client|" + normalizedIp));
         return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
+    }
+
+    private async Task WriteRoomParticipationAsync(RoomHttpResponse response, string roomId)
+    {
+        var settings = _participationStore.GetOrCreate(roomId);
+        await WriteJsonAsync(response, HttpStatusCode.OK, new
+        {
+            roomId,
+            participation = new
+            {
+                mode = settings.Mode,
+                proactivity = settings.Proactivity,
+                requireMention = settings.RequireMention,
+                debounceMs = settings.DebounceMs,
+                minIntervalSeconds = settings.MinIntervalSeconds,
+                maxReplyChars = settings.MaxReplyChars,
+                allowHumor = settings.AllowHumor
+            }
+        }).ConfigureAwait(false);
+    }
+
+    private async Task HandleSaveRoomParticipationAsync(RoomHttpContext context, string roomId)
+    {
+        try
+        {
+            using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync().ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("participation", out var nested))
+            {
+                root = nested;
+            }
+
+            var settings = _participationStore.GetOrCreate(roomId);
+            if (root.TryGetProperty("mode", out var modeEl) && modeEl.ValueKind == JsonValueKind.String)
+            {
+                settings.Mode = modeEl.GetString() ?? settings.Mode;
+            }
+
+            if (root.TryGetProperty("proactivity", out var proactivityEl)
+                && proactivityEl.TryGetInt32(out var proactivity))
+            {
+                settings.Proactivity = proactivity;
+            }
+
+            if (root.TryGetProperty("requireMention", out var requireEl)
+                && (requireEl.ValueKind is JsonValueKind.True or JsonValueKind.False))
+            {
+                settings.RequireMention = requireEl.GetBoolean();
+            }
+
+            if (root.TryGetProperty("debounceMs", out var debounceEl)
+                && debounceEl.TryGetInt32(out var debounceMs))
+            {
+                settings.DebounceMs = debounceMs;
+            }
+
+            if (root.TryGetProperty("minIntervalSeconds", out var minEl)
+                && minEl.TryGetInt32(out var minInterval))
+            {
+                settings.MinIntervalSeconds = minInterval;
+            }
+
+            if (root.TryGetProperty("maxReplyChars", out var maxEl)
+                && maxEl.TryGetInt32(out var maxChars))
+            {
+                settings.MaxReplyChars = maxChars;
+            }
+
+            if (root.TryGetProperty("allowHumor", out var humorEl)
+                && (humorEl.ValueKind is JsonValueKind.True or JsonValueKind.False))
+            {
+                settings.AllowHumor = humorEl.GetBoolean();
+            }
+
+            _participationStore.Save(roomId, settings);
+            await WriteRoomParticipationAsync(context.Response, roomId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to save room participation settings.");
+            await WriteJsonAsync(context.Response, HttpStatusCode.BadRequest, new { error = "invalid_participation" })
+                .ConfigureAwait(false);
+        }
     }
 
     private async Task WriteRoomAgentProfileAsync(RoomHttpResponse response, string roomId)

@@ -28,6 +28,7 @@ interface ChatPaneProps {
   senderId: string;
   members?: RoomPresenceMember[];
   agentTraces?: Record<string, AgentTraceStep[]>;
+  agentTyping?: boolean;
   stoppingAgent?: boolean;
   isDarkMode: boolean;
   onToggleTheme: () => void;
@@ -61,6 +62,7 @@ export function ChatPane({
   senderId,
   members = [],
   agentTraces,
+  agentTyping = false,
   stoppingAgent,
   isDarkMode,
   onToggleTheme,
@@ -93,7 +95,7 @@ export function ChatPane({
     const el = listRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages.length, lastText, tab.id, traceCount]);
+  }, [messages.length, lastText, tab.id, traceCount, agentTyping]);
 
   useEffect(() => {
     if (!membersOpen) return;
@@ -237,6 +239,17 @@ export function ChatPane({
       {error ? (
         <div className="bg-rose-50 px-4 py-2 text-center text-sm text-rose-600 dark:bg-rose-950/40 dark:text-rose-300">
           {error}
+        </div>
+      ) : null}
+
+      {agentTyping ? (
+        <div className="flex items-center gap-2 border-t border-slate-200/80 bg-white/80 px-6 py-2 text-sm text-slate-500 dark:border-zinc-800 dark:bg-[#18181b]/80 dark:text-zinc-400">
+          <span className="inline-flex gap-1">
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-500 [animation-delay:-0.2s]" />
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-500 [animation-delay:-0.1s]" />
+            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-500" />
+          </span>
+          Athlon 正在输入…
         </div>
       ) : null}
 

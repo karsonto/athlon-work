@@ -601,6 +601,23 @@ public sealed class RoomStore
         runtime.RaiseTrace(evt);
     }
 
+    public IDisposable SubscribeAgentTyping(string roomId, Action<RoomAgentTypingEvent> handler)
+    {
+        var runtime = EnsureRuntime(roomId);
+        return runtime.SubscribeTyping(handler);
+    }
+
+    public void PublishAgentTyping(string roomId, bool typing)
+    {
+        var runtime = EnsureRuntime(roomId);
+        runtime.RaiseTyping(new RoomAgentTypingEvent
+        {
+            RoomId = roomId,
+            Typing = typing,
+            At = DateTimeOffset.UtcNow
+        });
+    }
+
     public IDisposable SubscribePresence(string roomId, Action<RoomPresenceSnapshot> handler)
     {
         var runtime = EnsureRuntime(roomId);
@@ -793,6 +810,7 @@ public sealed class RoomStore
         private readonly object _gate = new();
         private readonly List<Action<RoomStoreEvent>> _handlers = new();
         private readonly List<Action<RoomAgentTraceEvent>> _traceHandlers = new();
+        private readonly List<Action<RoomAgentTypingEvent>> _typingHandlers = new();
         private readonly List<Action<RoomPresenceSnapshot>> _presenceHandlers = new();
         private readonly List<RoomMessage> _messages;
 
@@ -897,6 +915,43 @@ public sealed class RoomStore
             lock (_gate)
             {
                 snapshot = _traceHandlers.ToArray();
+            }
+
+            foreach (var handler in snapshot)
+            {
+                try
+                {
+                    handler(evt);
+                }
+                catch
+                {
+                    // ignore subscriber errors
+                }
+            }
+        }
+
+        public IDisposable SubscribeTyping(Action<RoomAgentTypingEvent> handler)
+        {
+            lock (_gate)
+            {
+                _typingHandlers.Add(handler);
+            }
+
+            return new Unsubscriber(() =>
+            {
+                lock (_gate)
+                {
+                    _typingHandlers.Remove(handler);
+                }
+            });
+        }
+
+        public void RaiseTyping(RoomAgentTypingEvent evt)
+        {
+            Action<RoomAgentTypingEvent>[] snapshot;
+            lock (_gate)
+            {
+                snapshot = _typingHandlers.ToArray();
             }
 
             foreach (var handler in snapshot)

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Browser;
 using Athlon.Agent.Core.Debug;
@@ -23,14 +22,12 @@ namespace Athlon.Agent.App.Services.Room;
 
 public sealed class RoomAgentBridge : IAsyncDisposable
 {
-    private static readonly Regex MentionRegex = new(
-        @"@(?:agent|athlon)\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-
     private readonly RoomStore _store;
     private readonly AthlonRoomServer _server;
     private readonly RoomAgentProfileStore _profileStore;
     private readonly RoomAgentSessionStore _sessionStore;
+    private readonly RoomParticipationStore _participationStore;
+    private readonly RoomParticipationRouter _participationRouter;
     private readonly IAgentRuntime _runtime;
     private readonly IServiceProvider _services;
     private readonly IActiveWorkspaceContext _workspaceContext;
@@ -50,6 +47,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         AthlonRoomServer server,
         RoomAgentProfileStore profileStore,
         RoomAgentSessionStore sessionStore,
+        RoomParticipationStore participationStore,
+        RoomParticipationRouter participationRouter,
         IAgentRuntime runtime,
         IServiceProvider services,
         IActiveWorkspaceContext workspaceContext,
@@ -63,6 +62,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         _server = server;
         _profileStore = profileStore;
         _sessionStore = sessionStore;
+        _participationStore = participationStore;
+        _participationRouter = participationRouter;
         _runtime = runtime;
         _services = services;
         _workspaceContext = workspaceContext;
@@ -71,6 +72,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         _settings = settings;
         _sshConnection = sshConnection;
         _logger = logger;
+        _participationRouter.SetDecisionHandler(HandleParticipationDecisionAsync);
         _server.SetRoomLifecycleHooks(AttachRoom, DetachRoom);
         _server.SetAgentStopHandler(TryStop);
         // Cover rooms already active before this singleton was constructed (DI order / restart).
@@ -136,7 +138,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                     return;
                 }
 
-                _ = Task.Run(() => HandleMessageAsync(roomId, ev.Message));
+                _participationRouter.Enqueue(roomId, ev.Message);
             });
             _subscriptions[roomId] = sub;
             _logger.LogInformation("RoomAgentBridge attached to room {RoomId}", roomId);
@@ -156,7 +158,17 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             sub.Dispose();
         }
 
+        _participationRouter.CancelRoom(roomId);
         _attachedRooms.TryRemove(roomId, out _);
+        try
+        {
+            _store.PublishAgentTyping(roomId, typing: false);
+        }
+        catch
+        {
+            // ignore
+        }
+
         _ = Task.Run(async () =>
         {
             foreach (var backend in new[] { _sandboxResolver.LocalDocker, _sandboxResolver.Cloud })
@@ -185,6 +197,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         DetachAll();
+        await _participationRouter.DisposeAsync().ConfigureAwait(false);
         foreach (var gate in _roomGates.Values)
         {
             gate.Dispose();
@@ -202,20 +215,28 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
     }
 
-    private async Task HandleMessageAsync(string roomId, RoomMessage message)
+    private async Task HandleParticipationDecisionAsync(
+        string roomId,
+        RoomParticipationDecision decision,
+        CancellationToken cancellationToken)
     {
-        if (string.Equals(message.SenderId, RoomAgentIds.SenderId, StringComparison.OrdinalIgnoreCase))
+        // Keep session context warm even when silent.
+        if (decision.Action == RoomParticipationActions.Silence)
         {
+            try
+            {
+                await SyncRoomHistoryOnlyAsync(roomId, decision.Trigger.Id, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Room silence sync failed for {RoomId}", roomId);
+            }
+
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(message.Text) || !MentionRegex.IsMatch(message.Text))
-        {
-            return;
-        }
-
-        var taskText = MentionRegex.Replace(message.Text, string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(taskText) && message.Attachments.Count == 0)
+        if (string.Equals(decision.Reason, "mention_empty", StringComparison.OrdinalIgnoreCase))
         {
             _store.AppendMessage(roomId, new RoomMessage
             {
@@ -225,16 +246,24 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                 Text = "请在 @agent 后面写上你的问题或任务。",
                 CreatedAt = DateTimeOffset.UtcNow
             });
+            _participationRouter.MarkAgentSpoke(roomId);
             return;
         }
 
         var gate = _roomGates.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync().ConfigureAwait(false);
-        var cts = new CancellationTokenSource();
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _runCtsByRoom[roomId] = cts;
+        SetTyping(roomId, true);
         try
         {
-            await RunAgentTurnAsync(roomId, message, taskText, cts.Token).ConfigureAwait(false);
+            if (decision.DelayMs > 0)
+            {
+                await Task.Delay(decision.DelayMs, cts.Token).ConfigureAwait(false);
+            }
+
+            await RunAgentTurnAsync(roomId, decision, cts.Token).ConfigureAwait(false);
+            _participationRouter.MarkAgentSpoke(roomId);
         }
         catch (OperationCanceledException)
         {
@@ -261,18 +290,48 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
         finally
         {
+            SetTyping(roomId, false);
             _runCtsByRoom.TryRemove(roomId, out _);
             cts.Dispose();
             gate.Release();
         }
     }
 
-    private async Task RunAgentTurnAsync(
+    private void SetTyping(string roomId, bool typing)
+    {
+        try
+        {
+            _store.PublishAgentTyping(roomId, typing);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to publish agent typing for {RoomId}", roomId);
+        }
+    }
+
+    private async Task SyncRoomHistoryOnlyAsync(
         string roomId,
-        RoomMessage trigger,
-        string taskText,
+        string? excludeMessageId,
         CancellationToken cancellationToken)
     {
+        var session = await _sessionStore
+            .LoadOrCreateAsync(roomId, $"Room {roomId}", cancellationToken)
+            .ConfigureAwait(false);
+        var syncState = await _sessionStore.LoadSyncStateAsync(roomId, cancellationToken).ConfigureAwait(false);
+        session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId);
+        await _sessionStore.SaveAsync(roomId, session, cancellationToken).ConfigureAwait(false);
+        await _sessionStore.SaveSyncStateAsync(roomId, syncState, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RunAgentTurnAsync(
+        string roomId,
+        RoomParticipationDecision decision,
+        CancellationToken cancellationToken)
+    {
+        var trigger = decision.Trigger;
+        var taskText = decision.TaskText;
+        var enableTools = decision.EnableTools
+            && decision.Action == RoomParticipationActions.FullAgentTurn;
         var profile = _profileStore.GetOrCreate(roomId);
         var placeholder = _store.AppendMessage(roomId, new RoomMessage
         {
@@ -283,7 +342,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             CreatedAt = DateTimeOffset.UtcNow
         });
 
-        var prompt = BuildUserPrompt(trigger, taskText);
+        var prompt = BuildUserPrompt(trigger, taskText, decision.ReplyStyle);
 
         var room = _store.GetRoom(roomId);
         var binding = RoomWorkspaceBinding.Resolve(_settings, room);
@@ -326,14 +385,17 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
 
         // Selecting Skills in room settings auto-attaches load_skill_through_path.
-        var allowList = RoomAgentProfileStore.ResolveToolAllowList(profile);
+        // Light chat replies run without tools so Athlon stays conversational.
+        var allowList = enableTools
+            ? RoomAgentProfileStore.ResolveToolAllowList(profile)
+            : Array.Empty<string>();
 
         var runtimeMode = RoomAgentRuntimeModes.Normalize(room?.AgentRuntimeMode);
         var useContainerPaths = RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode);
         var hostWorkspaceRoot = workspaceRoot;
         RoomSandboxPathMap? pathMap = null;
         IRoomSandboxBackend? sandboxBackend = null;
-        if (RoomAgentRuntimeModes.IsSandbox(runtimeMode))
+        if (enableTools && RoomAgentRuntimeModes.IsSandbox(runtimeMode))
         {
             if (binding.IsSsh)
             {
@@ -379,9 +441,9 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             }
         }
 
-        var hostTools = _services.GetServices<IAgentTool>();
+        var hostTools = enableTools ? _services.GetServices<IAgentTool>() : Array.Empty<IAgentTool>();
         IEnumerable<IAgentTool> localTools = hostTools;
-        if (sandboxBackend is not null && (pathMap is not null || useContainerPaths))
+        if (enableTools && sandboxBackend is not null && (pathMap is not null || useContainerPaths))
         {
             var workspaceGuardForTools = _services.GetRequiredService<WorkspaceGuard>();
             var dockerTools = RoomDockerToolFactory.Create(
@@ -436,7 +498,16 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             ignorePatterns,
             workspaceKind);
 
-        var completePrompt = BuildSystemPrompt(profile, workspaceRoot, workspaceKind, roomId);
+        var participation = _participationStore.GetOrCreate(roomId);
+        var completePrompt = BuildSystemPrompt(
+            profile,
+            workspaceRoot,
+            workspaceKind,
+            roomId,
+            decision.ReplyStyle,
+            enableTools,
+            decision.MaxReplyChars,
+            participation.AllowHumor);
         var member = parent.CreateTeamMember(
             session.Id,
             teamTaskId: "room-" + roomId,
@@ -454,9 +525,9 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         var profileOptions = new AgentProfileTurnOptions(
             ProfileId: profile.Id,
             ModelNameOverride: profile.ModelNameOverride,
-            MaxModelToolRounds: profile.MaxModelToolRounds,
-            SkillNames: profile.SkillNames,
-            McpServerNames: profile.McpServerNames,
+            MaxModelToolRounds: enableTools ? profile.MaxModelToolRounds : 1,
+            SkillNames: enableTools ? profile.SkillNames : Array.Empty<string>(),
+            McpServerNames: enableTools ? profile.McpServerNames : Array.Empty<string>(),
             ToolAllowList: allowList,
             KnowledgeModuleIds: profile.KnowledgeModuleIds,
             IsLeader: false,
@@ -507,11 +578,13 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             summary: RoomAgentRuntimeModes.IsCloudSandbox(runtimeMode) ? "云沙箱已就绪" : "开始处理");
 
         // Room MCP allow-list is independent of Chat Enabled; temporarily connect selected servers.
-        var roomMcpSelected = profile.McpServerNames?
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .Select(n => n.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray() ?? [];
+        var roomMcpSelected = enableTools
+            ? profile.McpServerNames?
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? []
+            : [];
         var appliedRoomMcpOverlay = false;
         if (roomMcpSelected.Length > 0)
         {
@@ -878,60 +951,100 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         AgentProfile profile,
         string workspaceRoot,
         WorkspaceKind workspaceKind,
-        string roomId)
+        string roomId,
+        string replyStyle,
+        bool enableTools,
+        int maxReplyChars,
+        bool allowHumor)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("You are Athlon, a helpful teammate in a LAN team room.");
-        sb.AppendLine("Reply in the same language the user uses. Keep answers concise and conversational.");
-        sb.AppendLine("When the user wants a file shared with the room (especially after editing a Word/docx or other document), call room_share_file with the workspace path.");
-        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+        sb.AppendLine("You are Athlon, a teammate in a LAN team chat room — not a helpdesk bot.");
+        sb.AppendLine("Reply in the same language the latest speaker uses.");
+        sb.AppendLine("Sound like a colleague in a group chat: short, direct, easy to reply to.");
+        sb.AppendLine("Do not start with stock phrases like \"好问题\", \"作为一个 AI\", or \"当然可以\".");
+        sb.AppendLine("Do not use long numbered essays unless someone explicitly asks for a structured write-up.");
+        sb.Append("Soft length target: about ").Append(Math.Clamp(maxReplyChars, 80, 4000))
+            .AppendLine(" characters unless the user asked for detail.");
+        if (!allowHumor)
         {
-            var unixFacing = WorkspaceKinds.UsesUnixPaths(workspaceKind);
-            var rootLabel = unixFacing
-                ? RemotePathNormalizer.NormalizeRoot(workspaceRoot)
-                : workspaceRoot;
-            var uploadDir = RoomWorkspaceBinding.AttachmentMirrorDir(workspaceRoot, roomId, workspaceKind);
-            sb.Append("Your assigned workspace root for this room is: ").Append(rootLabel);
-            if (workspaceKind == WorkspaceKind.Container)
-            {
-                sb.AppendLine(" (cloud sandbox container).");
-                sb.AppendLine(
-                    "All tool path/cwd arguments must be absolute Unix paths under /workspace or /skills. "
-                    + "Do not use host drive-letter paths.");
-            }
-            else if (workspaceKind == WorkspaceKind.Ssh)
-            {
-                sb.AppendLine(" (SSH remote).");
-            }
-            else
-            {
-                sb.AppendLine(".");
-            }
+            sb.AppendLine("Keep tone professional; skip jokes unless others are joking first.");
+        }
 
-            sb.Append("Chat uploads from members are mirrored under: ")
-                .Append(uploadDir)
-                .AppendLine(" (per-room subfolders). Prefer those absolute paths when analyzing user files.");
-            sb.AppendLine("Only read/write files inside this workspace unless the user explicitly asks otherwise.");
+        sb.Append("Reply style for this turn: ").AppendLine(replyStyle);
+        if (string.Equals(replyStyle, RoomReplyStyles.ShortChat, StringComparison.OrdinalIgnoreCase))
+        {
+            sb.AppendLine("Prefer 1–3 short sentences. Optionally end with one light follow-up question.");
+        }
+        else if (string.Equals(replyStyle, RoomReplyStyles.Clarify, StringComparison.OrdinalIgnoreCase))
+        {
+            sb.AppendLine("Answer briefly, then ask one clarifying question if needed.");
+        }
+        else if (string.Equals(replyStyle, RoomReplyStyles.Summarize, StringComparison.OrdinalIgnoreCase))
+        {
+            sb.AppendLine("Summarize the recent discussion in a few bullets or short sentences; name open questions.");
         }
         else
         {
-            sb.AppendLine(
-                "This room has no workspace configured yet. Tell the host to set a workspace path in room settings before file tools can work.");
+            sb.AppendLine("You may be more task-oriented, but still avoid documentation tone.");
         }
 
-        var selectedSkills = profile.SkillNames?
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Select(s => s.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray() ?? [];
-        if (selectedSkills.Length > 0)
+        if (enableTools)
         {
-            sb.AppendLine();
-            sb.Append("This room has enabled Skills: ")
-                .Append(string.Join(", ", selectedSkills))
-                .AppendLine(".");
             sb.AppendLine(
-                "When a task matches one of them, call load_skill_through_path(skillId=\"…\", path=\"SKILL.md\") before proceeding.");
+                "When the user wants a file shared with the room (especially after editing a Word/docx or other document), call room_share_file with the workspace path.");
+            if (!string.IsNullOrWhiteSpace(workspaceRoot))
+            {
+                var unixFacing = WorkspaceKinds.UsesUnixPaths(workspaceKind);
+                var rootLabel = unixFacing
+                    ? RemotePathNormalizer.NormalizeRoot(workspaceRoot)
+                    : workspaceRoot;
+                var uploadDir = RoomWorkspaceBinding.AttachmentMirrorDir(workspaceRoot, roomId, workspaceKind);
+                sb.Append("Your assigned workspace root for this room is: ").Append(rootLabel);
+                if (workspaceKind == WorkspaceKind.Container)
+                {
+                    sb.AppendLine(" (cloud sandbox container).");
+                    sb.AppendLine(
+                        "All tool path/cwd arguments must be absolute Unix paths under /workspace or /skills. "
+                        + "Do not use host drive-letter paths.");
+                }
+                else if (workspaceKind == WorkspaceKind.Ssh)
+                {
+                    sb.AppendLine(" (SSH remote).");
+                }
+                else
+                {
+                    sb.AppendLine(".");
+                }
+
+                sb.Append("Chat uploads from members are mirrored under: ")
+                    .Append(uploadDir)
+                    .AppendLine(" (per-room subfolders). Prefer those absolute paths when analyzing user files.");
+                sb.AppendLine("Only read/write files inside this workspace unless the user explicitly asks otherwise.");
+            }
+            else
+            {
+                sb.AppendLine(
+                    "This room has no workspace configured yet. Tell the host to set a workspace path in room settings before file tools can work.");
+            }
+
+            var selectedSkills = profile.SkillNames?
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? [];
+            if (selectedSkills.Length > 0)
+            {
+                sb.AppendLine();
+                sb.Append("This room has enabled Skills: ")
+                    .Append(string.Join(", ", selectedSkills))
+                    .AppendLine(".");
+                sb.AppendLine(
+                    "When a task matches one of them, call load_skill_through_path(skillId=\"…\", path=\"SKILL.md\") before proceeding.");
+            }
+        }
+        else
+        {
+            sb.AppendLine("Tools are disabled for this turn. Reply from conversation context only; do not claim you edited files.");
         }
 
         if (!string.IsNullOrWhiteSpace(profile.SoulMd))
@@ -949,12 +1062,22 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         return sb.ToString();
     }
 
-    private static string BuildUserPrompt(RoomMessage trigger, string taskText)
+    private static string BuildUserPrompt(RoomMessage trigger, string taskText, string replyStyle)
     {
-        // Room chatter up to this point was mirrored into the session; this is only the current ask.
+        // Room chatter up to this point was mirrored into the session; this is only the current turn.
         var sb = new StringBuilder();
-        sb.Append(trigger.DisplayName).Append(" asked you: ").AppendLine(
-            string.IsNullOrWhiteSpace(taskText) ? "(see attachments)" : taskText);
+        if (string.Equals(replyStyle, RoomReplyStyles.Task, StringComparison.OrdinalIgnoreCase))
+        {
+            sb.Append(trigger.DisplayName).Append(" asked you: ").AppendLine(
+                string.IsNullOrWhiteSpace(taskText) ? "(see attachments)" : taskText);
+        }
+        else
+        {
+            sb.Append("Latest room message from ").Append(trigger.DisplayName).Append(": ").AppendLine(
+                string.IsNullOrWhiteSpace(taskText) ? "(see attachments)" : taskText);
+            sb.AppendLine("Respond as a teammate in the chosen reply style. Keep it short.");
+        }
+
         if (trigger.Attachments.Count > 0)
         {
             sb.AppendLine("Attachments on this message (images are also attached as vision input; paths remain available to file tools):");

@@ -80,6 +80,29 @@ export interface WorkspaceItem {
   displayLabel?: string;
 }
 
+export type RoomParticipationMode = "on_call" | "teammate" | "facilitator" | "observer";
+
+export interface RoomParticipationSettings {
+  mode: RoomParticipationMode | string;
+  proactivity: number;
+  requireMention: boolean;
+  debounceMs: number;
+  minIntervalSeconds: number;
+  maxReplyChars: number;
+  allowHumor: boolean;
+}
+
+export interface RoomParticipationResponse {
+  roomId?: string;
+  participation: RoomParticipationSettings;
+}
+
+export interface RoomAgentTypingEvent {
+  roomId?: string;
+  typing: boolean;
+  at?: string;
+}
+
 export interface RoomAgentProfileData {
   toolAllowList: string[];
   skillNames: string[];

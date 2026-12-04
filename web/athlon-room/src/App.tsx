@@ -8,6 +8,7 @@ import {
   fetchMessages,
   fetchRoom,
   fetchRoomAgentProfile,
+  fetchRoomParticipation,
   fetchWorkspaces,
   newId,
   parseInviteInput,
@@ -16,6 +17,7 @@ import {
   renameLocalRoom,
   resolveSenderId,
   saveRoomAgentProfile,
+  saveRoomParticipation,
   setLocalRoomWorkspace,
   stopRoomAgent,
   uploadAttachment,
@@ -35,6 +37,7 @@ import type {
   RoomAgentProfileData,
   RoomMessage,
   RoomMeta,
+  RoomParticipationSettings,
   RoomPresenceMember,
   RoomTab,
   WorkspaceItem,
@@ -68,6 +71,7 @@ interface SessionBundle {
   /** Host-only live traces keyed by agent message id. */
   agentTraces: Record<string, AgentTraceStep[]>;
   members: RoomPresenceMember[];
+  agentTyping: boolean;
 }
 
 function emptySession(): SessionBundle {
@@ -81,6 +85,7 @@ function emptySession(): SessionBundle {
     loaded: false,
     agentTraces: {},
     members: [],
+    agentTyping: false,
   };
 }
 
@@ -133,6 +138,9 @@ export default function App() {
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentProfile, setAgentProfile] = useState<RoomAgentProfileData | null>(null);
   const [agentCatalog, setAgentCatalog] = useState<RoomAgentCatalog | null>(null);
+  const [agentParticipation, setAgentParticipation] = useState<RoomParticipationSettings | null>(
+    null,
+  );
 
   const roomsRef = useRef(rooms);
   const activeKeyRef = useRef(activeKey);
@@ -275,6 +283,8 @@ export default function App() {
   const upsertMessage = useCallback(
     (key: string, msg: RoomMessage) => {
       let isNew = false;
+      const isAgent =
+        msg.kind === "agent" || msg.senderId === "athlon-agent";
       setSessions((prev) => {
         const cur = prev[key] ?? emptySession();
         if (cur.seenIds.has(msg.id)) {
@@ -282,7 +292,14 @@ export default function App() {
           if (index < 0) return prev;
           const messages = [...cur.messages];
           messages[index] = { ...messages[index], ...msg };
-          return { ...prev, [key]: { ...cur, messages } };
+          return {
+            ...prev,
+            [key]: {
+              ...cur,
+              messages,
+              agentTyping: isAgent ? false : cur.agentTyping,
+            },
+          };
         }
         isNew = true;
         const seenIds = new Set(cur.seenIds);
@@ -290,7 +307,15 @@ export default function App() {
         const messages = [...cur.messages, msg].sort((a, b) =>
           a.createdAt.localeCompare(b.createdAt),
         );
-        return { ...prev, [key]: { ...cur, messages, seenIds } };
+        return {
+          ...prev,
+          [key]: {
+            ...cur,
+            messages,
+            seenIds,
+            agentTyping: isAgent ? false : cur.agentTyping,
+          },
+        };
       });
       if (isNew) {
         bumpUnread(key);
@@ -348,6 +373,8 @@ export default function App() {
           patchSession(key, { members: snapshot.members ?? [] });
           if (snapshot.title) applyRoomTitle(key, snapshot.title);
         },
+        undefined,
+        (typing) => patchSession(key, { agentTyping: !!typing.typing }),
       );
       esMap.current.set(key, es);
     },
@@ -769,24 +796,36 @@ export default function App() {
     setAgentError(null);
     setAgentOpen(true);
     try {
-      const data = await fetchRoomAgentProfile(tab.id);
+      const [data, part] = await Promise.all([
+        fetchRoomAgentProfile(tab.id),
+        fetchRoomParticipation(tab.id),
+      ]);
       setAgentProfile(data.profile);
       setAgentCatalog(data.catalog);
+      setAgentParticipation(part.participation);
     } catch (e) {
       setAgentError(e instanceof Error ? e.message : "无法加载 Agent 能力");
       setAgentProfile(null);
       setAgentCatalog(null);
+      setAgentParticipation(null);
     }
   };
 
-  const onSaveAgentCaps = async (profile: RoomAgentProfileData) => {
+  const onSaveAgentCaps = async (payload: {
+    profile: RoomAgentProfileData;
+    participation: RoomParticipationSettings;
+  }) => {
     if (!agentTab) return;
     setAgentSaving(true);
     setAgentError(null);
     try {
-      const data = await saveRoomAgentProfile(agentTab.id, profile);
+      const [data, part] = await Promise.all([
+        saveRoomAgentProfile(agentTab.id, payload.profile),
+        saveRoomParticipation(agentTab.id, payload.participation),
+      ]);
       setAgentProfile(data.profile);
       setAgentCatalog(data.catalog);
+      setAgentParticipation(part.participation);
       setAgentOpen(false);
       setAgentTab(null);
     } catch (e) {
@@ -978,6 +1017,7 @@ export default function App() {
           senderId={senderId}
           members={activeSession.members}
           agentTraces={activeSession.agentTraces}
+          agentTyping={activeSession.agentTyping}
           stoppingAgent={stoppingAgent}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
@@ -1060,14 +1100,16 @@ export default function App() {
         open={agentOpen}
         profile={agentProfile}
         catalog={agentCatalog}
+        participation={agentParticipation}
         saving={agentSaving}
         error={agentError}
         onClose={() => {
           setAgentOpen(false);
           setAgentTab(null);
           setAgentError(null);
+          setAgentParticipation(null);
         }}
-        onSave={(profile) => void onSaveAgentCaps(profile)}
+        onSave={(payload) => void onSaveAgentCaps(payload)}
       />
 
       {lightbox ? (
