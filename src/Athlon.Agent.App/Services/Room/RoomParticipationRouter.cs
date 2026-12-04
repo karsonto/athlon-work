@@ -21,7 +21,7 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
         + @"|么[?？\s!！.。]*$"
         + @"|吧[?？\s!！.。]*$"
         + @"|\b(how|what|why|when|where|who|which|whose|whom|can you|could you|would you|will you|should we|should i|do you|does anyone|anyone know|is it|are we|please|help me|any idea|thoughts on|what about|how about)\b"
-        + @"|(怎么|如何|为何|为什么|啥|哪个|哪些|哪里|哪儿|谁|有没有|有木有|能否|可否|是否|会不会|要不要|该不该|行不行|好不好|对不对|是不是|怎么办|怎么样|咋办|咋整|求教|请教|麻烦|帮我|帮忙|看看|看下|瞅瞅|解释一下|说明一下|确认一下|问一下|想问|请问|求解|求问)",
+        + @"|(怎么|如何|为何|为什么|啥|哪个|哪些|哪里|哪儿|谁|有没有|有木有|能否|可否|是否|会不会|要不要|该不该|行不行|好不好|对不对|是不是|可行不|可以不|好使不|管用不|靠谱不|合适不|行不|好不|对不|是不|怎么办|怎么样|咋办|咋整|求教|请教|麻烦|帮我|帮忙|看看|看下|瞅瞅|解释一下|说明一下|确认一下|问一下|想问|请问|求解|求问)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>Open discussion invites that are not always phrased as questions.</summary>
