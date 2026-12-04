@@ -58,7 +58,7 @@ public sealed class RoomParticipationTests
     }
 
     [Fact]
-    public void Decide_Teammate_TechQuestion_CanLightReply()
+    public void Decide_Teammate_TechQuestion_CanSpeakWithTools()
     {
         var settings = new RoomParticipationSettings
         {
@@ -73,12 +73,13 @@ public sealed class RoomParticipationTests
             lastSpokeAt: null,
             now: DateTimeOffset.UtcNow);
 
-        Assert.NotEqual(RoomParticipationActions.Silence, decision.Action);
+        Assert.Equal(RoomParticipationActions.FullAgentTurn, decision.Action);
+        Assert.True(decision.EnableTools);
         Assert.StartsWith("proactive_score_", decision.Reason);
     }
 
     [Fact]
-    public void Decide_Teammate_TechTask_UsesFullAgentTurnEvenAtLowProactivity()
+    public void Decide_Teammate_TechQuestion_UsesFullAgentTurnEvenAtLowProactivity()
     {
         var settings = new RoomParticipationSettings
         {
@@ -88,10 +89,10 @@ public sealed class RoomParticipationTests
             MinIntervalSeconds = 0
         };
         // Score: question 40 + tech 40 = 80; threshold at proactivity 20 ≈ 68 → speak.
-        // Tech + LooksLikeTask → FullAgentTurn with tools (proactivity no longer gates tools).
+        // Any tech-flavored proactive turn → FullAgentTurn with tools.
         var decision = RoomParticipationRouter.Decide(
             settings,
-            [Human("帮我修一下这个 API timeout 报错")],
+            [Human("这个 API timeout 是怎么回事？")],
             lastSpokeAt: null,
             now: DateTimeOffset.UtcNow);
 

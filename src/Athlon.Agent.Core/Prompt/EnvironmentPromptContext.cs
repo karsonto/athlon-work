@@ -64,5 +64,11 @@ public sealed class EnvironmentPromptContext
 
     public bool HasWorkspace => !string.IsNullOrWhiteSpace(WorkspaceRoot);
 
+    /// <summary>
+    /// When true, this turn intentionally withholds native tool use (e.g. room LightReply).
+    /// Do not infer this from an empty <see cref="Tools"/> snapshot — that is not reliable.
+    /// </summary>
+    public bool SuppressToolUse { get; init; }
+
 }
 

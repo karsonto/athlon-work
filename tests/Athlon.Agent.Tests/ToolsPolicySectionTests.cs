@@ -111,12 +111,30 @@ public sealed class ToolsPolicySectionTests
     }
 
     [Fact]
-    public void Append_WorkspaceWithNoTools_ForbidsFunctionCalling()
+    public void Append_WorkspaceWithEmptyTools_StillAllowsAdvertisedFunctionCalling()
     {
+        // Empty Tools must NOT be treated as an intentional suppress — that broke normal turns.
         var builder = new StringBuilder();
         new ToolsPolicySection().Append(
             builder,
             CreateContext(hasWorkspace: true, tools: Array.Empty<ToolDefinition>(), mode: SessionAgentMode.Agent));
+
+        var text = builder.ToString();
+        Assert.Contains("Native tools via function calling", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("No tools are available", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Append_SuppressToolUse_ForbidsFunctionCallingEvenWithWorkspace()
+    {
+        var builder = new StringBuilder();
+        new ToolsPolicySection().Append(
+            builder,
+            CreateContext(
+                hasWorkspace: true,
+                tools: FullWorkspaceTools,
+                mode: SessionAgentMode.Agent,
+                suppressToolUse: true));
 
         var text = builder.ToString();
         Assert.Contains("No tools are available", text, StringComparison.Ordinal);
@@ -127,7 +145,8 @@ public sealed class ToolsPolicySectionTests
     private static EnvironmentPromptContext CreateContext(
         bool hasWorkspace,
         IReadOnlyList<ToolDefinition> tools,
-        SessionAgentMode mode = SessionAgentMode.Agent) =>
+        SessionAgentMode mode = SessionAgentMode.Agent,
+        bool suppressToolUse = false) =>
         new()
         {
             Session = AgentSession.Create("tools-policy-test"),
@@ -137,5 +156,6 @@ public sealed class ToolsPolicySectionTests
             Host = new PromptTestHelpers.FakeHostEnvironment(@"C:\Users\test\.athlon-agent\skills", @"C:\Users\test\.athlon-agent"),
             PromptSettings = new PromptSettings(),
             AgentMode = mode,
+            SuppressToolUse = suppressToolUse,
         };
 }

@@ -33,6 +33,11 @@ public sealed record AgentRunContext
     /// </summary>
     public bool SuppressRuntimeContext { get; init; }
 
+    /// <summary>
+    /// When true, prompt sections must not instruct function calling (room LightReply / chat-only turns).
+    /// </summary>
+    public bool SuppressToolUse { get; init; }
+
     public AgentLoopOptions? LoopOptions { get; init; }
 
     public AgentRunKind Kind { get; init; } = AgentRunKind.Root;
@@ -101,6 +106,7 @@ public sealed record AgentRunContext
             SubAgentRole = role,
             CompleteSystemPrompt = completeSystemPrompt,
             SuppressRuntimeContext = SuppressRuntimeContext,
+            SuppressToolUse = SuppressToolUse,
             LoopOptions = loopOptions,
             Kind = AgentRunKind.SubAgent,
             ComputerUseActive = ComputerUseActive
@@ -118,7 +124,8 @@ public sealed record AgentRunContext
         IReadOnlyList<string> ignorePatterns,
         string? completeSystemPrompt = null,
         string? teamId = null,
-        bool isLeader = false) =>
+        bool isLeader = false,
+        bool suppressToolUse = false) =>
         new()
         {
             SessionId = memberSessionId,
@@ -134,6 +141,7 @@ public sealed record AgentRunContext
             SubAgentRole = role,
             CompleteSystemPrompt = completeSystemPrompt,
             SuppressRuntimeContext = SuppressRuntimeContext,
+            SuppressToolUse = suppressToolUse,
             LoopOptions = loopOptions,
             Kind = AgentRunKind.TeamMember,
             ComputerUseActive = ComputerUseActive,

@@ -11,6 +11,7 @@ public sealed class SubAgentSystemPromptOrchestrator(
     IAgentHostEnvironment host,
     ICurrentSsoUserContext ssoUserContext,
     ISessionHarnessState harnessState,
+    IAgentRunContextAccessor runContextAccessor,
     IEnumerable<IEnvironmentPromptSection> sections,
     RuntimeContextAssembler runtimeContextAssembler) : ISystemPromptOrchestrator
 {
@@ -70,6 +71,7 @@ public sealed class SubAgentSystemPromptOrchestrator(
             SsoUserDisplayName = ssoUserContext.DisplayName,
             AgentMode = harnessState.GetMode(session.Id),
             Variables = BuildVariables(workspace?.RootPath, workspace?.Name),
+            SuppressToolUse = runContextAccessor.Current?.SuppressToolUse == true,
         };
     }
 

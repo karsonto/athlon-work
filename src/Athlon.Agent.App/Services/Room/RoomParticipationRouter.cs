@@ -268,9 +268,9 @@ public sealed class RoomParticipationRouter : IAsyncDisposable
                     ? RoomReplyStyles.Clarify
                     : RoomReplyStyles.ShortChat;
 
-        // Once we already chose to speak: tech + task-like → full tools.
+        // Once we already chose to speak: any tech-flavored turn gets full tools.
         // Proactivity only gates whether we speak (score threshold), not tool access.
-        var wantsTools = TechRegex.IsMatch(taskText) && LooksLikeTask(taskText);
+        var wantsTools = TechRegex.IsMatch(taskText);
         return new RoomParticipationDecision
         {
             Action = wantsTools

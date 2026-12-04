@@ -40,6 +40,7 @@ public sealed class SystemPromptOrchestratorTests
             host,
             NullCurrentSsoUserContext.Instance,
             DefaultSessionHarnessState.Instance,
+            new AgentRunContextAccessor(),
             sections,
             new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
         var session = AgentSession.Create("orchestrator-parity");

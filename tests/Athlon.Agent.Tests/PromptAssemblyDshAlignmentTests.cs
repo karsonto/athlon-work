@@ -94,6 +94,7 @@ public sealed class PromptAssemblyDshAlignmentTests
             host,
             NullCurrentSsoUserContext.Instance,
             harness,
+            new AgentRunContextAccessor(),
             sections,
             new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
         var session = AgentSession.Create("ask") with { ActiveWorkspace = workspaceRoot };
@@ -183,6 +184,7 @@ public sealed class PromptAssemblyDshAlignmentTests
                 host,
                 NullCurrentSsoUserContext.Instance,
                 DefaultSessionHarnessState.Instance,
+                accessor,
                 sections,
                 new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
 

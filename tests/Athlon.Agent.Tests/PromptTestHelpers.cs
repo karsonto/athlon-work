@@ -39,6 +39,7 @@ internal static class PromptTestHelpers
             host,
             NullCurrentSsoUserContext.Instance,
             DefaultSessionHarnessState.Instance,
+            new AgentRunContextAccessor(),
             sections,
             new RuntimeContextAssembler(
                 runtimeContextContributors ?? [new HostWorkspaceRuntimeContributor()]));

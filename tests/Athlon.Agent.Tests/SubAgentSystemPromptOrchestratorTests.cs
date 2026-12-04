@@ -41,6 +41,7 @@ public sealed class SubAgentSystemPromptOrchestratorTests
             host,
             NullCurrentSsoUserContext.Instance,
             DefaultSessionHarnessState.Instance,
+            new AgentRunContextAccessor(),
             sections,
             new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
         var mainOrchestrator = new SystemPromptOrchestrator(
@@ -48,6 +49,7 @@ public sealed class SubAgentSystemPromptOrchestratorTests
             host,
             NullCurrentSsoUserContext.Instance,
             DefaultSessionHarnessState.Instance,
+            new AgentRunContextAccessor(),
             sections,
             new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
 

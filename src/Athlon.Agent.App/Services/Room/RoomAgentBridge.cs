@@ -525,7 +525,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             ignorePatterns: ignorePatterns,
             completeSystemPrompt: completePrompt,
             teamId: "room",
-            isLeader: false);
+            isLeader: false,
+            suppressToolUse: !enableTools);
 
         var profileOptions = new AgentProfileTurnOptions(
             ProfileId: profile.Id,

@@ -198,6 +198,7 @@ public sealed class SubAgentSessionsTests
                 new StubHostEnvironment(paths.SkillsPath),
                 NullCurrentSsoUserContext.Instance,
                 DefaultSessionHarnessState.Instance,
+                new AgentRunContextAccessor(),
                 Array.Empty<Athlon.Agent.Core.Prompt.IEnvironmentPromptSection>(),
                 new RuntimeContextAssembler(Array.Empty<IRuntimeContextContributor>()));
             var services = new ServiceCollection();

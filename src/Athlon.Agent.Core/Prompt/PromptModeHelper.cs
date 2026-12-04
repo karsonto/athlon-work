@@ -17,8 +17,7 @@ public static class PromptModeHelper
 
 
     /// <summary>
-    /// True when the model was not given any tool schemas for this turn.
-    /// Workspace may still be set (e.g. room LightReply); do not ask for function calling.
+    /// True when this turn's tool schemas are non-empty (informational only).
     /// </summary>
     public static bool HasAdvertisedTools(EnvironmentPromptContext context) =>
 
@@ -27,11 +26,13 @@ public static class PromptModeHelper
 
 
     /// <summary>
-    /// Chat-only session, or a turn that intentionally advertised zero tools.
+    /// Chat-only session, or a turn that explicitly suppressed tools (e.g. room LightReply).
+    /// Never treat a transient empty <see cref="EnvironmentPromptContext.Tools"/> list as suppression —
+    /// that incorrectly forbids function calling while schemas may still be sent / appear later.
     /// </summary>
     public static bool IsToolUseDisabled(EnvironmentPromptContext context) =>
 
-        IsChatOnly(context) || !HasAdvertisedTools(context);
+        IsChatOnly(context) || context.SuppressToolUse;
 
 
 
