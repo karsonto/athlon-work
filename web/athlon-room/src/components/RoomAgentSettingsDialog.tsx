@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type {
   RoomAgentCatalog,
   RoomAgentProfileData,
+  RoomMemorySnapshot,
   RoomParticipationMode,
   RoomParticipationSettings,
 } from "../types";
@@ -12,9 +13,12 @@ interface RoomAgentSettingsDialogProps {
   profile: RoomAgentProfileData | null;
   catalog: RoomAgentCatalog | null;
   participation: RoomParticipationSettings | null;
+  memory: RoomMemorySnapshot | null;
+  clearingMemory?: boolean;
   saving: boolean;
   error: string | null;
   onClose: () => void;
+  onClearMemory?: () => void;
   onSave: (payload: {
     profile: RoomAgentProfileData;
     participation: RoomParticipationSettings;
@@ -29,6 +33,8 @@ const defaultParticipation = (): RoomParticipationSettings => ({
   minIntervalSeconds: 30,
   maxReplyChars: 500,
   allowHumor: false,
+  autoSummarizeOnIdleMinutes: 0,
+  idleSummarizeMinMessages: 4,
 });
 
 function toggle(list: string[], name: string, checked: boolean): string[] {
@@ -98,9 +104,12 @@ export function RoomAgentSettingsDialog({
   profile,
   catalog,
   participation,
+  memory,
+  clearingMemory,
   saving,
   error,
   onClose,
+  onClearMemory,
   onSave,
 }: RoomAgentSettingsDialogProps) {
   const [draft, setDraft] = useState<RoomAgentProfileData>({
@@ -121,7 +130,16 @@ export function RoomAgentSettingsDialog({
 
   useEffect(() => {
     if (!open) return;
-    setPartDraft(participation ? { ...participation } : defaultParticipation());
+    setPartDraft(
+      participation
+        ? {
+            ...defaultParticipation(),
+            ...participation,
+            autoSummarizeOnIdleMinutes: participation.autoSummarizeOnIdleMinutes ?? 0,
+            idleSummarizeMinMessages: participation.idleSummarizeMinMessages ?? 4,
+          }
+        : defaultParticipation(),
+    );
   }, [open, participation]);
 
   const allTools = catalog?.tools ?? [];
@@ -129,6 +147,10 @@ export function RoomAgentSettingsDialog({
   const browserCatalog = allTools.filter(isBrowserTool);
   const mode = (partDraft.mode || "on_call") as RoomParticipationMode;
   const mentionLocked = mode === "on_call" || mode === "observer";
+  const facilitator = mode === "facilitator";
+  const topicTitle = memory?.topic?.title?.trim() || "";
+  const topicOpen = (memory?.topic?.openQuestions ?? []).filter(Boolean);
+  const topicConsensus = memory?.topic?.lastConsensus?.trim() || "";
 
   const toggleTool = (name: string, checked: boolean) =>
     setDraft((prev) => ({
@@ -183,14 +205,24 @@ export function RoomAgentSettingsDialog({
             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
             value={mode}
             onChange={(e) =>
-              setPartDraft((prev) => ({
-                ...prev,
-                mode: e.target.value,
-                requireMention:
-                  e.target.value === "on_call" || e.target.value === "observer"
-                    ? true
-                    : prev.requireMention,
-              }))
+              setPartDraft((prev) => {
+                const nextMode = e.target.value;
+                const next: RoomParticipationSettings = {
+                  ...prev,
+                  mode: nextMode,
+                  requireMention:
+                    nextMode === "on_call" || nextMode === "observer"
+                      ? true
+                      : prev.requireMention,
+                };
+                if (nextMode === "facilitator" && (prev.autoSummarizeOnIdleMinutes ?? 0) <= 0) {
+                  next.autoSummarizeOnIdleMinutes = 10;
+                }
+                if (nextMode !== "facilitator") {
+                  next.autoSummarizeOnIdleMinutes = 0;
+                }
+                return next;
+              })
             }
           >
             <option value="on_call">待命（On Call）</option>
@@ -296,6 +328,90 @@ export function RoomAgentSettingsDialog({
             允许轻松语气
           </label>
         </div>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm text-slate-700 dark:text-zinc-200">
+            <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">
+              空闲自动总结（分钟，0=关）
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              disabled={!facilitator}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800"
+              value={partDraft.autoSummarizeOnIdleMinutes}
+              onChange={(e) =>
+                setPartDraft((prev) => ({
+                  ...prev,
+                  autoSummarizeOnIdleMinutes: Number(e.target.value) || 0,
+                }))
+              }
+            />
+            <span className="mt-1 block text-xs text-slate-400 dark:text-zinc-500">
+              仅主持模式可用。总结后若无人续聊，不会再自动总结。
+            </span>
+          </label>
+          <label className="block text-sm text-slate-700 dark:text-zinc-200">
+            <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-zinc-400">
+              总结前最少人类消息数
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              disabled={!facilitator}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800"
+              value={partDraft.idleSummarizeMinMessages}
+              onChange={(e) =>
+                setPartDraft((prev) => ({
+                  ...prev,
+                  idleSummarizeMinMessages: Number(e.target.value) || 1,
+                }))
+              }
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="mb-6 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-900/50">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">当前议题记忆</h3>
+          {onClearMemory ? (
+            <button
+              type="button"
+              className="rounded-lg px-2.5 py-1 text-xs text-rose-600 transition hover:bg-rose-50 disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-950/40"
+              disabled={clearingMemory || saving}
+              onClick={onClearMemory}
+            >
+              {clearingMemory ? "清空中…" : "清空记忆"}
+            </button>
+          ) : null}
+        </div>
+        {topicTitle || topicConsensus || topicOpen.length > 0 ? (
+          <div className="space-y-1 text-sm text-slate-600 dark:text-zinc-300">
+            {topicTitle ? (
+              <p>
+                <span className="text-slate-400">议题：</span>
+                {topicTitle}
+              </p>
+            ) : null}
+            {topicConsensus ? (
+              <p>
+                <span className="text-slate-400">共识：</span>
+                {topicConsensus}
+              </p>
+            ) : null}
+            {topicOpen.length > 0 ? (
+              <p>
+                <span className="text-slate-400">未决：</span>
+                {topicOpen.slice(0, 3).join(" · ")}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400 dark:text-zinc-500">暂无议题摘要，讨论后会自动积累。</p>
+        )}
       </section>
 
       <p className="mb-4 text-slate-500 dark:text-zinc-400">

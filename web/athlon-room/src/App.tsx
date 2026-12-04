@@ -7,7 +7,9 @@ import {
   fetchLocalSession,
   fetchMessages,
   fetchRoom,
+  clearRoomMemory,
   fetchRoomAgentProfile,
+  fetchRoomMemory,
   fetchRoomParticipation,
   fetchWorkspaces,
   newId,
@@ -35,6 +37,7 @@ import type {
   PendingFile,
   RoomAgentCatalog,
   RoomAgentProfileData,
+  RoomMemorySnapshot,
   RoomMessage,
   RoomMeta,
   RoomParticipationSettings,
@@ -141,6 +144,8 @@ export default function App() {
   const [agentParticipation, setAgentParticipation] = useState<RoomParticipationSettings | null>(
     null,
   );
+  const [agentMemory, setAgentMemory] = useState<RoomMemorySnapshot | null>(null);
+  const [clearingMemory, setClearingMemory] = useState(false);
 
   const roomsRef = useRef(rooms);
   const activeKeyRef = useRef(activeKey);
@@ -796,18 +801,35 @@ export default function App() {
     setAgentError(null);
     setAgentOpen(true);
     try {
-      const [data, part] = await Promise.all([
+      const [data, part, mem] = await Promise.all([
         fetchRoomAgentProfile(tab.id),
         fetchRoomParticipation(tab.id),
+        fetchRoomMemory(tab.id),
       ]);
       setAgentProfile(data.profile);
       setAgentCatalog(data.catalog);
       setAgentParticipation(part.participation);
+      setAgentMemory(mem.memory);
     } catch (e) {
       setAgentError(e instanceof Error ? e.message : "无法加载 Agent 能力");
       setAgentProfile(null);
       setAgentCatalog(null);
       setAgentParticipation(null);
+      setAgentMemory(null);
+    }
+  };
+
+  const onClearAgentMemory = async () => {
+    if (!agentTab) return;
+    setClearingMemory(true);
+    setAgentError(null);
+    try {
+      const mem = await clearRoomMemory(agentTab.id);
+      setAgentMemory(mem.memory);
+    } catch (e) {
+      setAgentError(e instanceof Error ? e.message : "清空记忆失败");
+    } finally {
+      setClearingMemory(false);
     }
   };
 
@@ -1101,6 +1123,8 @@ export default function App() {
         profile={agentProfile}
         catalog={agentCatalog}
         participation={agentParticipation}
+        memory={agentMemory}
+        clearingMemory={clearingMemory}
         saving={agentSaving}
         error={agentError}
         onClose={() => {
@@ -1108,7 +1132,9 @@ export default function App() {
           setAgentTab(null);
           setAgentError(null);
           setAgentParticipation(null);
+          setAgentMemory(null);
         }}
+        onClearMemory={() => void onClearAgentMemory()}
         onSave={(payload) => void onSaveAgentCaps(payload)}
       />
 

@@ -50,6 +50,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
     private readonly IActiveWorkspaceContext _workspaceContext;
     private readonly RoomAgentProfileStore _profileStore;
     private readonly RoomParticipationStore _participationStore;
+    private readonly RoomMemoryStore _memoryStore;
     private readonly IAgentSkillCatalog _skillCatalog;
     private readonly IRoomSandboxBackendResolver _sandboxResolver;
     private readonly ICurrentSsoUserContext _ssoUser;
@@ -89,6 +90,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         IActiveWorkspaceContext workspaceContext,
         RoomAgentProfileStore profileStore,
         RoomParticipationStore participationStore,
+        RoomMemoryStore memoryStore,
         IAgentSkillCatalog skillCatalog,
         IRoomSandboxBackendResolver sandboxResolver,
         ICurrentSsoUserContext ssoUser,
@@ -100,11 +102,21 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         _workspaceContext = workspaceContext;
         _profileStore = profileStore;
         _participationStore = participationStore;
+        _memoryStore = memoryStore;
         _skillCatalog = skillCatalog;
         _sandboxResolver = sandboxResolver;
         _ssoUser = ssoUser;
         _sshAttachments = sshAttachments;
         _logger = logger;
+    }
+
+    /// <summary>Presence members as tuples for mention resolution (excludes nothing; caller may filter).</summary>
+    public IReadOnlyList<(string SenderId, string DisplayName)> GetPresenceMemberTuples(string roomId)
+    {
+        var snapshot = BuildPresenceSnapshot(roomId);
+        return snapshot.Members
+            .Select(m => (m.SenderId, m.DisplayName))
+            .ToList();
     }
 
     public RoomInfo? SetRoomTitle(string roomId, string title) =>
@@ -1053,6 +1065,43 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             }
         }
 
+        // GET/PUT/DELETE /api/rooms/{id}/memory — localhost only
+        if (segments.Length == 4
+            && segments[3].Equals("memory", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!IsLocalRequest(context.Request))
+            {
+                await WriteJsonAsync(context.Response, HttpStatusCode.Forbidden, new { error = "local_only" }).ConfigureAwait(false);
+                return;
+            }
+
+            if (_store.GetRoom(roomId) is null)
+            {
+                await WriteJsonAsync(context.Response, HttpStatusCode.NotFound, new { error = "not_found" }).ConfigureAwait(false);
+                return;
+            }
+
+            if (method.Equals("GET", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteRoomMemoryAsync(context.Response, roomId).ConfigureAwait(false);
+                return;
+            }
+
+            if (method.Equals("DELETE", StringComparison.OrdinalIgnoreCase))
+            {
+                _memoryStore.Clear(roomId);
+                await WriteRoomMemoryAsync(context.Response, roomId).ConfigureAwait(false);
+                return;
+            }
+
+            if (method.Equals("PUT", StringComparison.OrdinalIgnoreCase)
+                || method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleSaveRoomMemoryAsync(context, roomId).ConfigureAwait(false);
+                return;
+            }
+        }
+
         // POST /api/rooms/{id}/agent-stop — localhost only
         if (segments.Length == 4
             && segments[3].Equals("agent-stop", StringComparison.OrdinalIgnoreCase)
@@ -1315,57 +1364,15 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(text) && byId.Count > 0)
+        foreach (var id in RoomMentionResolver.Resolve(
+                     text,
+                     byId.Values.Select(m => (m.SenderId, m.DisplayName))))
         {
-            foreach (var member in byId.Values
-                         .Where(m => !string.IsNullOrWhiteSpace(m.DisplayName))
-                         .OrderByDescending(m => m.DisplayName.Length))
-            {
-                var token = "@" + member.DisplayName.Trim();
-                if (ContainsMentionToken(text, token))
-                {
-                    result.Add(member.SenderId);
-                }
-            }
+            result.Add(id);
         }
 
         return result.Count == 0 ? new List<string>() : result.ToList();
     }
-
-    private static bool ContainsMentionToken(string text, string token)
-    {
-        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(token))
-        {
-            return false;
-        }
-
-        var start = 0;
-        while (start <= text.Length - token.Length)
-        {
-            var index = text.IndexOf(token, start, StringComparison.Ordinal);
-            if (index < 0)
-            {
-                return false;
-            }
-
-            var beforeOk = index == 0 || char.IsWhiteSpace(text[index - 1]);
-            var afterIndex = index + token.Length;
-            var afterOk = afterIndex >= text.Length
-                          || char.IsWhiteSpace(text[afterIndex])
-                          || IsMentionTrailingPunctuation(text[afterIndex]);
-            if (beforeOk && afterOk)
-            {
-                return true;
-            }
-
-            start = index + 1;
-        }
-
-        return false;
-    }
-
-    private static bool IsMentionTrailingPunctuation(char c) =>
-        c is ',' or '.' or '!' or '?' or ';' or ':' or '，' or '。' or '！' or '？' or '；' or '：';
 
     private async Task HandleUploadAsync(RoomHttpContext context, string roomId)
     {
@@ -1928,7 +1935,9 @@ public sealed class AthlonRoomServer : IAsyncDisposable
                 debounceMs = settings.DebounceMs,
                 minIntervalSeconds = settings.MinIntervalSeconds,
                 maxReplyChars = settings.MaxReplyChars,
-                allowHumor = settings.AllowHumor
+                allowHumor = settings.AllowHumor,
+                autoSummarizeOnIdleMinutes = settings.AutoSummarizeOnIdleMinutes,
+                idleSummarizeMinMessages = settings.IdleSummarizeMinMessages
             }
         }).ConfigureAwait(false);
     }
@@ -1988,6 +1997,18 @@ public sealed class AthlonRoomServer : IAsyncDisposable
                 settings.AllowHumor = humorEl.GetBoolean();
             }
 
+            if (root.TryGetProperty("autoSummarizeOnIdleMinutes", out var idleEl)
+                && idleEl.TryGetInt32(out var idleMinutes))
+            {
+                settings.AutoSummarizeOnIdleMinutes = idleMinutes;
+            }
+
+            if (root.TryGetProperty("idleSummarizeMinMessages", out var minMsgEl)
+                && minMsgEl.TryGetInt32(out var minMsgs))
+            {
+                settings.IdleSummarizeMinMessages = minMsgs;
+            }
+
             _participationStore.Save(roomId, settings);
             await WriteRoomParticipationAsync(context.Response, roomId).ConfigureAwait(false);
         }
@@ -1995,6 +2016,86 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         {
             _logger.LogDebug(ex, "Failed to save room participation settings.");
             await WriteJsonAsync(context.Response, HttpStatusCode.BadRequest, new { error = "invalid_participation" })
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteRoomMemoryAsync(RoomHttpResponse response, string roomId)
+    {
+        var memory = _memoryStore.GetOrCreate(roomId);
+        await WriteJsonAsync(response, HttpStatusCode.OK, new
+        {
+            roomId,
+            memory = new
+            {
+                version = memory.Version,
+                topic = new
+                {
+                    title = memory.Topic.Title,
+                    openQuestions = memory.Topic.OpenQuestions,
+                    lastConsensus = memory.Topic.LastConsensus,
+                    updatedAt = memory.Topic.UpdatedAt,
+                    sourceMessageId = memory.Topic.SourceMessageId
+                },
+                members = memory.Members.Select(m => new
+                {
+                    senderId = m.SenderId,
+                    displayName = m.DisplayName,
+                    preferredLanguage = m.PreferredLanguage,
+                    recentNotes = m.RecentNotes,
+                    lastSeenAt = m.LastSeenAt
+                })
+            }
+        }).ConfigureAwait(false);
+    }
+
+    private async Task HandleSaveRoomMemoryAsync(RoomHttpContext context, string roomId)
+    {
+        try
+        {
+            using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync().ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("memory", out var nested))
+            {
+                root = nested;
+            }
+
+            var memory = _memoryStore.GetOrCreate(roomId);
+            if (root.TryGetProperty("topic", out var topicEl) && topicEl.ValueKind == JsonValueKind.Object)
+            {
+                if (topicEl.TryGetProperty("title", out var titleEl) && titleEl.ValueKind == JsonValueKind.String)
+                {
+                    memory.Topic.Title = titleEl.GetString() ?? "";
+                }
+
+                if (topicEl.TryGetProperty("lastConsensus", out var consensusEl)
+                    && consensusEl.ValueKind == JsonValueKind.String)
+                {
+                    memory.Topic.LastConsensus = consensusEl.GetString() ?? "";
+                }
+
+                if (topicEl.TryGetProperty("openQuestions", out var openEl)
+                    && openEl.ValueKind == JsonValueKind.Array)
+                {
+                    memory.Topic.OpenQuestions = openEl.EnumerateArray()
+                        .Select(e => e.GetString())
+                        .Where(s => !string.IsNullOrWhiteSpace(s))
+                        .Select(s => s!.Trim())
+                        .ToList();
+                }
+
+                memory.Topic.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+
+            _memoryStore.Save(roomId, memory);
+            await WriteRoomMemoryAsync(context.Response, roomId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to save room memory.");
+            await WriteJsonAsync(context.Response, HttpStatusCode.BadRequest, new { error = "invalid_memory" })
                 .ConfigureAwait(false);
         }
     }

@@ -210,12 +210,19 @@ public sealed class RoomStore
         }
     }
 
-    public RoomMessage? UpdateMessageText(string roomId, string messageId, string? text)
+    public RoomMessage? UpdateMessageText(string roomId, string messageId, string? text) =>
+        UpdateMessageContent(roomId, messageId, text, mentionedSenderIds: null);
+
+    public RoomMessage? UpdateMessageContent(
+        string roomId,
+        string messageId,
+        string? text,
+        IReadOnlyList<string>? mentionedSenderIds)
     {
         var runtime = EnsureRuntime(roomId);
         lock (_ioLock)
         {
-            var updated = runtime.UpdateText(messageId, text);
+            var updated = runtime.UpdateContent(messageId, text, mentionedSenderIds);
             if (updated is null)
             {
                 return null;
@@ -840,7 +847,13 @@ public sealed class RoomStore
             }
         }
 
-        public RoomMessage? UpdateText(string messageId, string? text)
+        public RoomMessage? UpdateText(string messageId, string? text) =>
+            UpdateContent(messageId, text, mentionedSenderIds: null);
+
+        public RoomMessage? UpdateContent(
+            string messageId,
+            string? text,
+            IReadOnlyList<string>? mentionedSenderIds)
         {
             lock (_gate)
             {
@@ -852,6 +865,15 @@ public sealed class RoomStore
                 }
 
                 _messages[index].Text = text;
+                if (mentionedSenderIds is not null)
+                {
+                    _messages[index].MentionedSenderIds = mentionedSenderIds
+                        .Where(id => !string.IsNullOrWhiteSpace(id))
+                        .Select(id => id.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                }
+
                 return CloneMessage(_messages[index]);
             }
         }

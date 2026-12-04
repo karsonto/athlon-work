@@ -102,6 +102,8 @@ public sealed class RoomParticipationStore
         DebounceMs = source.DebounceMs,
         MinIntervalSeconds = source.MinIntervalSeconds,
         MaxReplyChars = source.MaxReplyChars,
-        AllowHumor = source.AllowHumor
+        AllowHumor = source.AllowHumor,
+        AutoSummarizeOnIdleMinutes = source.AutoSummarizeOnIdleMinutes,
+        IdleSummarizeMinMessages = source.IdleSummarizeMinMessages
     };
 }

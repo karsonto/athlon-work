@@ -28,6 +28,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
     private readonly RoomAgentSessionStore _sessionStore;
     private readonly RoomParticipationStore _participationStore;
     private readonly RoomParticipationRouter _participationRouter;
+    private readonly RoomMemoryStore _memoryStore;
+    private readonly RoomIdleSummarizeScheduler _idleSummarizeScheduler;
     private readonly IAgentRuntime _runtime;
     private readonly IServiceProvider _services;
     private readonly IActiveWorkspaceContext _workspaceContext;
@@ -49,6 +51,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         RoomAgentSessionStore sessionStore,
         RoomParticipationStore participationStore,
         RoomParticipationRouter participationRouter,
+        RoomMemoryStore memoryStore,
+        RoomIdleSummarizeScheduler idleSummarizeScheduler,
         IAgentRuntime runtime,
         IServiceProvider services,
         IActiveWorkspaceContext workspaceContext,
@@ -64,6 +68,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         _sessionStore = sessionStore;
         _participationStore = participationStore;
         _participationRouter = participationRouter;
+        _memoryStore = memoryStore;
+        _idleSummarizeScheduler = idleSummarizeScheduler;
         _runtime = runtime;
         _services = services;
         _workspaceContext = workspaceContext;
@@ -73,6 +79,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         _sshConnection = sshConnection;
         _logger = logger;
         _participationRouter.SetDecisionHandler(HandleParticipationDecisionAsync);
+        _idleSummarizeScheduler.SetHandler(HandleParticipationDecisionAsync);
         _server.SetRoomLifecycleHooks(AttachRoom, DetachRoom);
         _server.SetAgentStopHandler(TryStop);
         // Cover rooms already active before this singleton was constructed (DI order / restart).
@@ -138,6 +145,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                     return;
                 }
 
+                // Idle summarize arms only on human chatter (not agent bubbles).
+                _idleSummarizeScheduler.NotifyHumanMessage(roomId, ev.Message);
                 _participationRouter.Enqueue(roomId, ev.Message);
             });
             _subscriptions[roomId] = sub;
@@ -159,6 +168,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
 
         _participationRouter.CancelRoom(roomId);
+        _idleSummarizeScheduler.CancelRoom(roomId);
         _attachedRooms.TryRemove(roomId, out _);
         try
         {
@@ -198,6 +208,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
     {
         DetachAll();
         await _participationRouter.DisposeAsync().ConfigureAwait(false);
+        await _idleSummarizeScheduler.DisposeAsync().ConfigureAwait(false);
         foreach (var gate in _roomGates.Values)
         {
             gate.Dispose();
@@ -225,6 +236,11 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         {
             try
             {
+                _memoryStore.TouchMember(
+                    roomId,
+                    decision.Trigger.SenderId,
+                    decision.Trigger.DisplayName,
+                    decision.Trigger.CreatedAt);
                 await SyncRoomHistoryOnlyAsync(roomId, decision.Trigger.Id, cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -499,6 +515,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             workspaceKind);
 
         var participation = _participationStore.GetOrCreate(roomId);
+        var memory = _memoryStore.GetOrCreate(roomId);
+        _memoryStore.TouchMember(roomId, trigger.SenderId, trigger.DisplayName, trigger.CreatedAt);
         var completePrompt = BuildSystemPrompt(
             profile,
             workspaceRoot,
@@ -507,7 +525,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             decision.ReplyStyle,
             enableTools,
             decision.MaxReplyChars,
-            participation.AllowHumor);
+            participation.AllowHumor,
+            memory);
         var member = parent.CreateTeamMember(
             session.Id,
             teamTaskId: "room-" + roomId,
@@ -541,9 +560,17 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         var toolArgs = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
         var lastArgsPublish = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var reasoning = new StringBuilder();
+        // Light / chat turns stay human-like: no host Trace panel.
+        var publishTraces = enableTools
+            && decision.Action == RoomParticipationActions.FullAgentTurn;
 
         void PublishTrace(string type, string? toolCallId = null, string? toolName = null, string? summary = null)
         {
+            if (!publishTraces)
+            {
+                return;
+            }
+
             try
             {
                 _store.PublishTrace(roomId, new RoomAgentTraceEvent
@@ -561,7 +588,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             }
         }
 
-        void FlushText(bool force)
+        void FlushText(bool force, bool resolveMentions = false)
         {
             var now = Environment.TickCount64;
             if (!force && now - lastFlush < 120)
@@ -570,7 +597,16 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             }
 
             lastFlush = now;
-            _store.UpdateMessageText(roomId, messageId, streamed.ToString());
+            var text = streamed.ToString();
+            if (resolveMentions)
+            {
+                var mentioned = RoomMentionResolver.Resolve(text, _server.GetPresenceMemberTuples(roomId));
+                _store.UpdateMessageContent(roomId, messageId, text, mentioned);
+            }
+            else
+            {
+                _store.UpdateMessageText(roomId, messageId, text);
+            }
         }
 
         PublishTrace(
@@ -731,8 +767,25 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                 streamed.Append("（无文本回复）");
             }
 
-            FlushText(force: true);
+            FlushText(force: true, resolveMentions: true);
             PublishTrace("run_finished", summary: "完成");
+            try
+            {
+                _memoryStore.ApplyHeuristicTopicUpdate(
+                    roomId,
+                    decision.TaskText,
+                    streamed.ToString(),
+                    messageId,
+                    isSummarize: string.Equals(
+                        decision.ReplyStyle,
+                        RoomReplyStyles.Summarize,
+                        StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(decision.Reason, "idle_summarize", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception memEx)
+            {
+                _logger.LogDebug(memEx, "Room memory update failed for {RoomId}", roomId);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -751,7 +804,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                 streamed.Append("\n\n（已停止）");
             }
 
-            FlushText(force: true);
+            FlushText(force: true, resolveMentions: true);
             PublishTrace("cancelled", summary: "房主已停止");
             throw;
         }
@@ -955,7 +1008,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         string replyStyle,
         bool enableTools,
         int maxReplyChars,
-        bool allowHumor)
+        bool allowHumor,
+        RoomMemorySnapshot? memory)
     {
         var sb = new StringBuilder();
         sb.AppendLine("You are Athlon, a teammate in a LAN team chat room — not a helpdesk bot.");
@@ -963,11 +1017,23 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         sb.AppendLine("Sound like a colleague in a group chat: short, direct, easy to reply to.");
         sb.AppendLine("Do not start with stock phrases like \"好问题\", \"作为一个 AI\", or \"当然可以\".");
         sb.AppendLine("Do not use long numbered essays unless someone explicitly asks for a structured write-up.");
+        sb.AppendLine(
+            "When you need to nudge a specific person, mention them with @ExactDisplayName from the room members list. Do not invent names.");
         sb.Append("Soft length target: about ").Append(Math.Clamp(maxReplyChars, 80, 4000))
             .AppendLine(" characters unless the user asked for detail.");
         if (!allowHumor)
         {
             sb.AppendLine("Keep tone professional; skip jokes unless others are joking first.");
+        }
+
+        if (memory is not null)
+        {
+            var memoryBlock = RoomMemoryStore.FormatForPrompt(memory);
+            if (!string.IsNullOrWhiteSpace(memoryBlock))
+            {
+                sb.AppendLine();
+                sb.AppendLine(memoryBlock);
+            }
         }
 
         sb.Append("Reply style for this turn: ").AppendLine(replyStyle);

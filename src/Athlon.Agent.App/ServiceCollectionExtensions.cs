@@ -257,6 +257,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<RoomAgentSessionStore>();
         services.AddSingleton<RoomParticipationStore>();
         services.AddSingleton<RoomParticipationRouter>();
+        services.AddSingleton<RoomMemoryStore>();
+        services.AddSingleton<RoomIdleSummarizeScheduler>();
 
         services.AddSingleton<RoomAgentBridge>();
 

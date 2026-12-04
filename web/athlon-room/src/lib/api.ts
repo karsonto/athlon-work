@@ -6,6 +6,8 @@ import type {
   RoomAttachment,
   RoomMessage,
   RoomMeta,
+  RoomMemoryResponse,
+  RoomMemorySnapshot,
   RoomParticipationResponse,
   RoomParticipationSettings,
   RoomPresenceSnapshot,
@@ -277,6 +279,52 @@ export async function saveRoomParticipation(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ participation }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json();
+}
+
+export async function fetchRoomMemory(
+  roomId: string,
+  baseUrl = "",
+): Promise<RoomMemoryResponse> {
+  const res = await fetch(
+    apiUrl(baseUrl || localManageBaseUrl(), `/api/rooms/${roomId}/memory`),
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json();
+}
+
+export async function clearRoomMemory(
+  roomId: string,
+  baseUrl = "",
+): Promise<RoomMemoryResponse> {
+  const res = await fetch(
+    apiUrl(baseUrl || localManageBaseUrl(), `/api/rooms/${roomId}/memory`),
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res));
+  }
+  return res.json();
+}
+
+export async function saveRoomMemory(
+  roomId: string,
+  memory: Partial<RoomMemorySnapshot>,
+  baseUrl = "",
+): Promise<RoomMemoryResponse> {
+  const res = await fetch(
+    apiUrl(baseUrl || localManageBaseUrl(), `/api/rooms/${roomId}/memory`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memory }),
     },
   );
   if (!res.ok) {

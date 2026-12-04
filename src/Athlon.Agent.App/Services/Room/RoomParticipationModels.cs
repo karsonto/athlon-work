@@ -74,6 +74,15 @@ public sealed class RoomParticipationSettings
 
     public bool AllowHumor { get; set; }
 
+    /// <summary>
+    /// Facilitator only: minutes of human silence before one idle summarize.
+    /// 0 = disabled. After summarizing, stays off until the next human message.
+    /// </summary>
+    public int AutoSummarizeOnIdleMinutes { get; set; }
+
+    /// <summary>Minimum human messages in the room window before idle summarize may fire.</summary>
+    public int IdleSummarizeMinMessages { get; set; } = 4;
+
     public static RoomParticipationSettings CreateDefault() => new();
 
     public static void Normalize(RoomParticipationSettings settings)
@@ -84,10 +93,18 @@ public sealed class RoomParticipationSettings
         settings.DebounceMs = Math.Clamp(settings.DebounceMs, 0, 15_000);
         settings.MinIntervalSeconds = Math.Clamp(settings.MinIntervalSeconds, 0, 3600);
         settings.MaxReplyChars = Math.Clamp(settings.MaxReplyChars, 80, 4000);
+        settings.AutoSummarizeOnIdleMinutes = Math.Clamp(settings.AutoSummarizeOnIdleMinutes, 0, 24 * 60);
+        settings.IdleSummarizeMinMessages = Math.Clamp(settings.IdleSummarizeMinMessages, 1, 100);
 
         if (settings.Mode is RoomParticipationModes.OnCall or RoomParticipationModes.Observer)
         {
             settings.RequireMention = true;
+        }
+
+        if (settings.Mode is not RoomParticipationModes.Facilitator)
+        {
+            // Hard gate: only Facilitator may idle-summarize.
+            settings.AutoSummarizeOnIdleMinutes = 0;
         }
     }
 }

@@ -90,6 +90,36 @@ export interface RoomParticipationSettings {
   minIntervalSeconds: number;
   maxReplyChars: number;
   allowHumor: boolean;
+  /** Facilitator only; 0 = off. After one summarize, waits for human chat before re-arming. */
+  autoSummarizeOnIdleMinutes: number;
+  idleSummarizeMinMessages: number;
+}
+
+export interface RoomMemoryTopic {
+  title?: string;
+  openQuestions?: string[];
+  lastConsensus?: string;
+  updatedAt?: string;
+  sourceMessageId?: string | null;
+}
+
+export interface RoomMemoryMember {
+  senderId: string;
+  displayName?: string;
+  preferredLanguage?: string | null;
+  recentNotes?: string;
+  lastSeenAt?: string;
+}
+
+export interface RoomMemorySnapshot {
+  version?: number;
+  topic: RoomMemoryTopic;
+  members: RoomMemoryMember[];
+}
+
+export interface RoomMemoryResponse {
+  roomId?: string;
+  memory: RoomMemorySnapshot;
 }
 
 export interface RoomParticipationResponse {
