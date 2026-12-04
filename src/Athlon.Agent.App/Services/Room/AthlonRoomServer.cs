@@ -220,7 +220,8 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             {
                 Id = room.Id,
                 Title = room.Title,
-                InviteUrl = GetInviteUrl(room.Id) ?? string.Empty,
+                // Prefer LAN invite when reachable; always fall back to loopback so the SPA can parse a token.
+                InviteUrl = GetInviteUrl(room.Id) ?? GetLocalInviteUrl(room.Id) ?? string.Empty,
                 CreatedAt = room.CreatedAt,
                 WorkspaceRoot = room.WorkspaceRoot,
                 WorkspaceId = room.WorkspaceId,
@@ -230,6 +231,49 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         }
 
         return list.OrderByDescending(r => r.CreatedAt).ToArray();
+    }
+
+    /// <summary>
+    /// Start the listener if needed and re-activate every disk-backed room (host restart recovery).
+    /// Does not create a new room when the disk is empty.
+    /// </summary>
+    public async Task<IReadOnlyList<RoomInfo>> EnsureListenerAndRestoreRoomsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!IsRunning)
+            {
+                await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            var restored = new List<RoomInfo>();
+            foreach (var room in _store.ListPersistedRooms())
+            {
+                _activeRoomIds.TryAdd(room.Id, 0);
+                restored.Add(room);
+                try
+                {
+                    _onRoomOpened?.Invoke(room.Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Room opened hook failed while restoring {RoomId}.", room.Id);
+                }
+            }
+
+            if (restored.Count > 0)
+            {
+                _logger.LogInformation("Restored {Count} room(s) from disk.", restored.Count);
+            }
+
+            return restored;
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
     }
 
     public async Task<RoomCreateResult> StartOrCreateRoomAsync(
@@ -387,18 +431,12 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Detach bridges and clear the in-memory active set, but keep disk tokens so
+            // the host can reopen Athlon Teams and resume the same rooms / invite links.
+            // Explicit CloseRoomAsync still rotates the token.
             foreach (var id in _activeRoomIds.Keys.ToArray())
             {
                 _activeRoomIds.TryRemove(id, out _);
-                try
-                {
-                    _store.InvalidateToken(id);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Failed to invalidate room token.");
-                }
-
                 try
                 {
                     _onRoomClosed?.Invoke(id);

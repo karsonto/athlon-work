@@ -20,6 +20,22 @@ public sealed class RoomStoreTests
     }
 
     [Fact]
+    public void ListPersistedRooms_ReturnsDiskRoomsAfterReload()
+    {
+        using var temp = new TempDirectoryScope("athlon-room-list");
+        var paths = new TempPathProvider(temp.Root);
+        var store = new RoomStore(paths);
+        var first = store.CreateRoom("alpha");
+        var second = store.CreateRoom("beta");
+
+        var reloaded = new RoomStore(paths);
+        var listed = reloaded.ListPersistedRooms();
+        Assert.Equal(2, listed.Count);
+        Assert.Contains(listed, r => r.Id == first.Id && r.Title == "alpha" && r.Token == first.Token);
+        Assert.Contains(listed, r => r.Id == second.Id && r.Title == "beta");
+    }
+
+    [Fact]
     public void SanitizeFileName_StripsTraversal()
     {
         Assert.Equal("secret.txt", RoomStore.SanitizeFileName("../../secret.txt"));

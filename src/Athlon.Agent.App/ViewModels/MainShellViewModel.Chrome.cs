@@ -761,8 +761,14 @@ public partial class MainShellViewModel
         {
             if (!_athlonRoomServer.IsRunning || _athlonRoomServer.ActiveRoomIds.Count == 0)
             {
-                // Workspace must be set manually in the Web room settings — do not inherit the shell workspace.
-                await _athlonRoomServer.StartOrCreateRoomAsync().ConfigureAwait(true);
+                // Resume rooms that still exist on disk (same invite tokens). Only create a
+                // fresh room when there is nothing to restore.
+                await _athlonRoomServer.EnsureListenerAndRestoreRoomsAsync().ConfigureAwait(true);
+                if (_athlonRoomServer.ActiveRoomIds.Count == 0)
+                {
+                    // Workspace must be set manually in the Web room settings — do not inherit the shell workspace.
+                    await _athlonRoomServer.StartOrCreateRoomAsync().ConfigureAwait(true);
+                }
             }
 
             _roomAgentBridge.AttachToActiveRoom();

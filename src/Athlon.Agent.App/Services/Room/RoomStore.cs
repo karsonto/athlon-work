@@ -36,6 +36,35 @@ public sealed class RoomStore
 
     public string RoomsRoot => _roomsRoot;
 
+    /// <summary>Load every room that still has a <c>room.json</c> on disk (newest first).</summary>
+    public IReadOnlyList<RoomInfo> ListPersistedRooms()
+    {
+        if (!Directory.Exists(_roomsRoot))
+        {
+            return [];
+        }
+
+        var rooms = new List<RoomInfo>();
+        foreach (var dir in Directory.EnumerateDirectories(_roomsRoot))
+        {
+            var id = Path.GetFileName(dir);
+            if (!IsSafeId(id))
+            {
+                continue;
+            }
+
+            var room = GetRoom(id);
+            if (room is not null)
+            {
+                rooms.Add(room);
+            }
+        }
+
+        return rooms
+            .OrderByDescending(r => r.CreatedAt)
+            .ToArray();
+    }
+
     public RoomInfo CreateRoom(string? title = null, string? workspaceRoot = null, string? workspaceId = null)
     {
         var id = Guid.NewGuid().ToString("N")[..12];

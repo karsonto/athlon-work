@@ -528,9 +528,11 @@ export default function App() {
       if (!cancelled) setCanCreateLocal(localOk);
 
       for (const tab of seeded) {
-        if (sameOriginBase(tab.baseUrl) && localIds.has(tab.id)) {
+        // Host is "this machine owns the room server", not "invite URL hostname matches page".
+        if (localIds.has(tab.id)) {
           tab.role = "host";
-        } else if (tab.role === "host" && !localIds.has(tab.id)) {
+          tab.baseUrl = window.location.origin;
+        } else if (tab.role === "host" && localOk && !localIds.has(tab.id)) {
           tab.role = "guest";
         }
       }
@@ -538,13 +540,16 @@ export default function App() {
       for (const recent of loadRecentRooms()) {
         if (seeded.some((s) => s.id === recent.id && s.baseUrl === recent.baseUrl)) continue;
         const tab = recentToTab(recent);
-        // Same-origin recent rooms not in host ActiveRoomIds are stale (chat may work via
-        // disk token but @agent won't). Prefer active host rooms / invite links only.
-        if (localOk && sameOriginBase(tab.baseUrl) && !localIds.has(tab.id)) {
+        if (localIds.has(tab.id)) {
+          tab.role = "host";
+          tab.baseUrl = window.location.origin;
+          seeded.push(tab);
           continue;
         }
-        if (localIds.has(tab.id) && sameOriginBase(tab.baseUrl)) {
-          tab.role = "host";
+        // Same-machine recent rooms not in ActiveRoomIds are stale only when we successfully
+        // queried the host API. Remote guest recent tabs still restore.
+        if (localOk && sameOriginBase(tab.baseUrl)) {
+          continue;
         }
         seeded.push(tab);
       }
@@ -658,12 +663,23 @@ export default function App() {
         resolveSenderId(parsed.baseUrl),
       ]);
       setSenderId(id);
-      const role: RoomTab["role"] = sameOriginBase(parsed.baseUrl) ? "host" : "guest";
+      // fetchRoom re-activates a disk room on the host; refresh local list so we can claim host.
+      let role: RoomTab["role"] = sameOriginBase(parsed.baseUrl) ? "host" : "guest";
+      let baseUrl = parsed.baseUrl;
+      try {
+        const local = await fetchLocalRooms();
+        if (local.rooms.some((r) => r.id === parsed.roomId)) {
+          role = "host";
+          baseUrl = window.location.origin;
+        }
+      } catch {
+        // Guest on another machine — keep invite origin.
+      }
       upsertTab(
         {
           id: parsed.roomId,
           title: meta.title || "Athlon Teams",
-          baseUrl: parsed.baseUrl,
+          baseUrl,
           token: parsed.token,
           role,
           unread: 0,
