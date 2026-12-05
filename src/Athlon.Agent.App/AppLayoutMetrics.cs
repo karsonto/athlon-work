@@ -54,8 +54,11 @@ public static class AppLayoutMetrics
     /// </summary>
     public static readonly Thickness ContextSidebarHwndLeftInset = new(SplitterHitSize, 0, 0, 0);
 
-    /// <summary>Max content width for the chat composer (used with 85% column layout).</summary>
-    public const double ComposerMaxContentWidth = 1120;
+    /// <summary>
+    /// Max content width for the chat composer (used with 85% column layout). Kept equal to
+    /// <c>--chat-column-max</c> in Assets/Chat/chat-shell.css so the timeline and composer share edges.
+    /// </summary>
+    public const double ComposerMaxContentWidth = 860;
 
     /// <summary>Composer width for the empty-state centered hero (DeepSeek-like card).</summary>
     public const double ComposerEmptyMaxContentWidth = 880;
