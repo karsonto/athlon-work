@@ -240,6 +240,8 @@ function appendFilesChangedCard(event) {
   title.className = 'files-changed-title';
   title.textContent = filesChangedTitle(files.length);
   header.appendChild(title);
+  var total = createDiffCounts('files-changed-total', sumFileCounts(files, 'added'), sumFileCounts(files, 'removed'));
+  if (total) header.appendChild(total);
   var review = document.createElement('button');
   review.type = 'button';
   review.className = 'files-changed-review';
@@ -269,26 +271,16 @@ function appendFilesChangedCard(event) {
       button.className = 'files-changed-row';
       button.title = file.path || file.displayName || '';
 
+      button.appendChild(createFileTypeBadge(file.path || file.displayName || ''));
+
       var name = document.createElement('span');
       name.className = 'files-changed-name';
       name.textContent = file.displayName || file.path || '';
       button.appendChild(name);
 
-      var counts = document.createElement('span');
-      counts.className = 'files-changed-counts';
-      if ((file.added || 0) > 0) {
-        var a = document.createElement('span');
-        a.className = 'turn-activity-add';
-        a.textContent = '+' + file.added;
-        counts.appendChild(a);
-      }
-      if ((file.removed || 0) > 0) {
-        var d = document.createElement('span');
-        d.className = 'turn-activity-del';
-        d.textContent = '-' + file.removed;
-        counts.appendChild(d);
-      }
-      button.appendChild(counts);
+      button.appendChild(
+        createDiffCounts('files-changed-counts', file.added, file.removed) ||
+        createDiffCounts('files-changed-counts', 0, 0, true));
       button.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -316,6 +308,61 @@ function appendFilesChangedCard(event) {
   renderRows(expanded);
   updateEmptyStateVisibility();
   scrollToBottom();
+}
+
+function sumFileCounts(files, field) {
+  return files.reduce(function (sum, file) { return sum + (Number(file && file[field]) || 0); }, 0);
+}
+
+/** "+N -M" span pair; returns null when both are zero unless keepEmpty (keeps row layout stable). */
+function createDiffCounts(className, added, removed, keepEmpty) {
+  added = Number(added) || 0;
+  removed = Number(removed) || 0;
+  if (!added && !removed && !keepEmpty) return null;
+  var counts = document.createElement('span');
+  counts.className = className;
+  if (added > 0) {
+    var a = document.createElement('span');
+    a.className = 'turn-activity-add';
+    a.textContent = '+' + added;
+    counts.appendChild(a);
+  }
+  if (removed > 0) {
+    var d = document.createElement('span');
+    d.className = 'turn-activity-del';
+    d.textContent = '-' + removed;
+    counts.appendChild(d);
+  }
+  return counts;
+}
+
+/** Extension -> --file-icon-* token, matching the composer chip palette ChatHtmlBuilder injects. */
+var FILE_TYPE_TOKENS = {
+  cs: 'csharp', csx: 'csharp',
+  csproj: 'project', fsproj: 'project', vbproj: 'project', sln: 'solution', slnx: 'solution',
+  props: 'msbuild', targets: 'msbuild',
+  md: 'markdown', markdown: 'markdown',
+  json: 'json', jsonc: 'json',
+  xml: 'xml', xaml: 'xml', axaml: 'xml', resx: 'xml', config: 'config',
+  html: 'html', htm: 'html', css: 'css', scss: 'css', less: 'css',
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+  ts: 'typescript', tsx: 'typescript',
+  py: 'python', sh: 'shell', bash: 'shell', zsh: 'shell', ps1: 'shell', bat: 'shell', cmd: 'shell',
+  yml: 'yaml', yaml: 'yaml', dockerfile: 'docker',
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image', ico: 'image'
+};
+
+function createFileTypeBadge(path) {
+  var base = String(path || '').split(/[\\/]/).pop() || '';
+  var dot = base.lastIndexOf('.');
+  var ext = (dot > 0 ? base.slice(dot + 1) : base).toLowerCase();
+  var badge = document.createElement('span');
+  badge.className = 'files-changed-badge';
+  badge.setAttribute('aria-hidden', 'true');
+  var token = FILE_TYPE_TOKENS[ext];
+  if (token) badge.style.setProperty('--ft-color', 'var(--file-icon-' + token + ', var(--file-icon-file))');
+  badge.textContent = (ext === 'dockerfile' ? 'DK' : ext.slice(0, 4)).toUpperCase() || '•';
+  return badge;
 }
 
 function formatWorkedFor(durationMs) {
