@@ -329,20 +329,25 @@ public sealed class BrowserScreenshotTests
             ToolResult.Success("Captured Browser tab", "screenshot_file: browser-frame-abc.png"));
         var messages = new List<ChatMessageViewModel>
         {
-            new(ChatMessage.Create(MessageRole.User, "打开登录页")),
+            new(ChatMessage.Create(MessageRole.User, "open login")),
             new(ChatMessage.Create(MessageRole.Tool, content, imageAttachments: [image])),
-            new(ChatMessage.Create(MessageRole.Assistant, "已打开")),
-            new(ChatMessage.Create(MessageRole.User, "写一份报告")),
+            new(ChatMessage.Create(MessageRole.Assistant, "opened")),
+            new(ChatMessage.Create(MessageRole.User, "write a report")),
             new(ChatMessage.Create(
                 MessageRole.Assistant,
-                "![登录页](screenshot:browser-frame-abc.png)"))
+                "![login](screenshot:browser-frame-abc.png)"))
         };
 
         var events = ChatEventSerializer.BuildReplayEvents(messages, showToolCalls: true);
-        var report = Assert.Single(events, json =>
-            json.Contains("STATIC_ASSISTANT_HTML", StringComparison.Ordinal)
-            && json.Contains("登录页", StringComparison.Ordinal));
-        Assert.Contains("data:image/png;base64,AQID", report, StringComparison.Ordinal);
+        // Prefer ASCII markers: AppJson escapes non-ASCII as \uXXXX, so Chinese alt text
+        // would not match a literal Contains("登录页") against the serialized event.
+        var assistantEvents = events
+            .Where(json => json.Contains("STATIC_ASSISTANT_HTML", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, assistantEvents.Count);
+        Assert.DoesNotContain("data:image/png;base64,AQID", assistantEvents[0], StringComparison.Ordinal);
+        Assert.Contains("data:image/png;base64,AQID", assistantEvents[1], StringComparison.Ordinal);
+        Assert.Contains("![login](screenshot:browser-frame-abc.png)", assistantEvents[1], StringComparison.Ordinal);
     }
 
     private static IEnumerable<ChatMessage> Shot(string id, string toolName, string fileName, string dataUrl)
