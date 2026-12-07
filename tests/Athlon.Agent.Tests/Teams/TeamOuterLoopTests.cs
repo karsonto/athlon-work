@@ -571,6 +571,114 @@ public sealed class TeamOuterLoopTests : IDisposable
         Assert.Contains("Repair rounds are exhausted", completed.PendingHumanQuestion ?? "", StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task OuterLoop_AutoDispatchesDependent_WithoutLeaderTurnInBetween()
+    {
+        await SeedTeamAsync(maxParallel: 2);
+        var executor = new ScriptedMemberExecutor();
+        executor.OnLeader = (task, turn) =>
+        {
+            if (turn == 1)
+            {
+                task.SubTasks.Add(MakeQueued("sub_api", "worker"));
+                task.SubTasks.Add(new TeamSubTask
+                {
+                    Id = "sub_verify",
+                    Title = "verify",
+                    AssigneeProfileId = "worker",
+                    Status = TeamSubTaskStatus.Pending,
+                    DependsOn = ["sub_api"],
+                    AutoDispatch = true
+                });
+                return TeamMemberRunOutcome.Success("planned", AgentSession.Create("ldr"));
+            }
+
+            task.FinalResult = "pipeline done";
+            task.Status = TeamTaskStatus.Succeeded;
+            task.CompletedAt = DateTimeOffset.UtcNow;
+            return TeamMemberRunOutcome.Success("submitted", AgentSession.Create("ldr"));
+        };
+        executor.OnWorker = (_, _) => Task.FromResult(new TeamMemberRunOutcome
+        {
+            Ok = true,
+            ResponseText = "## Result\nstatus: completed\naccomplished:\n- API contract v1 shipped",
+            PromptTokens = 100,
+            CompletionTokens = 10
+        });
+
+        var orch = CreateOrchestrator(executor);
+        var began = await orch.BeginAsync(new TeamTaskStartRequest
+        {
+            TeamId = "t1",
+            RootSessionId = "sess-auto",
+            Goal = "pipeline"
+        });
+        var completed = await orch.RunToCompletionAsync(began.Task.RootSessionId, began.Task.TaskId);
+
+        Assert.Equal(TeamTaskStatus.Succeeded, completed.Status);
+        Assert.All(completed.SubTasks, s => Assert.Equal(TeamSubTaskStatus.Succeeded, s.Status));
+        Assert.Equal(2, executor.WorkerStarts);
+        Assert.Equal(2, executor.LeaderTurns);
+
+        var messages = executor.Messages.ToList();
+        var verifyMessage = messages.Where(m => !m.IsLeader).Select(m => m.Message).Last();
+        Assert.Contains("## Upstream results", verifyMessage, StringComparison.Ordinal);
+        Assert.Contains("API contract v1 shipped", verifyMessage, StringComparison.Ordinal);
+
+        var followUp = messages.Where(m => m.IsLeader).Select(m => m.Message).Last();
+        Assert.Contains("New results since your last turn", followUp, StringComparison.Ordinal);
+        Assert.Contains("sub_verify", followUp, StringComparison.Ordinal);
+
+        var metrics = await _json.LoadAsync<TeamTaskMetrics>(Path.Combine(
+            _tasks.ResolveTaskDirectory(completed.RootSessionId, completed.TaskId),
+            "metrics.json"));
+        Assert.Equal(200, metrics!.PromptTokens);
+        Assert.Equal(20, metrics.CompletionTokens);
+    }
+
+    [Fact]
+    public async Task OuterLoop_SerializesOverlappingWriteScopes()
+    {
+        await SeedTeamAsync(maxParallel: 3);
+        var executor = new ScriptedMemberExecutor();
+        executor.OnLeader = (task, turn) =>
+        {
+            if (turn == 1)
+            {
+                var a = MakeQueued("sub_a", "worker");
+                a.WriteScope = ["src/api"];
+                var b = MakeQueued("sub_b", "worker");
+                b.WriteScope = ["src/api/users.cs"];
+                task.SubTasks.Add(a);
+                task.SubTasks.Add(b);
+                return TeamMemberRunOutcome.Success("dispatched", AgentSession.Create("ldr"));
+            }
+
+            task.FinalResult = "done";
+            task.Status = TeamTaskStatus.Succeeded;
+            task.CompletedAt = DateTimeOffset.UtcNow;
+            return TeamMemberRunOutcome.Success("submitted", AgentSession.Create("ldr"));
+        };
+        executor.OnWorker = async (_, ct) =>
+        {
+            await Task.Delay(60, ct);
+            return TeamMemberRunOutcome.Success("## Result\nstatus: completed", AgentSession.Create("mbr"));
+        };
+
+        var orch = CreateOrchestrator(executor);
+        var began = await orch.BeginAsync(new TeamTaskStartRequest
+        {
+            TeamId = "t1",
+            RootSessionId = "sess-scope",
+            Goal = "edit api"
+        });
+        var completed = await orch.RunToCompletionAsync(began.Task.RootSessionId, began.Task.TaskId);
+
+        Assert.Equal(TeamTaskStatus.Succeeded, completed.Status);
+        Assert.Equal(2, executor.WorkerStarts);
+        Assert.Equal(1, executor.MaxConcurrentWorkers);
+    }
+
     public void Dispose()
     {
         try
@@ -648,6 +756,11 @@ public sealed class TeamOuterLoopTests : IDisposable
 
         public Func<TeamTask, CancellationToken, Task<TeamMemberRunOutcome>>? OnWorker { get; set; }
 
+        public ConcurrentQueue<(bool IsLeader, string Message)> Messages { get; } = new();
+
+        private int _activeWorkers;
+        public int MaxConcurrentWorkers;
+
         public async Task<TeamMemberRunOutcome> ExecuteAsync(
             TeamTask task,
             AgentProfile profile,
@@ -656,6 +769,7 @@ public sealed class TeamOuterLoopTests : IDisposable
             bool isLeader,
             CancellationToken cancellationToken = default)
         {
+            Messages.Enqueue((isLeader, message));
             if (isLeader)
             {
                 var turn = Interlocked.Increment(ref _leaderTurn);
@@ -664,12 +778,26 @@ public sealed class TeamOuterLoopTests : IDisposable
             }
 
             Interlocked.Increment(ref WorkerStarts);
-            if (OnWorker is null)
+            var active = Interlocked.Increment(ref _activeWorkers);
+            int seen;
+            while ((seen = Volatile.Read(ref MaxConcurrentWorkers)) < active
+                   && Interlocked.CompareExchange(ref MaxConcurrentWorkers, active, seen) != seen)
             {
-                return TeamMemberRunOutcome.Success("worker", AgentSession.Create("mbr"));
             }
 
-            return await OnWorker(task, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (OnWorker is null)
+                {
+                    return TeamMemberRunOutcome.Success("worker", AgentSession.Create("mbr"));
+                }
+
+                return await OnWorker(task, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeWorkers);
+            }
         }
     }
 

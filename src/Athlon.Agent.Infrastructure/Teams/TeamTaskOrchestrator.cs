@@ -103,6 +103,8 @@ public sealed class TeamTaskOrchestrator(
         AgentProfile leader;
         string leaderSessionId;
         string leaderKickoff;
+        // "subId#attempt" results already shown to the Leader, so follow-ups only inline new ones.
+        var reportedToLeader = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         using (await TeamTaskLock.AcquireAsync(rootSessionId, taskId, cancellationToken).ConfigureAwait(false))
         {
@@ -127,7 +129,7 @@ public sealed class TeamTaskOrchestrator(
             await taskStore.SaveAsync(task, cancellationToken).ConfigureAwait(false);
             leaderKickoff = string.IsNullOrWhiteSpace(humanAnswer)
                 ? await BuildLeaderKickoffAsync(task, cancellationToken).ConfigureAwait(false)
-                : await BuildLeaderResumeAsync(task, humanAnswer!, cancellationToken).ConfigureAwait(false);
+                : await BuildLeaderResumeAsync(task, humanAnswer!, reportedToLeader, cancellationToken).ConfigureAwait(false);
         }
 
         var inFlight = new Dictionary<string, Task<WorkerRunResult>>(StringComparer.OrdinalIgnoreCase);
@@ -142,6 +144,8 @@ public sealed class TeamTaskOrchestrator(
         var consecutiveSynthesizedNeedsLeader = 0;
         var pauseNewWorkersForLeader = false;
         var taskBudgetSeconds = ResolveTaskBudgetSeconds(team);
+        var deferredForScope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var emptyStopNudgePending = false;
 
         try
         {
@@ -175,7 +179,7 @@ public sealed class TeamTaskOrchestrator(
                         return await FinishRunAsync(task, runStartedAt, leaderTurns, metricsAcc).ConfigureAwait(false);
                     }
 
-                    TeamWorkerHelpers.RefreshReady(task);
+                    await TraceAutoQueuedAsync(task, TeamWorkerHelpers.RefreshReady(task)).ConfigureAwait(false);
                     // Prefer in-flight count over disk Running so orphaned Running rows
                     // (e.g. after process restart) cannot starve the queue forever.
                     foreach (var orphan in task.SubTasks.Where(s =>
@@ -191,6 +195,28 @@ public sealed class TeamTaskOrchestrator(
                         {
                             if (inFlight.ContainsKey(sub.Id) || runningCount >= maxParallel)
                             {
+                                continue;
+                            }
+
+                            // Overlapping declared write scopes run one after another, never concurrently.
+                            var running = task.SubTasks.Where(s => inFlight.ContainsKey(s.Id));
+                            if (TeamWorkerHelpers.FindWriteScopeConflict(sub, running) is { } blocker)
+                            {
+                                if (deferredForScope.Add(sub.Id))
+                                {
+                                    await traceStore.AppendAsync(
+                                        task.RootSessionId,
+                                        task.TaskId,
+                                        new TeamTraceEvent
+                                        {
+                                            Type = "worker.deferred",
+                                            NodeId = sub.Id,
+                                            SubTaskId = sub.Id,
+                                            Message = $"write_scope overlaps running {blocker.Id}; waiting"
+                                        },
+                                        cancellationToken).ConfigureAwait(false);
+                                }
+
                                 continue;
                             }
 
@@ -322,7 +348,10 @@ public sealed class TeamTaskOrchestrator(
                     // Always rebuild follow-up from latest disk state after the first kickoff/resume.
                     if (!useInitialKickoff)
                     {
-                        leaderKickoff = BuildLeaderFollowUp(snapshot);
+                        leaderKickoff = emptyStopNudgePending
+                            ? BuildLeaderEmptyStopNudge(snapshot, reportedToLeader)
+                            : BuildLeaderFollowUp(snapshot, reportedToLeader);
+                        emptyStopNudgePending = false;
                     }
                 }
 
@@ -332,6 +361,7 @@ public sealed class TeamTaskOrchestrator(
                         leader,
                         leaderSessionId,
                         leaderKickoff,
+                        metricsAcc,
                         cancellationToken,
                         progress)
                     .ConfigureAwait(false);
@@ -369,11 +399,10 @@ public sealed class TeamTaskOrchestrator(
                     {
                         emptyStopNudgesUsed++;
                         needsLeader = true;
-                        leaderKickoff = BuildLeaderEmptyStopNudge(snapshot);
+                        emptyStopNudgePending = true;
                     }
                     else
                     {
-                        leaderKickoff = BuildLeaderFollowUp(snapshot);
                         needsLeader = false;
                     }
                 }
@@ -426,6 +455,7 @@ public sealed class TeamTaskOrchestrator(
         AgentProfile leader,
         string leaderSessionId,
         string kickoff,
+        RunMetricsAccumulator metricsAcc,
         CancellationToken cancellationToken,
         IProgress<TeamRunProgress>? progress)
     {
@@ -445,6 +475,7 @@ public sealed class TeamTaskOrchestrator(
                 kickoff,
                 isLeader: true,
                 cancellationToken).ConfigureAwait(false);
+            metricsAcc.AddUsage(outcome);
 
             using (await TeamTaskLock.AcquireAsync(rootSessionId, taskId, CancellationToken.None).ConfigureAwait(false))
             {
@@ -572,6 +603,9 @@ public sealed class TeamTaskOrchestrator(
             diskSub.AcceptanceCriteria = scopedSub.AcceptanceCriteria;
             diskSub.ArtifactRefs = scopedSub.ArtifactRefs.ToList();
             diskSub.DependsOn = scopedSub.DependsOn.ToList();
+            diskSub.WriteScope = scopedSub.WriteScope.ToList();
+            diskSub.AutoDispatch = scopedSub.AutoDispatch;
+            diskSub.ContinueSession = scopedSub.ContinueSession;
             diskSub.Iteration = scopedSub.Iteration;
             if (!string.IsNullOrWhiteSpace(scopedSub.PrevFindings))
             {
@@ -606,6 +640,9 @@ public sealed class TeamTaskOrchestrator(
         AssigneeProfileId = s.AssigneeProfileId,
         MemberSessionId = s.MemberSessionId,
         DependsOn = s.DependsOn.ToList(),
+        WriteScope = s.WriteScope.ToList(),
+        AutoDispatch = s.AutoDispatch,
+        ContinueSession = s.ContinueSession,
         Status = s.Status,
         Handoff = s.Handoff,
         Facts = s.Facts,
@@ -629,6 +666,7 @@ public sealed class TeamTaskOrchestrator(
     {
         if (task.Status == TeamTaskStatus.Running && string.IsNullOrWhiteSpace(task.FinalResult))
         {
+            TeamWorkerHelpers.CancelUnreachablePending(task, "cancelled at finalize: dependency never succeeded");
             if (task.SubTasks.Count > 0
                 && task.SubTasks.All(s => TeamWorkerHelpers.IsWorkerFinished(s.Status)))
             {
@@ -709,7 +747,7 @@ public sealed class TeamTaskOrchestrator(
             return null;
         }
 
-        sub.MemberSessionId ??= "mbr_" + IdGen.NewId()[..10];
+        sub.MemberSessionId ??= TeamWorkerHelpers.NewMemberSessionId();
         sub.Status = TeamSubTaskStatus.Running;
         sub.StartedAt ??= DateTimeOffset.UtcNow;
         sub.CompletedAt = null;
@@ -809,6 +847,7 @@ public sealed class TeamTaskOrchestrator(
             }
 
             metricsAcc.WorkerRuns++;
+            metricsAcc.AddUsage(result.Outcome);
             metricsAcc.ResultNudgeCount += Math.Max(0, result.Outcome.ResultNudgeCount);
             if (result.Outcome.SynthesizedNeedsLeader)
             {
@@ -918,8 +957,9 @@ public sealed class TeamTaskOrchestrator(
                 }
             }
 
-            TeamWorkerHelpers.RefreshReady(task);
+            var autoQueued = TeamWorkerHelpers.RefreshReady(task);
             await taskStore.SaveAsync(task, CancellationToken.None).ConfigureAwait(false);
+            await TraceAutoQueuedAsync(task, autoQueued).ConfigureAwait(false);
 
             var responseText = !string.IsNullOrWhiteSpace(sub.Result)
                 ? sub.Result!
@@ -945,6 +985,28 @@ public sealed class TeamTaskOrchestrator(
         }
     }
 
+    private async Task TraceAutoQueuedAsync(TeamTask task, IReadOnlyList<TeamSubTask> autoQueued)
+    {
+        foreach (var sub in autoQueued)
+        {
+            await traceStore.AppendAsync(
+                task.RootSessionId,
+                task.TaskId,
+                new TeamTraceEvent
+                {
+                    Type = "worker.queued",
+                    NodeId = sub.Id,
+                    FromNodeId = sub.DependsOn.LastOrDefault() ?? "leader",
+                    ToNodeId = sub.Id,
+                    ProfileId = sub.AssigneeProfileId,
+                    SubTaskId = sub.Id,
+                    Iteration = sub.Iteration,
+                    Message = "auto-dispatched: dependencies succeeded"
+                },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
     private static void ReportProgress(IProgress<TeamRunProgress>? progress, TeamRunProgress update)
     {
         try
@@ -966,8 +1028,7 @@ public sealed class TeamTaskOrchestrator(
             task.Status = TeamTaskStatus.Cancelled;
             task.Error = "cancelled";
             task.CompletedAt = DateTimeOffset.UtcNow;
-            foreach (var sub in task.SubTasks.Where(s =>
-                         s.Status is TeamSubTaskStatus.Running or TeamSubTaskStatus.Queued or TeamSubTaskStatus.Ready))
+            foreach (var sub in task.SubTasks.Where(s => !TeamWorkerHelpers.IsWorkerFinished(s.Status)))
             {
                 sub.Status = TeamSubTaskStatus.Cancelled;
                 sub.Error = "cancelled";
@@ -1024,11 +1085,18 @@ public sealed class TeamTaskOrchestrator(
         sb.AppendLine("- Prefer sequential waves when later work depends on earlier findings; parallelize only independent slices.");
         sb.AppendLine();
         sb.AppendLine("Recommended flow:");
-        sb.AppendLine("1) team_list_members — inspect the pool");
-        sb.AppendLine("2) team_create_subtask only for Workers you need now (depends_on must use real subtask ids)");
-        sb.AppendLine("3) team_dispatch those Ready subtasks");
-        sb.AppendLine("4) STOP — do not poll; the outer loop re-invokes you when workers finish");
-        sb.AppendLine("5) On re-invoke: team_collect / team_memory / team_progress; then schedule the next Worker, redispatch, ask_user, or team_submit_result");
+        sb.AppendLine("1) team_list_members — inspect the pool (tools, can_run_commands)");
+        sb.AppendLine(
+            "2) When the steps are known up front, use ONE team_plan call: entries reference each other by key in "
+            + "depends_on, dependents start automatically when their dependencies succeed (no Leader turn needed). "
+            + "Otherwise team_create_subtask + team_dispatch for just the next Worker.");
+        sb.AppendLine(
+            "3) Parallel Workers share one workspace: give each a write_scope (paths/globs it will modify). "
+            + "Overlapping scopes are serialized automatically; never give two parallel Workers the same files.");
+        sb.AppendLine("4) STOP — do not poll; the outer loop re-invokes you when workers finish or something needs a decision");
+        sb.AppendLine(
+            "5) On re-invoke, new results are inlined in the message (use team_collect only for full text); then schedule "
+            + "the next Worker, redispatch, cancel obsolete work, ask_user, or team_submit_result");
         sb.AppendLine(
             "You may redispatch / create repair subtasks while repair rounds remain "
             + $"(MaxRepairRounds={Math.Max(1, settings.Teams.MaxRepairRounds)}). There is no per-worker MaxIterations.");
@@ -1039,17 +1107,23 @@ public sealed class TeamTaskOrchestrator(
         return sb.ToString();
     }
 
-    private string BuildLeaderFollowUp(TeamTask task)
+    internal string BuildLeaderFollowUp(TeamTask task, ISet<string>? reportedToLeader = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Continue the team task. Schedule the next step from results — do not auto-engage idle Workers.");
         sb.AppendLine("Current subtask status:");
         foreach (var sub in task.SubTasks)
         {
+            var extra = TeamWorkerHelpers.IsBlockedPending(sub)
+                ? $" ({sub.Error}; resumes if that dependency is redispatched and succeeds)"
+                : sub.Status == TeamSubTaskStatus.Pending && sub.AutoDispatch
+                    ? " (auto-starts when dependencies succeed)"
+                    : "";
             sb.AppendLine(
-                $"- {sub.Id} [{sub.Status}] attempt={sub.Iteration} {sub.Title}");
+                $"- {sub.Id} [{sub.Status}] attempt={sub.Iteration} {sub.Title}{extra}");
         }
 
+        AppendNewResults(sb, task, reportedToLeader);
         sb.AppendLine();
         sb.AppendLine(
             $"Repair rounds used: {task.RepairRoundsUsed}/{Math.Max(1, settings.Teams.MaxRepairRounds)}");
@@ -1057,8 +1131,10 @@ public sealed class TeamTaskOrchestrator(
         if (failed.Count > 0)
         {
             sb.AppendLine(
-                "One or more subtasks Failed (often verification). Use team_collect / team_memory, then "
-                + "team_redispatch (with handoff findings + acceptance_criteria) or create a targeted fix subtask + dispatch — while repair rounds remain. "
+                "One or more subtasks Failed (often verification). Read the findings above, then "
+                + "team_redispatch (with handoff findings + acceptance_criteria; the Worker continues its previous session) "
+                + "or create a targeted fix subtask + dispatch — while repair rounds remain. Downstream subtasks blocked by the "
+                + "failure resume automatically once it succeeds; team_cancel_subtask the ones no longer needed. "
                 + "Otherwise team_ask_user or submit an explicit partial/failed FinalResult.");
         }
         else if (task.SubTasks.Any(s => s.Status is TeamSubTaskStatus.Ready or TeamSubTaskStatus.Queued))
@@ -1072,7 +1148,7 @@ public sealed class TeamTaskOrchestrator(
         else
         {
             sb.AppendLine(
-                "Review finished work. If the goal is met: team_collect then team_submit_result. "
+                "Review finished work. If the goal is met: team_submit_result (team_collect first only if you need full text). "
                 + "If more specialized help is needed: create/dispatch only that Worker. Do not blind-redispatch or fan-out to unused Workers.");
         }
 
@@ -1093,11 +1169,45 @@ public sealed class TeamTaskOrchestrator(
             }
 
             sb.AppendLine(
-                "You may team_cancel_subtask on obsolete Queued/Running siblings while repairing.");
+                "You may team_cancel_subtask on obsolete Pending/Ready/Queued/Running siblings while repairing.");
         }
 
         AppendImplementVerifyWaveHint(sb);
         return sb.ToString();
+    }
+
+    private const int NewResultsTotalChars = 8000;
+    private const int NewResultMinChars = 500;
+
+    /// <summary>
+    /// Inline results that finished since the Leader's last turn so it can decide without a
+    /// team_collect round-trip. Marks them as reported.
+    /// </summary>
+    private static void AppendNewResults(StringBuilder sb, TeamTask task, ISet<string>? reportedToLeader)
+    {
+        var fresh = task.SubTasks
+            .Where(s => s.Status is TeamSubTaskStatus.Succeeded or TeamSubTaskStatus.Failed)
+            .Where(s => reportedToLeader is null || !reportedToLeader.Contains($"{s.Id}#{s.Iteration}"))
+            .ToList();
+        if (fresh.Count == 0)
+        {
+            return;
+        }
+
+        var perResult = Math.Max(NewResultMinChars, NewResultsTotalChars / fresh.Count);
+        sb.AppendLine();
+        sb.AppendLine("New results since your last turn (truncated; team_collect for full text):");
+        foreach (var sub in fresh)
+        {
+            sb.AppendLine($"### {sub.Id} · {sub.Title} [{sub.Status}] attempt={sub.Iteration}");
+            sb.AppendLine(TeamWorkerHelpers.Clip(sub.Result ?? sub.Error ?? "(no result text)", perResult));
+            if (sub.ArtifactRefs is { Count: > 0 })
+            {
+                sb.AppendLine("artifacts: " + string.Join(", ", sub.ArtifactRefs));
+            }
+
+            reportedToLeader?.Add($"{sub.Id}#{sub.Iteration}");
+        }
     }
 
     private void AppendImplementVerifyWaveHint(StringBuilder sb)
@@ -1116,7 +1226,7 @@ public sealed class TeamTaskOrchestrator(
             + "(and updated acceptance_criteria) before opening unrelated Workers.");
     }
 
-    private string BuildLeaderEmptyStopNudge(TeamTask task)
+    private string BuildLeaderEmptyStopNudge(TeamTask task, ISet<string>? reportedToLeader)
     {
         var sb = new StringBuilder();
         sb.AppendLine("URGENT: you stopped without dispatching / redistributing / submitting, but actionable work remains.");
@@ -1125,7 +1235,7 @@ public sealed class TeamTaskOrchestrator(
             + "team_cancel_subtask, team_submit_result, or team_ask_user.");
         sb.AppendLine("Do not reply with text only.");
         sb.AppendLine();
-        sb.AppendLine(BuildLeaderFollowUp(task));
+        sb.AppendLine(BuildLeaderFollowUp(task, reportedToLeader));
         return sb.ToString();
     }
 
@@ -1135,6 +1245,7 @@ public sealed class TeamTaskOrchestrator(
     private async Task<string> BuildLeaderResumeAsync(
         TeamTask task,
         string humanAnswer,
+        ISet<string> reportedToLeader,
         CancellationToken cancellationToken)
     {
         var sb = new StringBuilder();
@@ -1143,7 +1254,7 @@ public sealed class TeamTaskOrchestrator(
         sb.AppendLine(humanAnswer.Trim());
         sb.AppendLine();
         AppendChatSessionContext(sb, await TryLoadRootSessionAsync(task.RootSessionId, cancellationToken).ConfigureAwait(false));
-        sb.AppendLine(BuildLeaderFollowUp(task));
+        sb.AppendLine(BuildLeaderFollowUp(task, reportedToLeader));
         return sb.ToString();
     }
 
@@ -1241,6 +1352,16 @@ public sealed class TeamTaskOrchestrator(
         public bool TimedOut { get; set; }
 
         public int WorkerToolRoundCapHits { get; set; }
+
+        public int PromptTokens { get; set; }
+
+        public int CompletionTokens { get; set; }
+
+        public void AddUsage(TeamMemberRunOutcome outcome)
+        {
+            PromptTokens += Math.Max(0, outcome.PromptTokens);
+            CompletionTokens += Math.Max(0, outcome.CompletionTokens);
+        }
     }
 
     private static bool RequiresImmediateLeader(WorkerRunResult finished)
@@ -1319,6 +1440,7 @@ public sealed class TeamTaskOrchestrator(
         int leaderTurns,
         RunMetricsAccumulator acc)
     {
+        TeamFileLeaseRegistry.ReleaseTask(task.RootSessionId, task.TaskId);
         await WriteMetricsAsync(task, startedAt, leaderTurns, acc).ConfigureAwait(false);
         return task;
     }
@@ -1349,8 +1471,8 @@ public sealed class TeamTaskOrchestrator(
                 MaxParallelObserved = acc.MaxParallelObserved,
                 TimedOut = acc.TimedOut,
                 WorkerToolRoundCapHits = acc.WorkerToolRoundCapHits,
-                PromptTokens = 0,
-                CompletionTokens = 0,
+                PromptTokens = acc.PromptTokens,
+                CompletionTokens = acc.CompletionTokens,
                 DurationMs = Math.Max(0, (long)(completedAt - startedAt).TotalMilliseconds),
                 StartedAt = startedAt,
                 CompletedAt = completedAt
@@ -1372,6 +1494,8 @@ public sealed class TeamTaskOrchestrator(
                         metrics.WorkerRuns,
                         metrics.ResultInvalidCount,
                         metrics.ResultNudgeCount,
+                        metrics.PromptTokens,
+                        metrics.CompletionTokens,
                         metrics.DurationMs,
                         metrics.Status
                     })

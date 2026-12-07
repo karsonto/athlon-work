@@ -457,6 +457,19 @@ public partial class MainShellViewModel
         }
     }
 
+    /// <summary>Re-surfaces a Team question (or an interrupted Team run) persisted before an app restart.</summary>
+    private async Task RestoreTeamPendingAskAsync(string sessionId)
+    {
+        var task = await TeamsPageVm.RestorePendingAskAsync(sessionId).ConfigureAwait(true);
+        if (task is null || !string.Equals(_displayedSessionId, sessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        PushTeamAskUserQuestion(sessionId, task);
+        QuestionBar.RefreshFromActiveSession();
+    }
+
     private void PushTeamAskUserQuestion(string sessionId, Athlon.Agent.Core.Teams.TeamTask task)
     {
         var prompt = string.IsNullOrWhiteSpace(task.PendingHumanQuestion)

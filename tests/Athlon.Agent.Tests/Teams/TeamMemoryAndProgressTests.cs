@@ -99,7 +99,7 @@ public sealed class TeamMemoryAndProgressTests : IDisposable
     }
 
     [Fact]
-    public void RefreshReady_CancelsDownstreamWhenDependencyFailed()
+    public void RefreshReady_BlocksDownstreamWhenDependencyFailed_UntilRedispatchSucceeds()
     {
         var task = new TeamTask
         {
@@ -110,7 +110,13 @@ public sealed class TeamMemoryAndProgressTests : IDisposable
             ]
         };
         TeamWorkerHelpers.RefreshReady(task);
-        Assert.Equal(TeamSubTaskStatus.Cancelled, task.SubTasks[1].Status);
+        Assert.Equal(TeamSubTaskStatus.Pending, task.SubTasks[1].Status);
+        Assert.True(TeamWorkerHelpers.IsBlockedPending(task.SubTasks[1]));
+
+        task.SubTasks[0].Status = TeamSubTaskStatus.Succeeded;
+        TeamWorkerHelpers.RefreshReady(task);
+        Assert.Equal(TeamSubTaskStatus.Ready, task.SubTasks[1].Status);
+        Assert.Null(task.SubTasks[1].Error);
     }
 
     private async Task SeedTaskAsync()

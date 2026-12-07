@@ -72,6 +72,21 @@ public sealed class TeamSubTask
 
     public List<string> DependsOn { get; set; } = new();
 
+    /// <summary>
+    /// When true, the outer loop queues this subtask as soon as every <see cref="DependsOn"/> succeeds,
+    /// without waiting for a Leader turn. Subtasks without dependencies still need an explicit dispatch.
+    /// </summary>
+    public bool AutoDispatch { get; set; }
+
+    /// <summary>
+    /// Workspace-relative paths or globs this subtask expects to modify. Subtasks with overlapping
+    /// scopes are never run concurrently. Empty = undeclared (no scheduling constraint).
+    /// </summary>
+    public List<string> WriteScope { get; set; } = new();
+
+    /// <summary>True when a redispatch continues the previous Worker session instead of starting fresh.</summary>
+    public bool ContinueSession { get; set; }
+
     public TeamSubTaskStatus Status { get; set; } = TeamSubTaskStatus.Pending;
 
     public string Handoff { get; set; } = "";

@@ -135,13 +135,16 @@ public sealed class TeamMemoryTool(
     public ToolDefinition Definition => new(
         "team_memory",
         "Read/write global Team Task memory (shared blackboard). "
-        + "Use for short conclusions, artifact paths, verification findings — not full transcripts. "
-        + "Actions: list | get | put | delete.",
+        +         "Use for short conclusions, artifact paths, interface contracts, verification findings — not full transcripts. "
+        + "Actions: list | get | put | delete. When updating a key another member may also write, pass "
+        + "expected_version from your last get to avoid overwriting their change.",
         ToolSchema.Object()
             .String("action", "list | get | put | delete", required: true, minLength: 1)
             .String("key", "Memory key (required for get/put/delete)")
             .String("content", "Content for put (truncated if long)")
             .String("tags", "Comma-separated tags for put")
+            .Boolean("pinned", "put: pin the entry so it is never evicted (keeps previous pin state when omitted)")
+            .Integer("expected_version", "put: only write if the stored version equals this (0 = key must not exist)", minimum: 0)
             .Integer("limit", "Max entries for list (default 40)", defaultValue: 40, minimum: 1)
             .Build(),
         Group: ToolGroup.Builtin);
@@ -186,7 +189,8 @@ public sealed class TeamMemoryTool(
                 foreach (var entry in entries)
                 {
                     sb.AppendLine(
-                        $"- {entry.Key} @ {entry.At:o} author={entry.AuthorProfileId ?? "-"} tags=[{string.Join(",", entry.Tags)}]");
+                        $"- {entry.Key} v{entry.Version}{(entry.Pinned ? " pinned" : "")} @ {entry.At:o} "
+                        + $"author={entry.AuthorProfileId ?? "-"} tags=[{string.Join(",", entry.Tags)}]");
                     sb.AppendLine($"  {TeamWorkerHelpers.Truncate(entry.Content, 500)}");
                 }
 
@@ -209,7 +213,7 @@ public sealed class TeamMemoryTool(
 
                 return ToolResult.Success(
                     "got",
-                    $"key={entry.Key}\nauthor={entry.AuthorProfileId}\nat={entry.At:o}\ntags={string.Join(",", entry.Tags)}\n\n{entry.Content}");
+                    $"key={entry.Key}\nversion={entry.Version}\npinned={entry.Pinned}\nauthor={entry.AuthorProfileId}\nat={entry.At:o}\ntags={string.Join(",", entry.Tags)}\n\n{entry.Content}");
             }
             case "put":
             {
@@ -227,7 +231,23 @@ public sealed class TeamMemoryTool(
                     ? new List<string>()
                     : tagsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .ToList();
-                await memoryStore.PutAsync(
+                bool pinned;
+                if (invocation.Arguments.TryGetBoolean("pinned", out var pinnedArg))
+                {
+                    pinned = pinnedArg;
+                }
+                else
+                {
+                    var previous = await memoryStore
+                        .GetAsync(task!.RootSessionId, task.TaskId, key, cancellationToken)
+                        .ConfigureAwait(false);
+                    pinned = previous?.Pinned ?? false;
+                }
+
+                int? expectedVersion = invocation.Arguments.TryGetInt32("expected_version", out var expected)
+                    ? expected
+                    : null;
+                var put = await memoryStore.PutAsync(
                     task!.RootSessionId,
                     task.TaskId,
                     new TeamMemoryEntry
@@ -235,10 +255,24 @@ public sealed class TeamMemoryTool(
                         Key = key.Trim(),
                         Content = content,
                         Tags = tags,
-                        AuthorProfileId = author
+                        AuthorProfileId = author,
+                        Pinned = pinned
                     },
+                    expectedVersion,
                     cancellationToken).ConfigureAwait(false);
-                return ToolResult.Success("stored", $"Stored memory key '{key.Trim()}'.");
+                if (put.Status == TeamMemoryPutStatus.VersionConflict)
+                {
+                    var current = put.Current;
+                    return ToolResult.Failure(
+                        "Version conflict",
+                        $"Key '{key.Trim()}' is at version {current?.Version ?? 0} "
+                        + $"(last author={current?.AuthorProfileId ?? "-"}), not {expectedVersion}. "
+                        + "Re-read it with action=get, merge the other member's change, then put again.");
+                }
+
+                return ToolResult.Success(
+                    "stored",
+                    $"Stored memory key '{key.Trim()}' version={put.Current?.Version ?? 0}{(pinned ? " (pinned)" : "")}.");
             }
             case "delete":
             {

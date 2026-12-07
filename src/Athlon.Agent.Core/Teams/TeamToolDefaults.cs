@@ -33,6 +33,7 @@ public static class TeamToolDefaults
     public static readonly IReadOnlyList<string> LeaderExtraTools =
     [
         "team_list_members",
+        "team_plan",
         "team_create_subtask",
         "team_dispatch",
         "team_redispatch",

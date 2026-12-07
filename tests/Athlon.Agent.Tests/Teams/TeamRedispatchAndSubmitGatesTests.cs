@@ -217,11 +217,37 @@ public sealed class TeamRedispatchAndSubmitGatesTests : IDisposable
         Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
         var task = await _tasks.GetAsync("sess", "tm_1");
         var created = Assert.Single(task!.SubTasks, s => s.Title == "qa check");
-        Assert.Equal(TeamSubTaskStatus.Pending, created.Status);
+        // sub_a already succeeded, so the auto-dispatch dependent is queued right away.
+        Assert.Equal(TeamSubTaskStatus.Queued, created.Status);
         Assert.Equal("qa notes written", created.AcceptanceCriteria);
         Assert.Equal("repo builds", created.Facts);
         Assert.Equal("no new deps", created.Constraints);
         Assert.Contains("docs/qa.md", created.ArtifactRefs);
+    }
+
+    [Fact]
+    public async Task CreateSubtask_AutoDispatchFalse_StaysReadyForLeaderDispatch()
+    {
+        await SeedTeamForCreateAsync(withExistingSub: true);
+        var tool = new TeamCreateSubtaskTool(_settings, _tasks, _teams, _profiles, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_create_subtask",
+                ToolCallArguments.FromStrings(new Dictionary<string, string>
+                {
+                    ["assignee_profile_id"] = "worker",
+                    ["title"] = "manual",
+                    ["acceptance_criteria"] = "done",
+                    ["handoff"] = "do it",
+                    ["depends_on"] = "sub_a",
+                    ["auto_dispatch"] = "false"
+                })),
+            default);
+        Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        var created = Assert.Single(task!.SubTasks, s => s.Title == "manual");
+        Assert.Equal(TeamSubTaskStatus.Ready, created.Status);
     }
 
     [Fact]
@@ -381,6 +407,235 @@ public sealed class TeamRedispatchAndSubmitGatesTests : IDisposable
         var task = await _tasks.GetAsync("sess", "tm_1");
         Assert.Equal(TeamTaskStatus.Succeeded, task!.Status);
         Assert.Equal("partial deliverable", task.FinalResult);
+    }
+
+    [Fact]
+    public async Task CancelSubtask_PendingAndReady_Allowed()
+    {
+        await SeedSubtasksAsync(
+            new TeamSubTask { Id = "sub_a", Title = "a", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Ready },
+            new TeamSubTask
+            {
+                Id = "sub_b", Title = "b", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Pending,
+                DependsOn = ["sub_a"]
+            });
+        var tool = new TeamCancelSubtaskTool(_settings, _tasks, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        foreach (var id in new[] { "sub_b", "sub_a" })
+        {
+            var result = await tool.InvokeAsync(
+                new ToolInvocation(
+                    "team_cancel_subtask",
+                    ToolCallArguments.FromStrings(new Dictionary<string, string> { ["subtask_id"] = id })),
+                default);
+            Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
+        }
+
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.All(task!.SubTasks, s => Assert.Equal(TeamSubTaskStatus.Cancelled, s.Status));
+    }
+
+    [Fact]
+    public async Task Submit_Partial_AutoCancelsPendingBlockedByFailure()
+    {
+        await SeedSubtasksAsync(
+            new TeamSubTask { Id = "sub_a", Title = "a", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Failed },
+            new TeamSubTask
+            {
+                Id = "sub_b", Title = "b", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Pending,
+                DependsOn = ["sub_a"]
+            });
+        var tool = new TeamSubmitResultTool(_settings, _tasks, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_submit_result",
+                ToolCallArguments.FromStrings(new Dictionary<string, string>
+                {
+                    ["result"] = "partial",
+                    ["disposition"] = "partial"
+                })),
+            default);
+
+        Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.Equal(TeamSubTaskStatus.Cancelled, task!.SubTasks[1].Status);
+        Assert.Equal(TeamTaskStatus.Succeeded, task.Status);
+    }
+
+    [Fact]
+    public async Task Redispatch_ContinuesPreviousSessionByDefault_FreshSessionOnRequest()
+    {
+        await SeedSubtasksAsync(new TeamSubTask
+        {
+            Id = "sub_a", Title = "a", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Failed,
+            MemberSessionId = "mbr_original", Iteration = 1, Result = "prev"
+        });
+        var tool = new TeamRedispatchTool(_settings, _tasks, _profiles, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        var args = new Dictionary<string, string>
+        {
+            ["subtask_id"] = "sub_a",
+            ["reason"] = "verify failed",
+            ["handoff"] = "fix it",
+            ["acceptance_criteria"] = "green"
+        };
+
+        var first = await tool.InvokeAsync(new ToolInvocation("team_redispatch", ToolCallArguments.FromStrings(args)), default);
+        Assert.True(first.Succeeded, first.Error ?? first.Content ?? first.Summary);
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.Equal("mbr_original", task!.SubTasks[0].MemberSessionId);
+        Assert.True(task.SubTasks[0].ContinueSession);
+
+        task.SubTasks[0].Status = TeamSubTaskStatus.Failed;
+        await _tasks.SaveAsync(task);
+        args["fresh_session"] = "true";
+        var second = await tool.InvokeAsync(new ToolInvocation("team_redispatch", ToolCallArguments.FromStrings(args)), default);
+        Assert.True(second.Succeeded, second.Error ?? second.Content ?? second.Summary);
+        task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.NotEqual("mbr_original", task!.SubTasks[0].MemberSessionId);
+        Assert.False(task.SubTasks[0].ContinueSession);
+    }
+
+    [Fact]
+    public async Task Redispatch_RevivesLegacyCascadeCancelledDependents()
+    {
+        await SeedSubtasksAsync(
+            new TeamSubTask { Id = "sub_a", Title = "a", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Failed },
+            new TeamSubTask
+            {
+                Id = "sub_b", Title = "b", AssigneeProfileId = "worker", Status = TeamSubTaskStatus.Cancelled,
+                DependsOn = ["sub_a"], Error = TeamWorkerHelpers.LegacyCascadeCancelError
+            });
+        var tool = new TeamRedispatchTool(_settings, _tasks, _profiles, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_redispatch",
+                ToolCallArguments.FromStrings(new Dictionary<string, string>
+                {
+                    ["subtask_id"] = "sub_a",
+                    ["reason"] = "retry",
+                    ["handoff"] = "fix",
+                    ["acceptance_criteria"] = "ok"
+                })),
+            default);
+
+        Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.Equal(TeamSubTaskStatus.Pending, task!.SubTasks[1].Status);
+        Assert.Null(task.SubTasks[1].Error);
+    }
+
+    [Fact]
+    public async Task Plan_CreatesLinkedDag_QueuesRoots_AndAutoDispatchesDependents()
+    {
+        await SeedTeamForCreateAsync();
+        var tool = new TeamPlanTool(_settings, _tasks, _teams, _profiles, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_plan",
+                ToolCallArguments.Parse("""
+                    {
+                      "subtasks": [
+                        { "key": "api", "assignee_profile_id": "worker", "title": "API", "handoff": "build api",
+                          "acceptance_criteria": "endpoint works", "write_scope": "src/api/**" },
+                        { "key": "ui", "assignee_profile_id": "worker", "title": "UI", "handoff": "build ui",
+                          "acceptance_criteria": "page renders", "write_scope": "src/ui/**" },
+                        { "key": "verify", "assignee_profile_id": "worker", "title": "Verify", "handoff": "run tests",
+                          "acceptance_criteria": "verdict pass", "depends_on": "api, ui" }
+                      ]
+                    }
+                    """)),
+            default);
+
+        Assert.True(result.Succeeded, result.Error ?? result.Content ?? result.Summary);
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.Equal(3, task!.SubTasks.Count);
+        var api = task.SubTasks.Single(s => s.Title == "API");
+        var ui = task.SubTasks.Single(s => s.Title == "UI");
+        var verify = task.SubTasks.Single(s => s.Title == "Verify");
+        Assert.Equal(TeamSubTaskStatus.Queued, api.Status);
+        Assert.Equal(TeamSubTaskStatus.Queued, ui.Status);
+        Assert.Equal(["src/api/**"], api.WriteScope);
+        Assert.Equal(TeamSubTaskStatus.Pending, verify.Status);
+        Assert.True(verify.AutoDispatch);
+        Assert.Equal(new[] { api.Id, ui.Id }.Order(), verify.DependsOn.Order());
+    }
+
+    [Fact]
+    public async Task Plan_RejectsCyclesAndUnknownKeys_WithoutWriting()
+    {
+        await SeedTeamForCreateAsync();
+        var tool = new TeamPlanTool(_settings, _tasks, _teams, _profiles, _traces);
+        using var scope = TeamTaskExecutionScope.Enter((await _tasks.GetAsync("sess", "tm_1"))!);
+
+        var cycle = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_plan",
+                ToolCallArguments.Parse("""
+                    { "subtasks": [
+                      { "key": "a", "assignee_profile_id": "worker", "title": "A", "handoff": "h", "acceptance_criteria": "c", "depends_on": "b" },
+                      { "key": "b", "assignee_profile_id": "worker", "title": "B", "handoff": "h", "acceptance_criteria": "c", "depends_on": "a" }
+                    ] }
+                    """)),
+            default);
+        Assert.False(cycle.Succeeded);
+        Assert.Contains("cycle", $"{cycle.Summary}\n{cycle.Error}\n{cycle.Content}", StringComparison.OrdinalIgnoreCase);
+
+        var unknown = await tool.InvokeAsync(
+            new ToolInvocation(
+                "team_plan",
+                ToolCallArguments.Parse("""
+                    { "subtasks": [
+                      { "key": "a", "assignee_profile_id": "worker", "title": "A", "handoff": "h", "acceptance_criteria": "c", "depends_on": "nope" }
+                    ] }
+                    """)),
+            default);
+        Assert.False(unknown.Succeeded);
+
+        var task = await _tasks.GetAsync("sess", "tm_1");
+        Assert.Empty(task!.SubTasks);
+    }
+
+    [Fact]
+    public async Task MemoryStore_VersionConflict_AndPinnedEntriesSurviveEviction()
+    {
+        var store = new FileTeamMemoryStore(_tasks);
+        var first = await store.PutAsync("sess", "tm_mem", new TeamMemoryEntry { Key = "contract", Content = "v1", Pinned = true }, null);
+        Assert.Equal(1, first.Current!.Version);
+
+        var stale = await store.PutAsync("sess", "tm_mem", new TeamMemoryEntry { Key = "contract", Content = "v2" }, expectedVersion: 0);
+        Assert.Equal(TeamMemoryPutStatus.VersionConflict, stale.Status);
+        Assert.Equal("v1", (await store.GetAsync("sess", "tm_mem", "contract"))!.Content);
+
+        var ok = await store.PutAsync("sess", "tm_mem", new TeamMemoryEntry { Key = "contract", Content = "v2", Pinned = true }, expectedVersion: 1);
+        Assert.Equal(TeamMemoryPutStatus.Stored, ok.Status);
+        Assert.Equal(2, ok.Current!.Version);
+
+        for (var i = 0; i < ITeamMemoryStore.MaxEntries + 5; i++)
+        {
+            await store.PutAsync("sess", "tm_mem", new TeamMemoryEntry { Key = $"auto:{i}", Content = "x", Tags = ["auto"] });
+        }
+
+        var all = await store.ListAsync("sess", "tm_mem", limit: 0);
+        Assert.Equal(ITeamMemoryStore.MaxEntries, all.Count);
+        Assert.Contains(all, e => e.Key == "contract" && e.Content == "v2");
+    }
+
+    private async Task SeedSubtasksAsync(params TeamSubTask[] subtasks)
+    {
+        await _profiles.SaveAsync(new AgentProfile { Id = "worker", Name = "Worker" });
+        await _tasks.SaveAsync(new TeamTask
+        {
+            TaskId = "tm_1",
+            TeamId = "t1",
+            RootSessionId = "sess",
+            Goal = "g",
+            Status = TeamTaskStatus.Running,
+            SubTasks = subtasks.ToList()
+        });
     }
 
     private async Task SeedAsync(TeamSubTaskStatus status, int repairRoundsUsed = 0)

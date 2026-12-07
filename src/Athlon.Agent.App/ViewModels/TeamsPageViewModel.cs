@@ -938,6 +938,9 @@ public sealed partial class TeamsPageViewModel : ObservableObject
     public void ClearPendingAsk(string rootSessionId) =>
         _runController.ClearPendingAsk(rootSessionId);
 
+    public Task<TeamTask?> RestorePendingAskAsync(string rootSessionId, CancellationToken cancellationToken = default) =>
+        _runController.RestorePendingAskAsync(rootSessionId, cancellationToken);
+
     /// <summary>Resumes a Team Task paused on <see cref="TeamTaskStatus.AwaitingHuman"/>.</summary>
     public Task<(bool Ok, string Message, TeamTask? Task)> ResumeTeamAskAsync(
         string rootSessionId,

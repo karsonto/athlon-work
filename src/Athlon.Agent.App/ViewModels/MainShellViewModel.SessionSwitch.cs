@@ -303,6 +303,7 @@ public partial class MainShellViewModel
             ApplySessionWorkspace();
             UpdateDisplayedBusyState();
             RefreshTeamComposerStatusForDisplayedSession();
+            _ = RunGuardedAsync(() => RestoreTeamPendingAskAsync(sessionId), "restore team question");
         }
         finally
         {

@@ -46,6 +46,44 @@ public sealed class TeamMemberRunExecutor(
         bool isLeader,
         CancellationToken cancellationToken = default)
     {
+        var usage = serviceProvider.GetService<ISessionUsageAccumulator>();
+        var before = usage?.Get(memberSessionId);
+        try
+        {
+            var outcome = await ExecuteCoreAsync(task, profile, memberSessionId, message, isLeader, cancellationToken)
+                .ConfigureAwait(false);
+            if (usage is not null && before is not null)
+            {
+                var after = usage.Get(memberSessionId);
+                outcome.PromptTokens = Math.Max(0, after.PromptTokens - before.PromptTokens);
+                outcome.CompletionTokens = Math.Max(0, after.CompletionTokens - before.CompletionTokens);
+            }
+
+            return outcome;
+        }
+        finally
+        {
+            if (!isLeader)
+            {
+                var subTaskId = task.SubTasks.FirstOrDefault(s =>
+                        string.Equals(s.MemberSessionId, memberSessionId, StringComparison.OrdinalIgnoreCase))
+                    ?.Id;
+                if (subTaskId is not null)
+                {
+                    TeamFileLeaseRegistry.ReleaseAll(task.RootSessionId, task.TaskId, subTaskId);
+                }
+            }
+        }
+    }
+
+    private async Task<TeamMemberRunOutcome> ExecuteCoreAsync(
+        TeamTask task,
+        AgentProfile profile,
+        string memberSessionId,
+        string message,
+        bool isLeader,
+        CancellationToken cancellationToken)
+    {
         if (!settings.Teams.Enabled)
         {
             return TeamMemberRunOutcome.Fail("Teams feature is disabled.");
@@ -621,6 +659,8 @@ public sealed class TeamMemberRunExecutor(
                 + "Pick assignees from team_list_members based on the goal and prior results; often start with one Worker. "
                 + "Use team_* to create/dispatch only what you need now, then STOP after team_dispatch "
                 + "(outer loop re-invokes you when workers finish — do not poll with team_progress/team_await). "
+                + "When the steps are known, plan them in one team_plan call: dependents start automatically when "
+                + "their dependencies succeed. Give parallel Workers disjoint write_scope values (shared workspace). "
                 + "After team_dispatch you may end without a ## Result, or write status: needs_leader. "
                 + "On re-invoke: collect results, then schedule the next Worker, redispatch a failed one, ask_user, or submit. "
                 + "When verification fails, redispatch the implementer (or a fix subtask) with findings, then re-verify. "

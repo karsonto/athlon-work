@@ -251,6 +251,93 @@ public sealed class TeamRunController
     public void ClearPendingAsk(string rootSessionId) =>
         _pendingAsksBySession.Remove(rootSessionId);
 
+    /// <summary>
+    /// Rebuilds in-memory pending-ask state from disk after an app restart. A task still marked Running
+    /// with no live run in this process was interrupted; it is converted to AwaitingHuman so the user's
+    /// next answer resumes it (orphaned Running workers are re-queued by the outer loop).
+    /// Returns the task awaiting an answer, or null.
+    /// </summary>
+    public async Task<TeamTask?> RestorePendingAskAsync(string rootSessionId, CancellationToken cancellationToken = default)
+    {
+        if (!_settings.Teams.Enabled
+            || string.IsNullOrWhiteSpace(rootSessionId)
+            || IsTeamRunActive(rootSessionId)
+            || _pendingAsksBySession.ContainsKey(rootSessionId))
+        {
+            return null;
+        }
+
+        var tasks = await _taskStore.ListForRootSessionAsync(rootSessionId, cancellationToken).ConfigureAwait(true);
+        var newest = tasks.OrderByDescending(t => t.CreatedAt).FirstOrDefault();
+        TeamTask? awaiting = null;
+        foreach (var listed in tasks.Where(t => t.Status is TeamTaskStatus.Running or TeamTaskStatus.AwaitingHuman))
+        {
+            var restored = await MarkInterruptedAsync(listed, isLatest: ReferenceEquals(listed, newest), cancellationToken)
+                .ConfigureAwait(true);
+            awaiting ??= restored;
+        }
+
+        if (awaiting is not null)
+        {
+            _pendingAsksBySession[rootSessionId] = (awaiting.RootSessionId, awaiting.TaskId);
+        }
+
+        return awaiting;
+    }
+
+    private async Task<TeamTask?> MarkInterruptedAsync(TeamTask listed, bool isLatest, CancellationToken cancellationToken)
+    {
+        using (await TeamTaskLock.AcquireAsync(listed.RootSessionId, listed.TaskId, cancellationToken).ConfigureAwait(true))
+        {
+            var task = await _taskStore.GetAsync(listed.RootSessionId, listed.TaskId, cancellationToken).ConfigureAwait(true);
+            if (task is null)
+            {
+                return null;
+            }
+
+            if (task.Status == TeamTaskStatus.AwaitingHuman)
+            {
+                return isLatest ? task : null;
+            }
+
+            if (task.Status != TeamTaskStatus.Running)
+            {
+                return null;
+            }
+
+            string traceType;
+            if (isLatest)
+            {
+                task.Status = TeamTaskStatus.AwaitingHuman;
+                task.PendingHumanQuestion =
+                    "This Team task was interrupted (the app was closed or restarted while it ran). "
+                    + "Reply to continue where it stopped — optionally with new instructions — or start a new goal.";
+                traceType = "task.awaiting_human";
+            }
+            else
+            {
+                // Only the newest task per Chat can be resumed; older stragglers are closed out.
+                task.Status = TeamTaskStatus.Failed;
+                task.Error = "Interrupted: the app restarted while this Team task was running.";
+                task.CompletedAt = DateTimeOffset.UtcNow;
+                traceType = "task.failed";
+            }
+
+            await _taskStore.SaveAsync(task, cancellationToken).ConfigureAwait(true);
+            await _traceStore.AppendAsync(
+                task.RootSessionId,
+                task.TaskId,
+                new TeamTraceEvent
+                {
+                    Type = traceType,
+                    NodeId = "auto",
+                    Message = "interrupted by app restart"
+                },
+                cancellationToken).ConfigureAwait(true);
+            return isLatest ? task : null;
+        }
+    }
+
     public Task<TeamTask?> GetTaskSnapshotAsync(
         string rootSessionId,
         string taskId,

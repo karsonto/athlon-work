@@ -68,7 +68,21 @@ public sealed class TeamMemoryEntry
     public string? AuthorProfileId { get; set; }
 
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Pinned entries are never evicted when the store exceeds its entry cap.</summary>
+    public bool Pinned { get; set; }
+
+    /// <summary>Incremented on every put of the same key (1 = first write).</summary>
+    public int Version { get; set; }
 }
+
+public enum TeamMemoryPutStatus
+{
+    Stored,
+    VersionConflict
+}
+
+public sealed record TeamMemoryPutResult(TeamMemoryPutStatus Status, TeamMemoryEntry? Current);
 
 public interface ITeamMemoryStore
 {
@@ -80,6 +94,30 @@ public interface ITeamMemoryStore
         string taskId,
         TeamMemoryEntry entry,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Compare-and-set put: when <paramref name="expectedVersion"/> is set and differs from the stored
+    /// version (0 = key absent), nothing is written and the current entry is returned.
+    /// </summary>
+    async Task<TeamMemoryPutResult> PutAsync(
+        string rootSessionId,
+        string taskId,
+        TeamMemoryEntry entry,
+        int? expectedVersion,
+        CancellationToken cancellationToken = default)
+    {
+        if (expectedVersion is int expected)
+        {
+            var current = await GetAsync(rootSessionId, taskId, entry.Key, cancellationToken).ConfigureAwait(false);
+            if ((current?.Version ?? 0) != expected)
+            {
+                return new TeamMemoryPutResult(TeamMemoryPutStatus.VersionConflict, current);
+            }
+        }
+
+        await PutAsync(rootSessionId, taskId, entry, cancellationToken).ConfigureAwait(false);
+        return new TeamMemoryPutResult(TeamMemoryPutStatus.Stored, entry);
+    }
 
     Task<TeamMemoryEntry?> GetAsync(
         string rootSessionId,

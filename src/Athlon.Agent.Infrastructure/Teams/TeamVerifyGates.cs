@@ -5,8 +5,12 @@ namespace Athlon.Agent.Infrastructure.Teams;
 
 internal static class TeamVerifyGates
 {
+    // ASCII-letter lookarounds instead of \b: .NET treats CJK as word characters, so "修复bug" has no \b
+    // before "bug". "build" alone is excluded — "build a report" is not a code change.
     private static readonly Regex CodeGoalHint = new(
-        @"\b(fix|implement|refactor|patch|pr\b|pull request|build|compile|unit test|tests?|bug)\b",
+        @"(?<![A-Za-z])(fix(es|ed|ing)?|implement(s|ed|ing|ation)?|refactor(s|ed|ing)?|patch(es|ed)?|pull request|"
+        + @"compile|unit tests?|tests?|bugs?|build (fails|failure|error|break)s?)(?![A-Za-z])"
+        + "|修复|修改代码|改代码|写代码|实现|重构|补丁|编译|单元测试|测试用例|跑测试|缺陷|代码改动",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex VerdictLine = new(

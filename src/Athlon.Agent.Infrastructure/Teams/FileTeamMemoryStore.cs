@@ -18,6 +18,14 @@ public sealed class FileTeamMemoryStore(ITeamTaskStore taskStore) : ITeamMemoryS
         string rootSessionId,
         string taskId,
         TeamMemoryEntry entry,
+        CancellationToken cancellationToken = default) =>
+        await PutAsync(rootSessionId, taskId, entry, expectedVersion: null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<TeamMemoryPutResult> PutAsync(
+        string rootSessionId,
+        string taskId,
+        TeamMemoryEntry entry,
+        int? expectedVersion,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -34,18 +42,44 @@ public sealed class FileTeamMemoryStore(ITeamTaskStore taskStore) : ITeamMemoryS
         try
         {
             var entries = await ReadAllAsync(rootSessionId, taskId, cancellationToken).ConfigureAwait(false);
-            entries.RemoveAll(e => string.Equals(e.Key, entry.Key, StringComparison.OrdinalIgnoreCase));
-            entries.Add(entry);
-            while (entries.Count > ITeamMemoryStore.MaxEntries)
+            var existing = entries.LastOrDefault(e =>
+                string.Equals(e.Key, entry.Key, StringComparison.OrdinalIgnoreCase));
+            if (expectedVersion is int expected && (existing?.Version ?? 0) != expected)
             {
-                entries.RemoveAt(0);
+                return new TeamMemoryPutResult(TeamMemoryPutStatus.VersionConflict, existing);
             }
 
+            entry.Version = (existing?.Version ?? 0) + 1;
+            entries.RemoveAll(e => string.Equals(e.Key, entry.Key, StringComparison.OrdinalIgnoreCase));
+            entries.Add(entry);
+            EvictOverflow(entries);
+
             await WriteAllAsync(rootSessionId, taskId, entries, cancellationToken).ConfigureAwait(false);
+            return new TeamMemoryPutResult(TeamMemoryPutStatus.Stored, entry);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Evict oldest auto-written entries first, then oldest unpinned; pinned entries survive.</summary>
+    private static void EvictOverflow(List<TeamMemoryEntry> entries)
+    {
+        while (entries.Count > ITeamMemoryStore.MaxEntries)
+        {
+            var victim = entries.FindIndex(e => !e.Pinned && e.Tags.Contains("auto", StringComparer.OrdinalIgnoreCase));
+            if (victim < 0)
+            {
+                victim = entries.FindIndex(e => !e.Pinned);
+            }
+
+            if (victim < 0)
+            {
+                return;
+            }
+
+            entries.RemoveAt(victim);
         }
     }
 

@@ -91,6 +91,11 @@ public sealed class TeamMemberRunOutcome
     /// <summary>True when Worker hit MaxWorkerModelToolRounds soft cap.</summary>
     public bool HitToolRoundCap { get; init; }
 
+    /// <summary>Model usage consumed by this member run (including result nudges).</summary>
+    public int PromptTokens { get; set; }
+
+    public int CompletionTokens { get; set; }
+
     public static TeamMemberRunOutcome Success(string text, AgentSession session) =>
         new() { Ok = true, ResponseText = text, Session = session };
 

@@ -349,6 +349,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamProgressTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamMemoryTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamListMembersTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamPlanTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamCreateSubtaskTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamDispatchTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Teams.TeamRedispatchTool>();

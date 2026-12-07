@@ -186,12 +186,35 @@ public sealed class TeamListMembersTool(
 
         sb.AppendLine(
             $"- [{role}] {profile.Name} id={profile.Id} " +
-            $"skills={profile.SkillNames.Count} mcp={profile.McpServerNames.Count} kb={profile.KnowledgeModuleIds.Count}");
+            $"skills={profile.SkillNames.Count} mcp={profile.McpServerNames.Count} kb={profile.KnowledgeModuleIds.Count}"
+            + (string.IsNullOrWhiteSpace(profile.ModelNameOverride) ? "" : $" model={profile.ModelNameOverride}"));
         if (!string.IsNullOrWhiteSpace(profile.Description))
         {
             sb.AppendLine($"  {profile.Description.Trim()}");
         }
+
+        if (role != "Worker")
+        {
+            return;
+        }
+
+        var tools = TeamToolDefaults.ResolveAllowList(profile, isLeader: false)
+            .Where(t => !TeamToolDefaults.SharedTeamTools.Contains(t, StringComparer.OrdinalIgnoreCase)
+                        && !string.Equals(t, TeamToolDefaults.ReportResultTool, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        sb.AppendLine($"  tools: {string.Join(", ", tools)}");
+        sb.AppendLine(
+            $"  can_write_files={(tools.Any(IsWriteTool) ? "yes" : "no")} "
+            + $"can_run_commands={(tools.Any(IsCommandTool) ? "yes (can build/test)" : "no (cannot build/test)")}");
     }
+
+    private static bool IsWriteTool(string tool) =>
+        tool is "*" or "file_*" or "file_write" or "file_edit" or "apply_patch";
+
+    private static bool IsCommandTool(string tool) =>
+        tool == "*"
+        || tool.StartsWith("execute_command", StringComparison.OrdinalIgnoreCase)
+        || tool.StartsWith("terminal_", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed class TeamCreateSubtaskTool(
@@ -204,7 +227,9 @@ public sealed class TeamCreateSubtaskTool(
     public ToolDefinition Definition => new(
         "team_create_subtask",
         "Create a subtask for one Worker you chose to schedule now (not every team member). "
-        + "Requires acceptance_criteria. Optionally set depends_on, handoff, and artifacts.",
+        + "Requires acceptance_criteria. Optionally set depends_on, handoff, artifacts and write_scope. "
+        + "Subtasks with depends_on start automatically once dependencies succeed (auto_dispatch, default true). "
+        + "To create several linked subtasks at once prefer team_plan.",
         ToolSchema.Object()
             .String("assignee_profile_id", "Worker profile id to schedule", required: true, minLength: 1)
             .String("title", "Short title", required: true, minLength: 1)
@@ -218,6 +243,14 @@ public sealed class TeamCreateSubtaskTool(
             .String("constraints", "Optional hard constraints for the Worker")
             .String("artifacts", "Optional comma/newline-separated artifact refs (paths, URLs, keys)")
             .String("depends_on", "Comma-separated subtask ids this depends on")
+            .String(
+                "write_scope",
+                "Optional comma/newline-separated workspace-relative paths or globs this subtask will modify; "
+                + "overlapping scopes never run in parallel")
+            .Boolean(
+                "auto_dispatch",
+                "Start automatically once all depends_on succeed, without another Leader turn (default true)",
+                defaultValue: true)
             .Build(),
         Group: ToolGroup.Builtin);
 
@@ -233,6 +266,8 @@ public sealed class TeamCreateSubtaskTool(
             return gateError!;
         }
 
+        invocation.Arguments.TryGetString("write_scope", out var writeScopeRaw);
+        var autoDispatch = invocation.Arguments.GetBoolean("auto_dispatch", true);
         invocation.Arguments.TryGetString("assignee_profile_id", out var assignee);
         invocation.Arguments.TryGetString("title", out var title);
         invocation.Arguments.TryGetString("acceptance_criteria", out var acceptance);
@@ -337,6 +372,8 @@ public sealed class TeamCreateSubtaskTool(
                     Constraints = constraints?.Trim() ?? "",
                     AcceptanceCriteria = acceptance.Trim(),
                     ArtifactRefs = TeamToolHelpers.ParseArtifactRefs(artifactsRaw),
+                    WriteScope = TeamWorkerHelpers.ParseWriteScope(writeScopeRaw),
+                    AutoDispatch = autoDispatch,
                     Status = depends.Count == 0 ? TeamSubTaskStatus.Ready : TeamSubTaskStatus.Pending,
                     Iteration = 1,
                     MaxIterations = maxRepair
@@ -349,6 +386,8 @@ public sealed class TeamCreateSubtaskTool(
                     live.RepairRoundsUsed += 1;
                 }
 
+                // Dependencies may already have succeeded (e.g. a follow-up on finished work).
+                TeamWorkerHelpers.RefreshReady(live);
                 created = sub;
                 return null;
             },
@@ -382,7 +421,9 @@ public sealed class TeamCreateSubtaskTool(
                 sub.AssigneeProfileId,
                 sub.Status,
                 attempt = sub.Iteration,
-                acceptance_criteria = sub.AcceptanceCriteria
+                acceptance_criteria = sub.AcceptanceCriteria,
+                auto_dispatch = sub.AutoDispatch,
+                write_scope = sub.WriteScope
             }));
     }
 }
@@ -432,7 +473,7 @@ public sealed class TeamDispatchTool(
 
                 foreach (var sub in candidates)
                 {
-                    sub.MemberSessionId ??= "mbr_" + IdGen.NewId()[..10];
+                    sub.MemberSessionId ??= TeamWorkerHelpers.NewMemberSessionId();
                     sub.Status = TeamSubTaskStatus.Queued;
                     sub.StartedAt = null;
                     sub.CompletedAt = null;
@@ -489,7 +530,9 @@ public sealed class TeamRedispatchTool(
         "team_redispatch",
         "Queue another attempt of a finished Worker (Failed or repair of Succeeded). "
         + "Succeeded repairs require confirm_repair=true. Gated by MaxRepairRounds. "
-        + "acceptance_criteria is required (reuse or override prior criteria).",
+        + "acceptance_criteria is required (reuse or override prior criteria). "
+        + "By default the Worker continues its previous session (keeps files read / reasoning); "
+        + "set fresh_session=true when that context is misleading. Dependents blocked by this subtask resume once it succeeds.",
         ToolSchema.Object()
             .String("subtask_id", "Subtask id", required: true, minLength: 1)
             .String("reason", "Why another attempt is needed", required: true, minLength: 1)
@@ -503,6 +546,8 @@ public sealed class TeamRedispatchTool(
             .String("constraints", "Optional hard constraints override for the Worker")
             .String("artifacts", "Optional comma/newline-separated artifact refs to replace prior list")
             .Boolean("confirm_repair", "Required true when redistributing a Succeeded subtask")
+            .Boolean("fresh_session", "Start the Worker in a new empty session instead of continuing the previous one (default false)")
+            .String("write_scope", "Optional replacement write scope (comma/newline-separated paths or globs)")
             .Build(),
         Group: ToolGroup.Builtin);
 
@@ -521,6 +566,8 @@ public sealed class TeamRedispatchTool(
         invocation.Arguments.TryGetString("constraints", out var constraints);
         invocation.Arguments.TryGetString("artifacts", out var artifactsRaw);
         var confirmRepair = invocation.Arguments.GetBoolean("confirm_repair", false);
+        var freshSession = invocation.Arguments.GetBoolean("fresh_session", false);
+        var hasWriteScope = invocation.Arguments.TryGetString("write_scope", out var writeScopeRaw);
         if (string.IsNullOrWhiteSpace(subId) || string.IsNullOrWhiteSpace(reason))
         {
             return ToolResult.Failure("Invalid args", "subtask_id and reason are required.");
@@ -545,6 +592,8 @@ public sealed class TeamRedispatchTool(
         int repairUsed = 0;
         int maxRepair = Math.Max(1, settings.Teams.MaxRepairRounds);
         string? queuedId = null;
+        var revived = 0;
+        var continued = false;
 
         var (task, error) = await TeamToolHelpers.MutateLockedAsync(
             taskStore,
@@ -602,19 +651,31 @@ public sealed class TeamRedispatchTool(
                     sub.PrevResultSummary = TeamWorkerHelpers.Truncate(prior, 1200);
                 }
 
+                if (hasWriteScope)
+                {
+                    sub.WriteScope = TeamWorkerHelpers.ParseWriteScope(writeScopeRaw);
+                }
+
                 sub.Status = TeamSubTaskStatus.Queued;
                 sub.RedispatchReason = reason.Trim();
-                sub.MemberSessionId = "mbr_" + IdGen.NewId()[..10];
+                sub.ContinueSession = !freshSession && !string.IsNullOrWhiteSpace(sub.MemberSessionId);
+                if (!sub.ContinueSession)
+                {
+                    sub.MemberSessionId = TeamWorkerHelpers.NewMemberSessionId();
+                }
+
                 sub.CompletedAt = null;
                 sub.Result = null;
                 sub.Error = null;
                 live.RepairRoundsUsed += 1;
+                revived = TeamWorkerHelpers.ReviveCascadeCancelledDependents(live, sub.Id).Count;
                 TeamWorkerHelpers.RefreshReady(live);
 
                 profileId = sub.AssigneeProfileId;
                 attempt = sub.Iteration;
                 repairUsed = live.RepairRoundsUsed;
                 queuedId = sub.Id;
+                continued = sub.ContinueSession;
                 return null;
             },
             cancellationToken).ConfigureAwait(false);
@@ -642,7 +703,9 @@ public sealed class TeamRedispatchTool(
 
         return ToolResult.Success(
             $"redispatch queued attempt {attempt}",
-            $"Subtask {queuedId} queued for attempt {attempt} (repair {repairUsed}/{maxRepair}).");
+            $"Subtask {queuedId} queued for attempt {attempt} (repair {repairUsed}/{maxRepair}); "
+            + (continued ? "continuing the previous Worker session." : "fresh Worker session.")
+            + (revived > 0 ? $" Re-opened {revived} downstream subtask(s) that were cancelled by the earlier failure." : ""));
     }
 }
 
@@ -756,22 +819,29 @@ public sealed class TeamSubmitResultTool(
                 "disposition is required and must be completed, partial, or failed.");
         }
 
+        var autoCancelled = new List<string>();
         var (task, error) = await TeamToolHelpers.MutateLockedAsync(
             taskStore,
             live =>
             {
                 var active = live.SubTasks.Where(s =>
-                    s.Status is TeamSubTaskStatus.Pending
-                        or TeamSubTaskStatus.Ready
+                    s.Status is TeamSubTaskStatus.Ready
                         or TeamSubTaskStatus.Queued
-                        or TeamSubTaskStatus.Running).ToList();
+                        or TeamSubTaskStatus.Running
+                        or TeamSubTaskStatus.WaitingRedispatch).ToList();
                 if (active.Count > 0)
                 {
                     return ToolResult.Failure(
                         "Work remaining",
-                        "Cannot submit while subtasks are still Pending/Ready/Queued/Running: "
-                        + string.Join(", ", active.Select(s => s.Id)));
+                        "Cannot submit while subtasks are still Ready/Queued/Running: "
+                        + string.Join(", ", active.Select(s => s.Id))
+                        + ". Dispatch them, wait, or team_cancel_subtask the ones no longer needed.");
                 }
+
+                // Nothing can run any more, so remaining Pending rows are blocked by failed/cancelled work.
+                var cancelledPending = TeamWorkerHelpers.CancelUnreachablePending(
+                    live,
+                    "cancelled at submit: dependency never succeeded");
 
                 var failed = live.SubTasks.Where(s => s.Status == TeamSubTaskStatus.Failed).ToList();
                 if (failed.Count > 0 && disposition == "completed")
@@ -780,6 +850,15 @@ public sealed class TeamSubmitResultTool(
                         "Unresolved failures",
                         "One or more subtasks Failed. Use disposition=partial or disposition=failed, or redispatch. Failed: "
                         + string.Join(", ", failed.Select(s => s.Id)));
+                }
+
+                if (cancelledPending.Count > 0 && disposition == "completed")
+                {
+                    return ToolResult.Failure(
+                        "Unresolved dependencies",
+                        "Planned subtasks never started because a dependency failed or was cancelled: "
+                        + string.Join(", ", cancelledPending.Select(s => s.Id))
+                        + ". Redispatch the dependency, cancel them explicitly, or submit disposition=partial|failed.");
                 }
 
                 if (disposition == "completed"
@@ -792,6 +871,8 @@ public sealed class TeamSubmitResultTool(
                         "Code-like goals (or tasks with verdict semantics) require a Succeeded subtask with verdict: pass "
                         + "before disposition=completed. Dispatch a verify Worker, or submit disposition=partial|failed.");
                 }
+
+                autoCancelled.AddRange(cancelledPending.Select(s => s.Id));
 
                 live.FinalResult = result.Trim();
                 live.Status = disposition == "failed" ? TeamTaskStatus.Failed : TeamTaskStatus.Succeeded;
@@ -808,6 +889,21 @@ public sealed class TeamSubmitResultTool(
         if (error is not null)
         {
             return error;
+        }
+
+        foreach (var cancelledId in autoCancelled)
+        {
+            await traceStore.AppendAsync(
+                task!.RootSessionId,
+                task.TaskId,
+                new TeamTraceEvent
+                {
+                    Type = "worker.cancelled",
+                    NodeId = cancelledId,
+                    SubTaskId = cancelledId,
+                    Message = "cancelled at submit: dependency never succeeded"
+                },
+                cancellationToken).ConfigureAwait(false);
         }
 
         await traceStore.AppendAsync(
@@ -890,7 +986,8 @@ public sealed class TeamCancelSubtaskTool(
 {
     public ToolDefinition Definition => new(
         "team_cancel_subtask",
-        "Cancel a Queued or Running sibling subtask (e.g. after another Worker failed and the work is obsolete).",
+        "Cancel a subtask that is no longer needed: Pending/Ready (planned but not started), Queued, or Running "
+        + "(e.g. after another Worker failed and the work is obsolete).",
         ToolSchema.Object()
             .String("subtask_id", "Subtask id to cancel", required: true, minLength: 1)
             .String("reason", "Why this work should stop")
@@ -926,11 +1023,11 @@ public sealed class TeamCancelSubtaskTool(
                     return ToolResult.Failure("Not found", $"Subtask '{subId}' not found.");
                 }
 
-                if (sub.Status is not (TeamSubTaskStatus.Queued or TeamSubTaskStatus.Running))
+                if (TeamWorkerHelpers.IsWorkerFinished(sub.Status))
                 {
                     return ToolResult.Failure(
                         "Not cancellable",
-                        $"Subtask '{sub.Id}' is {sub.Status}; only Queued/Running can be cancelled.");
+                        $"Subtask '{sub.Id}' is already {sub.Status}.");
                 }
 
                 wasRunning = sub.Status == TeamSubTaskStatus.Running;
