@@ -87,6 +87,46 @@ internal static class TextLineEndings
         return false;
     }
 
+    /// <summary>
+    /// The terminator most lines use (<c>\r\n</c> or <c>\n</c>), or null when the text has no
+    /// line breaks. Ties go to <c>\n</c>.
+    /// </summary>
+    public static string? DetectDominant(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        var crlf = 0;
+        var lf = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] != '\n')
+            {
+                continue;
+            }
+
+            if (i > 0 && text[i - 1] == '\r')
+            {
+                crlf++;
+            }
+            else
+            {
+                lf++;
+            }
+        }
+
+        return crlf + lf == 0 ? null : crlf > lf ? "\r\n" : "\n";
+    }
+
+    /// <summary>Rewrites every line break in <paramref name="text"/> as <paramref name="eol"/>.</summary>
+    public static string ConvertTo(string text, string eol)
+    {
+        var lf = NormalizeToLf(text);
+        return eol == "\n" ? lf : lf.Replace("\n", eol, StringComparison.Ordinal);
+    }
+
     public static bool IsCrlf(string text) =>
         !string.IsNullOrEmpty(text)
         && text.Contains("\r\n", StringComparison.Ordinal)

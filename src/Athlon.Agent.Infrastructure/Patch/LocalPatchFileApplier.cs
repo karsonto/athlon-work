@@ -18,9 +18,10 @@ internal sealed class LocalPatchFileApplier : IPatchFileApplier
             return PatchFileApplyStepResult.AlreadyApplied();
         }
 
-        var deleted = await File.ReadAllTextAsync(fullPath, cancellationToken);
+        // Deletion keeps the raw bytes for rollback, so binary files can be deleted too.
+        var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
         return PatchFileApplyStepResult.WithPending(
-            new PatchPendingWrite(relativePath, fullPath, deleted, null, PatchPendingKind.Delete));
+            new PatchPendingWrite(relativePath, fullPath, null, null, PatchPendingKind.Delete, OriginalBytes: bytes));
     }
 
     public async Task<PatchFileApplyStepResult> ApplyAddAsync(
@@ -33,15 +34,15 @@ internal sealed class LocalPatchFileApplier : IPatchFileApplier
         var diagnostics = environment.Diagnostics;
         if (File.Exists(fullPath))
         {
-            var message = $"Cannot create file that already exists: {relativePath}";
+            var message = $"Cannot create file that already exists: {relativePath}. Use *** Update File, or file_write to replace it.";
             diagnostics.Fail("exists", message, relativePath);
             return PatchFileApplyStepResult.Fail(ToolResult.Failure("File exists", message));
         }
 
-        return await ApplyContentPatchAsync(file, environment, source: string.Empty, original: null, cancellationToken);
+        return await ApplyContentPatchAsync(file, environment, source: null, cancellationToken);
     }
 
-    public Task<PatchFileApplyStepResult> ApplyUpdateAsync(
+    public async Task<PatchFileApplyStepResult> ApplyUpdateAsync(
         PatchFile file,
         PatchFileApplyEnvironment environment,
         CancellationToken cancellationToken)
@@ -51,29 +52,26 @@ internal sealed class LocalPatchFileApplier : IPatchFileApplier
         var diagnostics = environment.Diagnostics;
         if (!File.Exists(fullPath))
         {
-            var message = $"Cannot patch missing file: {relativePath}";
+            var message = $"Cannot patch missing file: {relativePath}. Use *** Add File to create it.";
             diagnostics.Fail("missing_file", message, relativePath);
-            return Task.FromResult(PatchFileApplyStepResult.Fail(ToolResult.Failure("File not found", message)));
+            return PatchFileApplyStepResult.Fail(ToolResult.Failure("File not found", message));
         }
 
-        return ApplyContentPatchFromDiskAsync(file, environment, cancellationToken);
-    }
+        var (source, decodeError) = await TextFileCodec.ReadAsync(fullPath, cancellationToken);
+        if (source is null)
+        {
+            var message = $"{relativePath}: {decodeError}";
+            diagnostics.Fail("encoding", message, relativePath);
+            return PatchFileApplyStepResult.Fail(ToolResult.Failure("Unsupported file encoding", message));
+        }
 
-    private static async Task<PatchFileApplyStepResult> ApplyContentPatchFromDiskAsync(
-        PatchFile file,
-        PatchFileApplyEnvironment environment,
-        CancellationToken cancellationToken)
-    {
-        var fullPath = environment.FullPath;
-        var original = await File.ReadAllTextAsync(fullPath, cancellationToken);
-        return await ApplyContentPatchAsync(file, environment, original, original, cancellationToken);
+        return await ApplyContentPatchAsync(file, environment, source, cancellationToken);
     }
 
     private static Task<PatchFileApplyStepResult> ApplyContentPatchAsync(
         PatchFile file,
         PatchFileApplyEnvironment environment,
-        string source,
-        string? original,
+        TextFileContent? source,
         CancellationToken cancellationToken)
     {
         _ = cancellationToken;
@@ -81,28 +79,29 @@ internal sealed class LocalPatchFileApplier : IPatchFileApplier
         var fullPath = environment.FullPath;
         var moveFull = environment.MoveFullPath;
         var diagnostics = environment.Diagnostics;
+        var sourceText = source?.Text ?? string.Empty;
 
-        var applied = PatchApplier.Apply(source, file);
+        var applied = PatchApplier.Apply(sourceText, file);
         if (!applied.Succeeded)
         {
-            var message = TextLineEndings.WithNonstandardEolHint($"{relativePath}: {applied.Error}", source);
+            var message = TextLineEndings.WithNonstandardEolHint($"{relativePath}: {applied.Error}", sourceText);
             diagnostics.Fail("hunk_mismatch", message, relativePath);
             return Task.FromResult(PatchFileApplyStepResult.Fail(ToolResult.Failure("Patch failed", message)));
         }
 
         if (file.MoveTo is not null)
         {
-            var movedText = applied.Status == PatchApplyStatus.Changed
-                ? TextLineEndings.ToDiskText(source, applied.Text)
-                : source;
+            var movedText = applied.Status == PatchApplyStatus.Changed ? applied.TextForDisk : sourceText;
             return Task.FromResult(PatchFileApplyStepResult.WithPending(
                 new PatchPendingWrite(
                     file.MoveTo,
                     moveFull!,
-                    original ?? source,
+                    sourceText,
                     movedText,
                     PatchPendingKind.Move,
-                    SourceFull: fullPath)));
+                    SourceFull: fullPath,
+                    Encoding: source?.Encoding,
+                    OriginalBytes: source?.Bytes)));
         }
 
         if (applied.Status == PatchApplyStatus.AlreadyApplied)
@@ -115,10 +114,13 @@ internal sealed class LocalPatchFileApplier : IPatchFileApplier
             return Task.FromResult(PatchFileApplyStepResult.Unchanged());
         }
 
-        var toWrite = file.Kind == PatchFileKind.Add
-            ? applied.Text
-            : TextLineEndings.ToDiskText(source, applied.Text);
         return Task.FromResult(PatchFileApplyStepResult.WithPending(
-            new PatchPendingWrite(relativePath, fullPath, original, toWrite)));
+            new PatchPendingWrite(
+                relativePath,
+                fullPath,
+                source?.Text,
+                applied.TextForDisk,
+                Encoding: source?.Encoding,
+                OriginalBytes: source?.Bytes)));
     }
 }

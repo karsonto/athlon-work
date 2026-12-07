@@ -1,3 +1,4 @@
+using System.Text;
 using Athlon.Agent.Core;
 
 namespace Athlon.Agent.Infrastructure;
@@ -30,6 +31,7 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
         }
 
         var modelPath = invocation.Arguments.GetString(ToolPathNormalizer.PathArgumentName) ?? fullPath;
+        var encoding = TextFileCodec.Utf8NoBom;
 
         try
         {
@@ -40,7 +42,12 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
                     $"Cannot write file: '{ToolPathNormalizer.ForModel(modelPath)}' is a directory.");
             }
 
-            var parent = Path.GetDirectoryName(fullPath);
+            if (!WorkspaceToolHelper.TryResolveWriteTarget(guard, fullPath, modelPath, out var writePath, out var linkError))
+            {
+                return linkError;
+            }
+
+            var parent = Path.GetDirectoryName(writePath);
             if (string.IsNullOrEmpty(parent))
             {
                 return ToolResult.Failure(
@@ -48,15 +55,34 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
                     $"Cannot determine parent directory for '{ToolPathNormalizer.ForModel(modelPath)}'.");
             }
 
-            string? original = null;
-            if (File.Exists(fullPath))
+            byte[]? original = null;
+            if (File.Exists(writePath))
             {
-                original = await File.ReadAllTextAsync(fullPath, cancellationToken);
+                original = await File.ReadAllBytesAsync(writePath, cancellationToken);
+                // An overwrite keeps the existing text encoding and BOM. A binary or undecodable
+                // file is replaced wholesale, so it is written as UTF-8.
+                if (TextFileCodec.TryDecode(original, out var existing, out _))
+                {
+                    encoding = existing.Encoding;
+                }
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = encoding.GetBytes(content);
+            }
+            catch (EncoderFallbackException)
+            {
+                return ToolResult.Failure(
+                    "Invalid content",
+                    $"'{ToolPathNormalizer.ForModel(modelPath)}': content contains characters that cannot be encoded "
+                        + $"as {encoding.Name} (for example an unpaired surrogate).");
             }
 
             Directory.CreateDirectory(parent);
-            await AtomicFile.WriteAllTextAsync(fullPath, content, cancellationToken);
-            var mismatch = await VerifyWrittenAsync(fullPath, content, original, modelPath, cancellationToken);
+            await AtomicFile.WriteAllBytesAsync(writePath, bytes, cancellationToken);
+            var mismatch = await VerifyWrittenAsync(writePath, bytes, original, modelPath, cancellationToken);
             if (mismatch is not null)
             {
                 return mismatch;
@@ -78,20 +104,23 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
             cancellationToken);
 
         var fileName = Path.GetFileName(fullPath);
-        return ToolResult.Success($"Wrote {content.Length} chars to {fileName}");
+        return ToolResult.Success(
+            ReferenceEquals(encoding, TextFileCodec.Utf8NoBom)
+                ? $"Wrote {content.Length} chars to {fileName}"
+                : $"Wrote {content.Length} chars to {fileName} (kept existing encoding: {encoding.Name})");
     }
 
     private static async Task<ToolResult?> VerifyWrittenAsync(
         string fullPath,
-        string content,
-        string? original,
+        byte[] expected,
+        byte[]? original,
         string modelPath,
         CancellationToken cancellationToken)
     {
-        string readBack;
+        byte[] readBack;
         try
         {
-            readBack = await File.ReadAllTextAsync(fullPath, cancellationToken);
+            readBack = await File.ReadAllBytesAsync(fullPath, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -103,7 +132,7 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
             return ToolResult.Failure("Write failed", DescribeUnverified(modelPath, ex.Message, restoreError));
         }
 
-        if (string.Equals(readBack, content, StringComparison.Ordinal))
+        if (readBack.AsSpan().SequenceEqual(expected))
         {
             return null;
         }
@@ -112,7 +141,7 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
         return ToolResult.Failure("Write failed", DescribeMismatch(modelPath, mismatchRestoreError));
     }
 
-    private static async Task<string?> TryRestoreAsync(string fullPath, string? original)
+    private static async Task<string?> TryRestoreAsync(string fullPath, byte[]? original)
     {
         try
         {
@@ -126,7 +155,7 @@ public sealed class FileWriteTool(WorkspaceGuard guard, AuditLogService audit) :
                 return null;
             }
 
-            await AtomicFile.WriteAllTextAsync(fullPath, original, CancellationToken.None);
+            await AtomicFile.WriteAllBytesAsync(fullPath, original, CancellationToken.None);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

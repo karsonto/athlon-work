@@ -38,11 +38,12 @@ internal static class PatchDocumentParser
             if (current.Lines.Count > 0 || current.EndOfFile)
             {
                 chunks.Add(new PatchChunk(
-                    current.Anchor,
+                    current.Anchors.Count > 0 ? current.Anchors[^1] : null,
                     current.Lines.ToArray(),
                     current.EndOfFile,
                     SearchStart: 0,
-                    RetryFromBeginning: false));
+                    RetryFromBeginning: false,
+                    AnchorChain: current.Anchors.Count > 1 ? current.Anchors.ToArray() : null));
             }
 
             current = null;
@@ -135,8 +136,19 @@ internal static class PatchDocumentParser
 
             if (trimmed.StartsWith("@@", StringComparison.Ordinal))
             {
-                FlushChunk();
-                current = new ChunkBuilder { Anchor = ReadAnchor(trimmed) };
+                var anchor = ReadAnchor(trimmed);
+                // "@@ class Foo" followed directly by "@@ def bar" narrows the search: bar inside Foo.
+                if (current is not { Lines.Count: 0, EndOfFile: false })
+                {
+                    FlushChunk();
+                    current = new ChunkBuilder();
+                }
+
+                if (anchor is not null)
+                {
+                    current.Anchors.Add(anchor);
+                }
+
                 continue;
             }
 
@@ -222,6 +234,75 @@ internal static class PatchDocumentParser
         return true;
     }
 
+    /// <summary>
+    /// Folds repeated <c>Update File</c> sections for one path into a single entry whose later
+    /// sections apply on top of the earlier ones. Without this every section is applied to the
+    /// original file and the last write silently discards the others. Any other repeat
+    /// (add/delete/move of a path another section touches) is rejected.
+    /// </summary>
+    public static bool TryMergeSections(
+        IReadOnlyList<PatchFile> files,
+        out IReadOnlyList<PatchFile> merged,
+        out string? error)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var result = new List<PatchFile>(files.Count);
+        var indexByPath = new Dictionary<string, int>(comparer);
+        var moveTargets = new HashSet<string>(comparer);
+        foreach (var file in files)
+        {
+            if (indexByPath.TryGetValue(file.Path, out var existingIndex))
+            {
+                var previous = result[existingIndex];
+                if (previous is { Kind: PatchFileKind.Update, MoveTo: null }
+                    && file is { Kind: PatchFileKind.Update, MoveTo: null, Chunks.Count: > 0 })
+                {
+                    var appended = file.Chunks
+                        .Select((chunk, i) => i == 0 ? chunk with { StartsSection = true } : chunk);
+                    result[existingIndex] = previous with
+                    {
+                        Chunks = previous.Chunks.Concat(appended).ToArray(),
+                        OmitTrailingNewline = previous.OmitTrailingNewline || file.OmitTrailingNewline
+                    };
+                    continue;
+                }
+
+                merged = files;
+                error = $"'{file.Path}' appears in more than one file section ({Describe(previous)} and {Describe(file)}). "
+                    + "Use a single section per file; only repeated *** Update File sections without *** Move to can be combined.";
+                return false;
+            }
+
+            if (moveTargets.Contains(file.Path)
+                || (file.MoveTo is not null && (indexByPath.ContainsKey(file.MoveTo) || moveTargets.Contains(file.MoveTo))))
+            {
+                merged = files;
+                error = $"'{file.MoveTo ?? file.Path}' is used both as a *** Move to destination and by another file section.";
+                return false;
+            }
+
+            indexByPath[file.Path] = result.Count;
+            result.Add(file);
+            if (file.MoveTo is not null)
+            {
+                moveTargets.Add(file.MoveTo);
+            }
+        }
+
+        merged = result;
+        error = null;
+        return true;
+    }
+
+    private static string Describe(PatchFile file) =>
+        file.Kind switch
+        {
+            PatchFileKind.Add => "Add File",
+            PatchFileKind.Delete => "Delete File",
+            _ when file.MoveTo is not null => "Update File with Move to",
+            _ => "Update File"
+        };
+
     public static PatchFile FromUnified(UnifiedDiffFile file)
     {
         var omit = file.Hunks.Any(hunk => hunk.OmitTrailingNewline);
@@ -280,7 +361,7 @@ internal static class PatchDocumentParser
 
     private sealed class ChunkBuilder
     {
-        public string? Anchor { get; init; }
+        public List<string> Anchors { get; } = [];
 
         public List<UnifiedDiffLine> Lines { get; } = [];
 

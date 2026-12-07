@@ -15,9 +15,9 @@ public sealed class SshFileEditTool(
         ToolDescriptions.FileEdit(MaxFileEditBytes),
         ToolSchema.Object()
             .String("path", ToolPathDescriptions.WorkspaceRelativePath, required: true, minLength: 1)
-            .String("old_text", "Exact substring from the file (no line-number prefixes)", required: true, minLength: 1)
-            .String("new_text", "Replacement (empty string deletes matched text)", required: true)
-            .Boolean("replace_all", "Replace all occurrences", defaultValue: false)
+            .String("old_text", ToolDescriptions.FileEditOldTextParameter, required: true, minLength: 1)
+            .String("new_text", ToolDescriptions.FileEditNewTextParameter, required: true)
+            .Boolean("replace_all", ToolDescriptions.FileEditReplaceAllParameter, defaultValue: false)
             .Build(),
         RequiresApproval: true);
 
@@ -65,7 +65,7 @@ public sealed class SshFileEditTool(
                     FileEditMatcher.BuildNotUniqueMessage(content, match.MatchedOldText, match.Occurrences));
         }
 
-        var effectiveNewText = FileEditMatcher.ResolveNewText(oldText, newText, match);
+        var effectiveNewText = FileEditMatcher.ResolveNewText(content, newText, match);
         var updated = FileEditMatcher.ApplyMatchedEdit(content, match, newText, replaceAll);
         await client.WriteTextAsync(fullPath, updated, cancellationToken).ConfigureAwait(false);
         var readBack = await client.ReadTextAsync(fullPath, cancellationToken).ConfigureAwait(false);

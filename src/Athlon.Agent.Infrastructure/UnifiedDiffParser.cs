@@ -39,17 +39,30 @@ internal static partial class UnifiedDiffParser
         }
 
         patch = patch.TrimStart('\uFEFF');
+        IReadOnlyList<PatchFile> parsed;
         if (patch.Contains("*** Begin Patch", StringComparison.Ordinal))
         {
-            return PatchDocumentParser.TryParseV4A(patch, out files, out error);
+            if (!PatchDocumentParser.TryParseV4A(patch, out parsed, out error))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (!TryParseUnified(patch, out var unified, out error))
+            {
+                return false;
+            }
+
+            parsed = unified.Select(PatchDocumentParser.FromUnified).ToArray();
         }
 
-        if (!TryParseUnified(patch, out var unified, out error))
+        if (!PatchDocumentParser.TryMergeSections(parsed, out files, out error))
         {
+            files = Array.Empty<PatchFile>();
             return false;
         }
 
-        files = unified.Select(PatchDocumentParser.FromUnified).ToArray();
         return true;
     }
 

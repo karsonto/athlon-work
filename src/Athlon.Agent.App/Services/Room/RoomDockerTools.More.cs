@@ -13,8 +13,8 @@ internal sealed class RoomDockerApplyPatchTool(IRoomSandboxBackend sandbox, Work
         "apply_patch",
         ToolDescriptions.ApplyPatch,
         ToolSchema.Object()
-            .String("patch", "V4A patch (*** Begin Patch) or a unified diff", required: true)
-            .String("path", "Workspace-relative path; when set, only hunks for this file are applied")
+            .String("patch", ToolDescriptions.ApplyPatchPatchParameter, required: true)
+            .String("path", ToolDescriptions.ApplyPatchPathParameter)
             .Build(),
         RequiresApproval: true);
 
@@ -83,12 +83,12 @@ internal sealed class RoomDockerApplyPatchTool(IRoomSandboxBackend sandbox, Work
                 return ToolResult.Failure("Patch apply failed", $"{hostPath}: {applyResult.Error}");
             }
 
-            if (applyResult.Status == PatchApplyStatus.Unchanged)
+            if (applyResult.Status != PatchApplyStatus.Changed)
             {
                 continue;
             }
 
-            var updated = TextLineEndings.ToDiskText(original, applyResult.Text);
+            var updated = applyResult.TextForDisk;
             await sandbox.WriteFileAsync(roomId, containerPath, Encoding.UTF8.GetBytes(updated), cancellationToken)
                 .ConfigureAwait(false);
             applied.Add(RoomDockerToolFactory.HostDisplay(hostPath));

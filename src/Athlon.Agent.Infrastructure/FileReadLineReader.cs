@@ -45,14 +45,22 @@ internal static class FileReadLineReader
             FileShare.ReadWrite,
             bufferSize: 4096,
             useAsync: true);
-        return await ReadFromStreamAsync(stream, selection, settings, cancellationToken).ConfigureAwait(false);
+
+        // Sniff so a GBK file reads as text (the same decoding file_edit and apply_patch use)
+        // instead of U+FFFD mojibake that no old_text could ever match.
+        var prefix = new byte[(int)Math.Min(stream.Length, TextFileCodec.StreamSniffLength)];
+        await stream.ReadExactlyAsync(prefix, cancellationToken).ConfigureAwait(false);
+        stream.Position = 0;
+        var encoding = TextFileCodec.DetectStreamEncoding(prefix, isWholeFile: prefix.Length == stream.Length);
+        return await ReadFromStreamAsync(stream, selection, settings, cancellationToken, encoding).ConfigureAwait(false);
     }
 
     internal static async Task<ReadResult> ReadFromStreamAsync(
         Stream stream,
         Selection selection,
         FileReadSettings settings,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Encoding? encoding = null)
     {
         var content = new StringBuilder();
         var totalLines = 0;
@@ -61,7 +69,7 @@ internal static class FileReadLineReader
         int? nextStartLine = null;
         var stopCollecting = false;
 
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        using var reader = new StreamReader(stream, encoding ?? Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
 
         var lineIndex = 0;
         while (true)

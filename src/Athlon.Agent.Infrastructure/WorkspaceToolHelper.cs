@@ -64,6 +64,54 @@ internal static class WorkspaceToolHelper
         return true;
     }
 
+    /// <summary>
+    /// Resolves a symlinked file to the file it points at, so a write updates the target instead
+    /// of replacing the link with a regular file. The target must also be inside the workspace.
+    /// </summary>
+    public static bool TryResolveWriteTarget(
+        WorkspaceGuard guard,
+        string fullPath,
+        string modelPath,
+        out string writePath,
+        out ToolResult error)
+    {
+        writePath = fullPath;
+        error = ToolResult.Success("OK");
+        FileSystemInfo? target;
+        try
+        {
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || info.LinkTarget is null)
+            {
+                return true;
+            }
+
+            target = info.ResolveLinkTarget(returnFinalTarget: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = ToolResult.Failure("Invalid path", $"Cannot resolve symlink '{ToolPathNormalizer.ForModel(modelPath)}': {ex.Message}");
+            return false;
+        }
+
+        if (target is null || !target.Exists)
+        {
+            error = ToolResult.Failure("Invalid path", $"'{ToolPathNormalizer.ForModel(modelPath)}' is a broken symlink.");
+            return false;
+        }
+
+        if (guard.HasConfiguredWorkspace && !guard.IsInsideWorkspace(target.FullName))
+        {
+            error = ToolResult.Failure(
+                "Outside workspace",
+                $"'{ToolPathNormalizer.ForModel(modelPath)}' is a symlink to a file outside the workspace; it was not modified.");
+            return false;
+        }
+
+        writePath = target.FullName;
+        return true;
+    }
+
     public static string ToAuditPath(WorkspaceGuard guard, string fullPath)
     {
         try

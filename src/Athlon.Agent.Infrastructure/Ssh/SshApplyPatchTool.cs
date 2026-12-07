@@ -20,8 +20,8 @@ public sealed class SshApplyPatchTool(
         "apply_patch",
         ToolDescriptions.ApplyPatch,
         ToolSchema.Object()
-            .String("patch", "V4A patch (*** Begin Patch) or a unified diff", required: true)
-            .String("path", "Workspace-relative path; when set, only hunks for this file are applied")
+            .String("patch", ToolDescriptions.ApplyPatchPatchParameter, required: true)
+            .String("path", ToolDescriptions.ApplyPatchPathParameter)
             .Build(),
         RequiresApproval: true);
 
@@ -178,7 +178,7 @@ public sealed class SshApplyPatchTool(
             if (file.MoveTo is not null)
             {
                 var movedText = appliedResult.Status == PatchApplyStatus.Changed
-                    ? TextLineEndings.ToDiskText(source, appliedResult.Text)
+                    ? appliedResult.TextForDisk
                     : source;
                 pending.Add(new PendingWrite(file.MoveTo, moveFull!, original ?? source, movedText, PendingKind.Move, SourceFull: fullPath));
                 continue;
@@ -196,9 +196,7 @@ public sealed class SshApplyPatchTool(
                 continue;
             }
 
-            var toWrite = file.Kind == PatchFileKind.Add
-                ? appliedResult.Text
-                : TextLineEndings.ToDiskText(source, appliedResult.Text);
+            var toWrite = appliedResult.TextForDisk;
             pending.Add(new PendingWrite(relativePath, fullPath, original, toWrite));
         }
 
@@ -245,8 +243,8 @@ public sealed class SshApplyPatchTool(
                 if (!string.Equals(readBack, change.ToWrite, StringComparison.Ordinal))
                 {
                     written.Add(change);
-                    await RollbackAsync(client, written, CancellationToken.None).ConfigureAwait(false);
-                    var message = $"{change.RelativePath}: written content did not match the patch.";
+                    var rollbackErrors = await RollbackAsync(client, written).ConfigureAwait(false);
+                    var message = AppendRollbackErrors($"{change.RelativePath}: written content did not match the patch.", rollbackErrors);
                     diagnostics.Fail("verify", message, change.RelativePath);
                     return ToolResult.Failure("Patch failed", message);
                 }
@@ -260,14 +258,14 @@ public sealed class SshApplyPatchTool(
             }
             catch (Exception ex)
             {
-                await RollbackAsync(client, written, CancellationToken.None).ConfigureAwait(false);
-                await RestoreOneAsync(client, change, CancellationToken.None).ConfigureAwait(false);
+                written.Add(change);
+                var rollbackErrors = await RollbackAsync(client, written).ConfigureAwait(false);
                 if (ex is OperationCanceledException)
                 {
                     throw;
                 }
 
-                var message = $"{change.RelativePath}: {ex.Message}";
+                var message = AppendRollbackErrors($"{change.RelativePath}: {ex.Message}", rollbackErrors);
                 diagnostics.Fail("exception", message, change.RelativePath);
                 return ToolResult.Failure("Patch failed", message);
             }
@@ -284,15 +282,30 @@ public sealed class SshApplyPatchTool(
         return ToolResult.Success($"Patched {appliedFiles.Length} file(s)", string.Join(Environment.NewLine, appliedFiles));
     }
 
-    private static async Task RollbackAsync(
+    private static string AppendRollbackErrors(string message, IReadOnlyList<string> rollbackErrors) =>
+        rollbackErrors.Count == 0
+            ? message + " No files were changed."
+            : message + " Rollback was incomplete; check these files manually: " + string.Join("; ", rollbackErrors);
+
+    /// <summary>Restores every change, newest first. One failed restore does not stop the others.</summary>
+    private static async Task<IReadOnlyList<string>> RollbackAsync(
         ISshWorkspaceClient client,
-        IReadOnlyList<PendingWrite> written,
-        CancellationToken cancellationToken)
+        IReadOnlyList<PendingWrite> written)
     {
+        var errors = new List<string>();
         for (var i = written.Count - 1; i >= 0; i--)
         {
-            await RestoreOneAsync(client, written[i], cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await RestoreOneAsync(client, written[i], CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{written[i].RelativePath} ({ex.Message})");
+            }
         }
+
+        return errors;
     }
 
     private static async Task RestoreOneAsync(
@@ -302,7 +315,11 @@ public sealed class SshApplyPatchTool(
     {
         if (change.Kind == PendingKind.Move)
         {
-            await client.DeleteFileAsync(change.FullPath, cancellationToken).ConfigureAwait(false);
+            if (await client.TryGetFileInfoAsync(change.FullPath, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                await client.DeleteFileAsync(change.FullPath, cancellationToken).ConfigureAwait(false);
+            }
+
             if (change.SourceFull is not null && change.Original is not null)
             {
                 var source = await client.TryGetFileInfoAsync(change.SourceFull, cancellationToken).ConfigureAwait(false);
@@ -327,7 +344,11 @@ public sealed class SshApplyPatchTool(
 
         if (change.Original is null)
         {
-            await client.DeleteFileAsync(change.FullPath, cancellationToken).ConfigureAwait(false);
+            if (await client.TryGetFileInfoAsync(change.FullPath, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                await client.DeleteFileAsync(change.FullPath, cancellationToken).ConfigureAwait(false);
+            }
+
             return;
         }
 

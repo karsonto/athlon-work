@@ -18,8 +18,8 @@ public sealed class ApplyPatchTool(
         "apply_patch",
         ToolDescriptions.ApplyPatch,
         ToolSchema.Object()
-            .String("patch", "V4A patch (*** Begin Patch) or a unified diff", required: true)
-            .String("path", "Workspace-relative path; when set, only hunks for this file are applied")
+            .String("patch", ToolDescriptions.ApplyPatchPatchParameter, required: true)
+            .String("path", ToolDescriptions.ApplyPatchPathParameter)
             .Build(),
         RequiresApproval: true);
 
@@ -176,6 +176,17 @@ public sealed class ApplyPatchTool(
                 return CollectPendingResult.Fail(error);
             }
 
+            if (file is { Kind: PatchFileKind.Update, MoveTo: null })
+            {
+                if (!WorkspaceToolHelper.TryResolveWriteTarget(guard, fullPath, relativePath, out var linkTarget, out error))
+                {
+                    diagnostics.Fail("path", error.Error ?? error.Summary, relativePath);
+                    return CollectPendingResult.Fail(error);
+                }
+
+                fullPath = linkTarget;
+            }
+
             string? moveFull = null;
             if (file.MoveTo is not null)
             {
@@ -264,19 +275,14 @@ public sealed class ApplyPatchTool(
                     continue;
                 }
 
-                var directory = Path.GetDirectoryName(change.FullPath);
-                if (!string.IsNullOrEmpty(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                }
-
-                await File.WriteAllTextAsync(change.FullPath, change.ToWrite ?? string.Empty, cancellationToken);
-                var readBack = await File.ReadAllTextAsync(change.FullPath, cancellationToken);
-                if (!string.Equals(readBack, change.ToWrite, StringComparison.Ordinal))
+                var bytes = (change.Encoding ?? TextFileCodec.Utf8NoBom).GetBytes(change.ToWrite ?? string.Empty);
+                await AtomicFile.WriteAllBytesAsync(change.FullPath, bytes, cancellationToken);
+                var readBack = await File.ReadAllBytesAsync(change.FullPath, cancellationToken);
+                if (!readBack.AsSpan().SequenceEqual(bytes))
                 {
                     written.Add(change);
-                    await RollbackAsync(written, CancellationToken.None);
-                    var message = $"{change.RelativePath}: written content did not match the patch.";
+                    var rollbackErrors = await RollbackAsync(written);
+                    var message = AppendRollbackErrors($"{change.RelativePath}: written content did not match the patch.", rollbackErrors);
                     diagnostics.Fail("verify", message, change.RelativePath);
                     return CommitWritesResult.Fail(ToolResult.Failure("Patch failed", message));
                 }
@@ -292,14 +298,16 @@ public sealed class ApplyPatchTool(
             }
             catch (Exception ex)
             {
-                await RollbackAsync(written, CancellationToken.None);
-                await RestoreOneAsync(change, CancellationToken.None);
+                // The failing change may be half-done (e.g. a move written but its source not
+                // deleted), so it is rolled back together with the ones that completed.
+                written.Add(change);
+                var rollbackErrors = await RollbackAsync(written);
                 if (ex is OperationCanceledException)
                 {
                     throw;
                 }
 
-                var message = $"{change.RelativePath}: {ex.Message}";
+                var message = AppendRollbackErrors($"{change.RelativePath}: {ex.Message}", rollbackErrors);
                 diagnostics.Fail("exception", message, change.RelativePath);
                 return CommitWritesResult.Fail(ToolResult.Failure("Patch failed", message));
             }
@@ -308,6 +316,11 @@ public sealed class ApplyPatchTool(
         var appliedFiles = written.Select(change => change.RelativePath).ToArray();
         return CommitWritesResult.Succeed(appliedFiles);
     }
+
+    private static string AppendRollbackErrors(string message, IReadOnlyList<string> rollbackErrors) =>
+        rollbackErrors.Count == 0
+            ? message + " No files were changed."
+            : message + " Rollback was incomplete; check these files manually: " + string.Join("; ", rollbackErrors);
 
     private async Task<ToolResult> AuditAndSucceedAsync(
         string[] appliedFiles,
@@ -346,44 +359,45 @@ public sealed class ApplyPatchTool(
         public static CommitWritesResult Succeed(string[] appliedFiles) => new(null, appliedFiles);
     }
 
-    private static async Task RollbackAsync(IReadOnlyList<PatchPendingWrite> written, CancellationToken cancellationToken)
+    /// <summary>Restores every change, newest first. One failed restore does not stop the others.</summary>
+    private static async Task<IReadOnlyList<string>> RollbackAsync(IReadOnlyList<PatchPendingWrite> written)
     {
+        var errors = new List<string>();
         for (var i = written.Count - 1; i >= 0; i--)
         {
-            await RestoreOneAsync(written[i], cancellationToken);
+            try
+            {
+                await RestoreOneAsync(written[i]);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{written[i].RelativePath} ({ex.Message})");
+            }
         }
+
+        return errors;
     }
 
-    private static async Task RestoreOneAsync(PatchPendingWrite change, CancellationToken cancellationToken)
+    private static async Task RestoreOneAsync(PatchPendingWrite change)
     {
         if (change.Kind == PatchPendingKind.Move)
         {
-            if (File.Exists(change.FullPath))
-            {
-                File.Delete(change.FullPath);
-            }
-
             if (change.SourceFull is not null
                 && !File.Exists(change.SourceFull)
-                && change.Original is not null)
+                && change.OriginalBytes is not null)
             {
-                await File.WriteAllTextAsync(change.SourceFull, change.Original, cancellationToken);
+                await AtomicFile.WriteAllBytesAsync(change.SourceFull, change.OriginalBytes, CancellationToken.None);
+            }
+
+            if (File.Exists(change.FullPath))
+            {
+                File.Delete(change.FullPath);
             }
 
             return;
         }
 
-        if (change.Kind == PatchPendingKind.Delete)
-        {
-            if (change.Original is not null)
-            {
-                await File.WriteAllTextAsync(change.FullPath, change.Original, cancellationToken);
-            }
-
-            return;
-        }
-
-        if (change.Original is null)
+        if (change.OriginalBytes is null)
         {
             if (File.Exists(change.FullPath))
             {
@@ -393,6 +407,6 @@ public sealed class ApplyPatchTool(
             return;
         }
 
-        await File.WriteAllTextAsync(change.FullPath, change.Original, cancellationToken);
+        await AtomicFile.WriteAllBytesAsync(change.FullPath, change.OriginalBytes, CancellationToken.None);
     }
 }

@@ -343,9 +343,9 @@ internal sealed class RoomDockerFileEditTool(IRoomSandboxBackend sandbox, Worksp
         ToolDescriptions.FileEdit(FileEditTool.MaxFileEditBytes),
         ToolSchema.Object()
             .String("path", ToolPathDescriptions.WorkspaceRelativePath, required: true, minLength: 1)
-            .String("old_text", "Exact substring from the file (no line-number prefixes)", required: true, minLength: 1)
-            .String("new_text", "Replacement (empty string deletes matched text)", required: true)
-            .Boolean("replace_all", "Replace all occurrences", defaultValue: false)
+            .String("old_text", ToolDescriptions.FileEditOldTextParameter, required: true, minLength: 1)
+            .String("new_text", ToolDescriptions.FileEditNewTextParameter, required: true)
+            .Boolean("replace_all", ToolDescriptions.FileEditReplaceAllParameter, defaultValue: false)
             .Build(),
         RequiresApproval: true);
 

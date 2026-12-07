@@ -70,19 +70,76 @@ internal static partial class FileEditMatcher
     /// </summary>
     public static string ApplyMatchedEdit(string content, FileEditMatchResult match, string originalNewText, bool replaceAll)
     {
-        var effectiveNewText = ResolveNewText(match.OriginalOldText, originalNewText, match);
+        var effectiveNewText = ResolveNewText(content, originalNewText, match);
 
-        if (match.Kind is OldTextCandidateKind.LfNormalized or OldTextCandidateKind.StrippedLfNormalized
-            || TextLineEndings.IsNonstandard(content))
+        if (TextLineEndings.IsNonstandard(content))
         {
+            // Nonstandard terminators (\r\r\n, lone \r) cannot be preserved line by line; the
+            // whole file is normalized to LF, as the tool description states.
             var lfContent = TextLineEndings.NormalizeToLf(content);
             var lfOld = TextLineEndings.NormalizeToLf(match.MatchedOldText);
             var lfNew = TextLineEndings.NormalizeToLf(effectiveNewText);
-            var updatedLf = ApplyReplace(lfContent, lfOld, lfNew, replaceAll);
-            return TextLineEndings.ToDiskText(content, updatedLf);
+            return ApplyReplace(lfContent, lfOld, lfNew, replaceAll);
+        }
+
+        if (match.Kind is OldTextCandidateKind.LfNormalized or OldTextCandidateKind.StrippedLfNormalized)
+        {
+            return ReplaceLfMatchInPlace(content, match.MatchedOldText, effectiveNewText, replaceAll);
         }
 
         return ApplyReplace(content, match.MatchedOldText, effectiveNewText, replaceAll);
+    }
+
+    /// <summary>
+    /// Replaces an LF-normalized match inside text that mixes CRLF and LF, touching only the
+    /// matched span so every other line keeps its own terminator.
+    /// </summary>
+    private static string ReplaceLfMatchInPlace(string content, string lfOld, string newText, bool replaceAll)
+    {
+        var lfContent = new StringBuilder(content.Length);
+        var origin = new List<int>(content.Length);
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] == '\r' && i + 1 < content.Length && content[i + 1] == '\n')
+            {
+                continue;
+            }
+
+            lfContent.Append(content[i]);
+            origin.Add(i);
+        }
+
+        var haystack = lfContent.ToString();
+        var builder = new StringBuilder(content.Length + newText.Length);
+        var copiedUpTo = 0;
+        var searchFrom = 0;
+        while (searchFrom <= haystack.Length - lfOld.Length)
+        {
+            var at = haystack.IndexOf(lfOld, searchFrom, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            var start = origin[at];
+            if (haystack[at] == '\n' && start > 0 && content[start - 1] == '\r')
+            {
+                start--;
+            }
+
+            var end = origin[at + lfOld.Length - 1] + 1;
+            builder.Append(content, copiedUpTo, start - copiedUpTo);
+            builder.Append(newText);
+            copiedUpTo = end;
+            searchFrom = at + lfOld.Length;
+            if (!replaceAll)
+            {
+                break;
+            }
+        }
+
+        builder.Append(content, copiedUpTo, content.Length - copiedUpTo);
+        return builder.ToString();
     }
 
     public static string ApplyReplace(string content, string matchedOldText, string newText, bool replaceAll) =>
@@ -90,18 +147,31 @@ internal static partial class FileEditMatcher
             ? content.Replace(matchedOldText, newText)
             : ReplaceFirst(content, matchedOldText, newText);
 
-    public static string ResolveNewText(string originalOldText, string originalNewText, FileEditMatchResult match) =>
-        match.Kind switch
+    /// <summary>
+    /// The replacement as it will be written: file_read line prefixes stripped when old_text had
+    /// them, and line breaks converted to the file's dominant terminator so an edit never leaves
+    /// LF lines inside a CRLF file (or the reverse).
+    /// </summary>
+    public static string ResolveNewText(string content, string originalNewText, FileEditMatchResult match)
+    {
+        var text = match.Kind is OldTextCandidateKind.StrippedLinePrefixes
+            or OldTextCandidateKind.StrippedLinePrefixesCrlf
+            or OldTextCandidateKind.StrippedLfNormalized
+            ? StripFileReadLinePrefixes(originalNewText)
+            : originalNewText;
+        if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
         {
-            OldTextCandidateKind.Exact => originalNewText,
-            OldTextCandidateKind.StrippedLinePrefixes => StripFileReadLinePrefixes(originalNewText),
-            OldTextCandidateKind.CrlfNormalized => ToCrlf(originalNewText),
-            OldTextCandidateKind.StrippedLinePrefixesCrlf => ToCrlf(StripFileReadLinePrefixes(originalNewText)),
-            OldTextCandidateKind.LfNormalized => TextLineEndings.NormalizeToLf(originalNewText),
-            OldTextCandidateKind.StrippedLfNormalized =>
-                TextLineEndings.NormalizeToLf(StripFileReadLinePrefixes(originalNewText)),
-            _ => originalNewText
-        };
+            return text;
+        }
+
+        if (TextLineEndings.IsNonstandard(content))
+        {
+            return TextLineEndings.NormalizeToLf(text);
+        }
+
+        var eol = TextLineEndings.DetectDominant(content);
+        return eol is null ? text : TextLineEndings.ConvertTo(text, eol);
+    }
 
     public static string BuildNotFoundMessage(string oldText) =>
         BuildNotFoundMessage(content: null, oldText);
