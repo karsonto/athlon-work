@@ -85,7 +85,7 @@ public sealed class SessionCompactionService(
             tokenEstimatorCalibrator.GetMultiplier(session.Id),
             runtimeContext,
             frozen.Occupancy,
-            promptPressureStore.GetLastPromptTokens(session.Id));
+            promptPressureStore.GetLastMeasurement(session.Id));
     }
 
     /// <summary>

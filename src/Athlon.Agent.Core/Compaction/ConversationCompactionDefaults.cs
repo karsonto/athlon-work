@@ -22,6 +22,13 @@ public static class ConversationCompactionDefaults
     /// <summary>
     /// Appended when a handoff note will be reattached. Overrides the sections that duplicate the note.
     /// </summary>
+    public const string PreviousCheckpointMergeInstruction =
+        """
+        The history contains an earlier CONTEXT CHECKPOINT. Your summary replaces it, so carry forward
+        every constraint, decision, artifact and open next step from it that is still relevant, merged with
+        the newer messages. Drop only what the newer messages made obsolete.
+        """;
+
     public const string HandoffPreservedSummaryOverride =
         """
         The session handoff note is stored separately and will be attached verbatim after your summary. Do not restate it.

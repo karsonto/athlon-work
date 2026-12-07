@@ -3,12 +3,14 @@ using Athlon.Agent.Core.ComputerUse;
 namespace Athlon.Agent.Core.Compaction;
 
 /// <summary>
-/// Character-based token estimation aligned with AgentScope <c>TokenCounterUtil</c>
-/// (mixed English/Chinese, conservative).
+/// Character-based token estimation aligned with AgentScope <c>TokenCounterUtil</c>, conservative
+/// for ASCII. CJK characters are counted separately: BPE tokenizers spend most of a token on each
+/// of them, so the ASCII ratio would underestimate Chinese text by half.
 /// </summary>
 public static class ContextTokenEstimator
 {
     private const double CharsPerToken = 2.5;
+    private const double CjkTokensPerChar = 0.8;
     private const int MessageOverhead = 5;
     private const int ToolCallOverhead = 10;
     private const int ToolResultOverhead = 8;
@@ -21,8 +23,28 @@ public static class ContextTokenEstimator
             return 0;
         }
 
-        return (int)Math.Ceiling(text.Length / CharsPerToken);
+        if (System.Text.Ascii.IsValid(text))
+        {
+            return (int)Math.Ceiling(text.Length / CharsPerToken);
+        }
+
+        var cjk = 0;
+        foreach (var c in text)
+        {
+            if (IsCjk(c))
+            {
+                cjk++;
+            }
+        }
+
+        return (int)Math.Ceiling((text.Length - cjk) / CharsPerToken + cjk * CjkTokensPerChar);
     }
+
+    private static bool IsCjk(char c) =>
+        c is >= '\u2E80' and <= '\u9FFF'
+            or >= '\uAC00' and <= '\uD7AF'
+            or >= '\uF900' and <= '\uFAFF'
+            or >= '\uFF00' and <= '\uFFEF';
 
     /// <summary>Public helper for budget overhead estimation.</summary>
     public static int EstimateTextTokens(string? text, double calibrationMultiplier = 1.0)
@@ -35,6 +57,9 @@ public static class ContextTokenEstimator
 
     public static int EstimateCharacterBudget(int tokens) =>
         tokens <= 0 ? 0 : (int)Math.Floor(tokens * CharsPerToken);
+
+    public static int EstimateTokensForCharacters(int chars) =>
+        chars <= 0 ? 0 : (int)Math.Ceiling(chars / CharsPerToken);
 
     public static int EstimateModelRequest(AgentModelRequest request)
     {

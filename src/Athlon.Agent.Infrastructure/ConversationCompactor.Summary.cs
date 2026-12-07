@@ -54,9 +54,16 @@ public sealed partial class ConversationCompactor
         summaryInputCharsAfter = null;
         hygieneSavingsEstimate = null;
 
+        var fitted = SummaryInputFitter.Fit(
+            SummaryToolTrace.Apply(prefix),
+            ResolveSummaryInputMaxTokens(cfg, runtime?.Budget, effectiveMaxChars, effectiveMaxTokens),
+            cfg,
+            calibrationMultiplier);
+        var summaryInput = fitted.Messages;
+
         if (computeAuditMetrics)
         {
-            var formatted = ConversationSummaryFormatter.FormatMessages(prefix);
+            var formatted = ConversationSummaryFormatter.FormatMessages(summaryInput);
             summaryInputCharsBefore = formatted.Length;
             summaryInputCharsAfter = formatted.Length;
 
@@ -80,7 +87,7 @@ public sealed partial class ConversationCompactor
         var built = ModelMessagesForApiBuilder.Build(
             cache: null,
             environmentPrompt,
-            SummaryToolTrace.Apply(prefix),
+            summaryInput,
             cfg);
         var hygieneResult = RequestHistoryHygiene.ApplyToModelMessages(built.Messages, hygieneSettings);
         var messages = hygieneResult.Messages.ToList();
@@ -94,13 +101,33 @@ public sealed partial class ConversationCompactor
                 ConversationCompactionDefaults.DefaultSummaryPrompt,
                 ConversationCompactionDefaults.PrecedingMessagesPlaceholder,
                 mustPreserve,
-                handoffNotePresent)));
+                handoffNotePresent,
+                summaryInput.Any(SummaryMessageBuilder.IsSummaryMessage))));
 
         return new AgentModelRequest(
             messages,
             Array.Empty<ToolDefinition>(),
             AllowToolCalls: false,
             MaxTokens: effectiveMaxTokens);
+    }
+
+    /// <summary>
+    /// Input cap for the summary request: the configured character limit, and never more than the
+    /// window minus the summary output, system prompt, margin and the summary instructions.
+    /// </summary>
+    private static int ResolveSummaryInputMaxTokens(
+        ContextCompactionSettings cfg,
+        ContextBudgetSnapshot? budget,
+        int maxChars,
+        int maxOutputTokens)
+    {
+        const int summaryInstructionsTokens = 1_024;
+        var window = budget?.TotalWindow ?? Math.Max(1, cfg.ContextWindowTokens);
+        var systemTokens = budget?.SystemTokens ?? 0;
+        var marginTokens = budget?.MarginTokens ?? (int)Math.Floor(window * cfg.DynamicCompaction.SafetyMarginRatio);
+        var fromWindow = window - maxOutputTokens - systemTokens - marginTokens - summaryInstructionsTokens;
+        var fromChars = ContextTokenEstimator.EstimateTokensForCharacters(maxChars);
+        return Math.Max(1_024, Math.Min(fromChars, fromWindow));
     }
 
     private static int ResolveSummaryMaxTokens(
@@ -145,12 +172,18 @@ public sealed partial class ConversationCompactor
         string template,
         string formattedMessages,
         string? mustPreserveAppendix,
-        bool handoffNotePresent)
+        bool handoffNotePresent,
+        bool previousCheckpointPresent = false)
     {
         var mustPreserve = string.IsNullOrWhiteSpace(mustPreserveAppendix) ? string.Empty : mustPreserveAppendix.Trim();
         var prompt = template
             .Replace("{must_preserve}", mustPreserve, StringComparison.Ordinal)
             .Replace("{messages}", formattedMessages, StringComparison.Ordinal);
+        if (previousCheckpointPresent)
+        {
+            prompt += "\n\n" + ConversationCompactionDefaults.PreviousCheckpointMergeInstruction;
+        }
+
         if (!handoffNotePresent)
         {
             return prompt;

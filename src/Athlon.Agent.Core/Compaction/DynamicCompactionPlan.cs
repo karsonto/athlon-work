@@ -22,7 +22,8 @@ public sealed record DynamicCompactionPlan(
         var retainBudget = CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
             settings,
             pressure,
-            force);
+            force,
+            budget);
 
         return new DynamicCompactionPlan(pressure, applyCompact, retainBudget);
     }

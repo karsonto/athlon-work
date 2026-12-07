@@ -7,7 +7,11 @@ Before each model call, `CompactionTurnMiddleware` → `PreCompletionPipeline` d
 1. A summary placeholder (`SummaryResumePrefix` + CONTEXT CHECKPOINT body)
 2. Optional `[session-handoff]` note (file side-channel)
 3. Recent **real user** messages within `RetainRecentUserMaxTokens` (default 20 000; Overflow/Force uses `OverflowRetainRecentUserMaxTokens`, default 8 000)
-4. A pairing-safe open tool tail only when the conversation ends with unclosed `tool_calls`
+4. A pairing-safe tail of the active turn (assistant/tool messages after the newest user message) within `RetainActiveTurnTailMaxTokens` (default 16 000; Overflow/Force uses `OverflowRetainActiveTurnTailMaxTokens`, default 6 000)
+
+The summary input is every message before the tail, retained users included, so assistant answers and tool results between retained users are summarized rather than dropped.
+
+Both retain budgets are also capped to a share of the history budget (25% for users, 20% for the tail), so small windows or large tool catalogs still leave room under the trigger. Before calling the summary model, a proactive checkpoint projects the compacted utilization; if it would stay at or above `TargetUtilization` even with the Overflow budgets, or would only re-summarize earlier checkpoints, it is skipped (`compaction_ineffective` / `nothing_new_to_summarize`). Forced, manual and provider-overflow checkpoints always run.
 
 System / runtime context are **not** stored in session messages. Each round still gets canonical context via `PrepareForTurn` + `BuildRuntimeContext` + `ModelMessagesForApiBuilder`.
 
@@ -39,6 +43,7 @@ Pressure bands Elevated/High remain for UI metering only; they do **not** run tr
 `~/.athlon-agent/config/settings.json` → `contextCompaction`:
 
 - `retainRecentUserMaxTokens`, `overflowRetainRecentUserMaxTokens`
+- `retainActiveTurnTailMaxTokens`, `overflowRetainActiveTurnTailMaxTokens`
 - `compactionQualityWarnAfterCount`
 - `enableTemplateSummaryOnOverflowFailure`, `fixedOverheadDominatesRatio`
 - `dynamicCompaction.targetUtilization`, `contextWindowTokens`

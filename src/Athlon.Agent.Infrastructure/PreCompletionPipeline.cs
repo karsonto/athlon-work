@@ -172,7 +172,21 @@ public sealed class PreCompletionPipeline(
             return session;
         }
 
-        var truncate = TruncateArgsService.Apply(session.Messages, cfg);
+        // Truncation is persisted and loses what the model just wrote, so it only runs near the
+        // compact target, and the active turn is spared unless the provider already overflowed.
+        var forced = options.ForceConversationCompact
+            || options.Strategy == CompactionStrategy.ManualCompact
+            || runtimeContext?.ForceOverflow == true;
+        if (!forced
+            && runtimeContext is { } pressureContext
+            && cfg.DynamicCompaction.Enabled
+            && ContextPressureEvaluator.Evaluate(pressureContext.Budget, cfg.DynamicCompaction) < ContextPressureLevel.High)
+        {
+            return session;
+        }
+
+        var protectFromIndex = forced ? int.MaxValue : FindActiveTurnStart(session.Messages);
+        var truncate = TruncateArgsService.Apply(session.Messages, cfg, protectFromIndex);
         if (!truncate.Changed)
         {
             return session;
@@ -191,5 +205,18 @@ public sealed class PreCompletionPipeline(
             ctx.CalibrationMultiplier);
         runtimeContext = ctx with { Budget = budget };
         return session;
+    }
+
+    private static int FindActiveTurnStart(IReadOnlyList<ChatMessage> messages)
+    {
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (CheckpointHistoryBuilder.IsRetainableUserMessage(messages[i]))
+            {
+                return i + 1;
+            }
+        }
+
+        return messages.Count;
     }
 }

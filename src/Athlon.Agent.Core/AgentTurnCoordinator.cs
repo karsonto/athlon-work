@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Athlon.Agent.Core.BehaviorReport;
 using Athlon.Agent.Core.Compaction;
@@ -28,7 +28,7 @@ public sealed class AgentTurnCoordinator(
     private readonly IAppLogger _logger = logger.ForContext("AgentTurnCoordinator");
     private readonly IEventManager _eventManager = eventManager ?? NullEventManager.Instance;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
-    private static readonly ConcurrentDictionary<string, int> MiddleCutAttemptsByRun = new(StringComparer.Ordinal);
+    private static readonly ConditionalWeakTable<AgentRunContext, StrongBox<int>> MiddleCutAttemptsByRun = new();
 
     public async Task<(AgentSession Session, AgentModelResponse Response)> CompleteWithOverflowRetryAsync(
         AgentSession session,
@@ -92,16 +92,15 @@ public sealed class AgentTurnCoordinator(
                     throw;
                 }
 
-                var runId = runContextAccessor.Current?.RunId;
-                if (!string.IsNullOrWhiteSpace(runId))
+                if (runContextAccessor.Current is { } runContext)
                 {
-                    var attempts = MiddleCutAttemptsByRun.GetOrAdd(runId, 0);
-                    if (attempts >= Math.Max(1, settings.ContextCompaction.MiddleCutMaxPerRun))
+                    var attempts = MiddleCutAttemptsByRun.GetOrCreateValue(runContext);
+                    if (attempts.Value >= Math.Max(1, settings.ContextCompaction.MiddleCutMaxPerRun))
                     {
                         throw;
                     }
 
-                    MiddleCutAttemptsByRun[runId] = attempts + 1;
+                    attempts.Value++;
                 }
 
                 var middleCut = await forceCompact.RunAsync(
@@ -386,18 +385,22 @@ public sealed class AgentTurnCoordinator(
             return;
         }
 
-        var multiplier = tokenEstimatorCalibrator.GetMultiplier(session.Id);
-        var budget = ContextBudgetCalculator.Compute(
+        // The calibrator learns actual / raw, so the estimate must be uncalibrated and exclude the
+        // safety margin, which is not part of the payload.
+        var rawBudget = ContextBudgetCalculator.Compute(
             environmentPrompt,
             tools,
             session.Messages,
             settings.ContextCompaction,
             settings.Model,
-            multiplier,
+            calibrationMultiplier: 1.0,
             runtimeContext);
-        var estimatedPromptTokens = budget.FixedOverhead + budget.EstimatedHistory;
-        tokenEstimatorCalibrator.Observe(session.Id, estimatedPromptTokens, response.Usage.PromptTokens);
-        promptPressureStore.Record(session.Id, response.Usage.PromptTokens.Value);
+        var rawPromptTokens = rawBudget.FixedOverhead - rawBudget.MarginTokens + rawBudget.EstimatedHistory;
+        tokenEstimatorCalibrator.Observe(session.Id, rawPromptTokens, response.Usage.PromptTokens);
+        promptPressureStore.Record(
+            session.Id,
+            response.Usage.PromptTokens.Value,
+            session.Messages.Count > 0 ? session.Messages[^1].Id : null);
 
         var context = runContextAccessor.Current;
         var purpose = context?.ParentSessionId is null ? ModelCallPurpose.Chat : ModelCallPurpose.SubAgent;

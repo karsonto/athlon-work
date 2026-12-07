@@ -51,6 +51,15 @@ public sealed class ContextCompactionSettings
     /// <summary>Tighter user retention budget for Overflow / Force checkpoints.</summary>
     public int OverflowRetainRecentUserMaxTokens { get; set; } = 8_000;
 
+    /// <summary>
+    /// Max approx tokens of the active turn (assistant/tool messages after the newest real user
+    /// message) kept verbatim after a checkpoint. Older rounds of that turn go into the summary.
+    /// </summary>
+    public int RetainActiveTurnTailMaxTokens { get; set; } = 16_000;
+
+    /// <summary>Tighter active-turn tail budget for Overflow / Force checkpoints.</summary>
+    public int OverflowRetainActiveTurnTailMaxTokens { get; set; } = 6_000;
+
     /// <summary>Warn when a session has at least this many compaction summaries (quality may degrade).</summary>
     public int CompactionQualityWarnAfterCount { get; set; } = 2;
 

@@ -12,9 +12,11 @@ public static class TruncateArgsService
 
     public sealed record ApplyResult(IReadOnlyList<ChatMessage> Messages, bool Changed);
 
+    /// <param name="protectFromIndex">Messages at or after this index are left untouched.</param>
     public static ApplyResult Apply(
         IReadOnlyList<ChatMessage> messages,
-        ContextCompactionSettings settings)
+        ContextCompactionSettings settings,
+        int protectFromIndex = int.MaxValue)
     {
         var truncate = settings.TruncateArgs;
         if (!truncate.Enabled || messages.Count == 0)
@@ -25,9 +27,11 @@ public static class TruncateArgsService
         var maxLength = Math.Max(64, truncate.MaxArgLength);
         var changed = false;
         var output = new List<ChatMessage>(messages.Count);
-        foreach (var message in messages)
+        for (var index = 0; index < messages.Count; index++)
         {
-            if (message.Role != MessageRole.Assistant
+            var message = messages[index];
+            if (index >= protectFromIndex
+                || message.Role != MessageRole.Assistant
                 || string.IsNullOrWhiteSpace(message.ToolCallsJson))
             {
                 output.Add(message);

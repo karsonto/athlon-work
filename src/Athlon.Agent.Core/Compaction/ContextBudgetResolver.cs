@@ -18,7 +18,7 @@ public static class ContextBudgetResolver
     /// <summary>
     /// Computes the budget and folds in the provider-reported prompt size when one is available.
     /// </summary>
-    /// <param name="lastPromptTokens">
+    /// <param name="lastMeasurement">
     /// Last <c>prompt_tokens</c> reported for this session, or null when nothing was measured yet.
     /// </param>
     public static ContextBudgetSnapshot Resolve(
@@ -30,7 +30,7 @@ public static class ContextBudgetResolver
         double calibrationMultiplier = 1.0,
         string? runtimeContext = null,
         PromptOccupancyTokens? promptOccupancy = null,
-        int? lastPromptTokens = null)
+        PromptPressureMeasurement? lastMeasurement = null)
     {
         var budget = ContextBudgetCalculator.Compute(
             environmentPrompt,
@@ -42,7 +42,67 @@ public static class ContextBudgetResolver
             runtimeContext,
             promptOccupancy);
 
-        return ApplyPromptPressure(budget, lastPromptTokens, compactionSettings.PreferMeasuredPromptTokens);
+        if (lastMeasurement is null
+            || !TryEstimateAppendedSince(
+                messages,
+                lastMeasurement.AnchorMessageId,
+                compactionSettings,
+                calibrationMultiplier,
+                out var appendedTokens))
+        {
+            return budget;
+        }
+
+        return ApplyPromptPressure(
+            budget,
+            lastMeasurement.PromptTokens,
+            compactionSettings.PreferMeasuredPromptTokens,
+            appendedTokens);
+    }
+
+    /// <summary>
+    /// Estimates the messages appended after <paramref name="anchorMessageId"/>, i.e. the part of
+    /// the next request the measurement has not seen yet (assistant reply, new tool results, a new
+    /// user message). False when the anchor is gone: the history was rewritten after the
+    /// measurement, so it no longer describes this payload.
+    /// </summary>
+    private static bool TryEstimateAppendedSince(
+        IReadOnlyList<ChatMessage> messages,
+        string? anchorMessageId,
+        ContextCompactionSettings compactionSettings,
+        double calibrationMultiplier,
+        out int appendedTokens)
+    {
+        appendedTokens = 0;
+        if (string.IsNullOrEmpty(anchorMessageId))
+        {
+            return true;
+        }
+
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (!string.Equals(messages[i].Id, anchorMessageId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (i == messages.Count - 1)
+            {
+                return true;
+            }
+
+            var appended = ConversationMessageFilters.WithoutCompactionAudits(
+                messages.Skip(i + 1).ToList());
+            appendedTokens = ContextTokenEstimator.Estimate(
+                appended,
+                compactionSettings.IncludeReasoningInModelContext,
+                calibrationMultiplier,
+                compactionSettings.MaxToolScreenshotsInModelContext,
+                compactionSettings.RequestHistoryHygiene);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -58,18 +118,23 @@ public static class ContextBudgetResolver
     /// <para>When <paramref name="preferMeasured"/> is false the historical "floor" semantics apply:
     /// the measurement raises the estimate but never lowers it, keeping the estimator conservative if
     /// the measured value is suspected to lag behind newly appended history.</para>
+    ///
+    /// <para><paramref name="appendedTokens"/> is the estimate for messages appended after the
+    /// measured request; without it the utilization lags one round behind, which misses the
+    /// compaction trigger exactly when a large tool result has just arrived.</para>
     /// </summary>
     public static ContextBudgetSnapshot ApplyPromptPressure(
         ContextBudgetSnapshot budget,
         int? lastPromptTokens,
-        bool preferMeasured = true)
+        bool preferMeasured = true,
+        int appendedTokens = 0)
     {
         if (lastPromptTokens is not > 0)
         {
             return budget;
         }
 
-        var historyFromActual = Math.Max(0, lastPromptTokens.Value - budget.FixedOverhead);
+        var historyFromActual = Math.Max(0, lastPromptTokens.Value + Math.Max(0, appendedTokens) - budget.FixedOverhead);
         if (!preferMeasured && historyFromActual <= budget.EstimatedHistory)
         {
             return budget;

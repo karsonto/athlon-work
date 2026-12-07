@@ -49,6 +49,105 @@ public sealed class CheckpointCompactionTests
     }
 
     [Fact]
+    public void TrySplit_SummarizesAnswersBetweenRetainedUsers()
+    {
+        var messages = new List<ChatMessage>
+        {
+            ChatMessage.Create(MessageRole.User, "u1"),
+            ChatMessage.Create(MessageRole.Assistant, "a1"),
+            ChatMessage.Create(MessageRole.User, "u2"),
+            ToolCall("c1"),
+            ToolResult("c1"),
+            ChatMessage.Create(MessageRole.Assistant, "a2"),
+            ChatMessage.Create(MessageRole.User, "u3"),
+            ChatMessage.Create(MessageRole.Assistant, "a3")
+        };
+
+        var split = CheckpointHistoryBuilder.TrySplit(messages, retainUserTokenBudget: 20_000, maxRetainedUserMessages: 20);
+
+        Assert.NotNull(split);
+        Assert.Equal(["u1", "u2", "u3"], split!.RetainedUsers.Select(m => m.Content));
+        AssertNoMessageLost(messages, split);
+    }
+
+    [Fact]
+    public void TrySplit_TrimsLongActiveTurnAndKeepsTaskVerbatim()
+    {
+        var messages = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "original task") };
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(ToolCall($"t{i}"));
+            messages.Add(ToolResult($"t{i}", new string('x', 5_000)));
+        }
+
+        var split = CheckpointHistoryBuilder.TrySplit(
+            messages,
+            retainUserTokenBudget: 20_000,
+            maxRetainedUserMessages: 20,
+            retainTailTokenBudget: 5_000);
+
+        Assert.NotNull(split);
+        Assert.Equal("original task", Assert.Single(split!.RetainedUsers).Content);
+        Assert.InRange(split.PairingTail.Count, 1, messages.Count - 2);
+        Assert.Equal(MessageRole.Assistant, split.PairingTail[0].Role);
+        AssertNoMessageLost(messages, split);
+    }
+
+    [Fact]
+    public void TrySplit_ReturnsNullWhenActiveTurnFitsAndNothingWouldBeReplaced()
+    {
+        var messages = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "task") };
+        for (var i = 0; i < 3; i++)
+        {
+            messages.Add(ToolCall($"t{i}"));
+            messages.Add(ToolResult($"t{i}"));
+        }
+
+        Assert.Null(CheckpointHistoryBuilder.TrySplit(messages, retainUserTokenBudget: 20_000));
+    }
+
+    [Fact]
+    public void SummaryInputFitter_DropsOldestAtPairingBoundaryAndKeepsTask()
+    {
+        var messages = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "original task") };
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(ToolCall($"t{i}"));
+            messages.Add(ToolResult($"t{i}", new string('x', 5_000)));
+        }
+
+        var fitted = SummaryInputFitter.Fit(messages, maxTokens: 5_000, new ContextCompactionSettings());
+
+        Assert.True(fitted.DroppedCount > 0);
+        Assert.Equal("original task", fitted.Messages[0].Content);
+        Assert.Contains("omitted", fitted.Messages[1].Content, StringComparison.Ordinal);
+        Assert.Equal(MessageRole.Assistant, fitted.Messages[2].Role);
+        Assert.True(ConversationCutoffPlanner.IsPairingBalancedInRange(fitted.Messages, 2, fitted.Messages.Count));
+        Assert.Equal(messages[^1].Id, fitted.Messages[^1].Id);
+    }
+
+    private static ChatMessage ToolCall(string id) =>
+        ChatMessage.Create(
+            MessageRole.Assistant,
+            string.Empty,
+            toolCalls: [new AgentToolCall(id, "file_read", new Dictionary<string, string> { ["path"] = id + ".txt" })]);
+
+    private static ChatMessage ToolResult(string id, string body = "content") =>
+        ChatMessage.Create(MessageRole.Tool, $"ToolCallId: {id}\n{body}");
+
+    private static void AssertNoMessageLost(
+        IReadOnlyList<ChatMessage> messages,
+        CheckpointHistoryBuilder.CheckpointSplit split)
+    {
+        var covered = split.PrefixToSummarize
+            .Concat(split.RetainedUsers)
+            .Concat(split.PairingTail)
+            .Select(m => m.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.All(messages, m => Assert.Contains(m.Id, covered));
+    }
+
+    [Fact]
     public void ResolveRetainUserTokenBudget_OverflowUsesTighterCap()
     {
         var settings = new ContextCompactionSettings
@@ -85,7 +184,9 @@ public sealed class CheckpointCompactionTests
             force: false);
 
         Assert.True(plan.ApplyConversationCompact);
-        Assert.Equal(settings.RetainRecentUserMaxTokens, plan.RetainUserTokenBudget);
+        Assert.Equal(
+            Math.Min(settings.RetainRecentUserMaxTokens, budget.HistoryBudget / 4),
+            plan.RetainUserTokenBudget);
     }
 
     [Fact]

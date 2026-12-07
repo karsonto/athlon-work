@@ -84,6 +84,14 @@ public sealed class CompactionTests
     }
 
     [Fact]
+    public void ContextTokenEstimator_CountsCjkCharactersHigherThanAscii()
+    {
+        Assert.Equal(80, ContextTokenEstimator.EstimateTextTokens(new string('中', 100)));
+        Assert.Equal(40, ContextTokenEstimator.EstimateTextTokens(new string('x', 100)));
+        Assert.Equal(60, ContextTokenEstimator.EstimateTextTokens(new string('中', 50) + new string('x', 50)));
+    }
+
+    [Fact]
     public void ContextTokenEstimator_ExcludesReasoningByDefault()
     {
         var message = ChatMessage.Create(MessageRole.Assistant, "answer", reasoningContent: new string('r', 500));
@@ -259,6 +267,57 @@ public sealed class CompactionTests
         store.Record("s1", 40_000);
 
         Assert.Equal(40_000, store.GetLastPromptTokens("s1"));
+    }
+
+    [Fact]
+    public void ContextBudgetResolver_AddsMessagesAppendedAfterMeasurement()
+    {
+        var settings = new ContextCompactionSettings();
+        var model = new ModelSettings();
+        var anchor = ChatMessage.Create(MessageRole.User, "task");
+        var appended = ChatMessage.Create(MessageRole.User, new string('x', 10_000));
+        var measurement = new PromptPressureMeasurement(50_000, anchor.Id);
+
+        var atMeasurement = ContextBudgetResolver.Resolve(
+            "sys", [], [anchor], settings, model, lastMeasurement: measurement);
+        var afterAppend = ContextBudgetResolver.Resolve(
+            "sys", [], [anchor, appended], settings, model, lastMeasurement: measurement);
+
+        Assert.Equal(50_000, atMeasurement.EstimatedTotalPrompt);
+        Assert.Equal(
+            50_000 + ContextTokenEstimator.Estimate([appended], hygiene: settings.RequestHistoryHygiene),
+            afterAppend.EstimatedTotalPrompt);
+    }
+
+    [Fact]
+    public void ContextBudgetResolver_IgnoresMeasurementWhoseAnchorWasRewritten()
+    {
+        var settings = new ContextCompactionSettings();
+        var model = new ModelSettings();
+        var messages = new[] { ChatMessage.Create(MessageRole.User, "summary + tail") };
+
+        var estimated = ContextBudgetResolver.Resolve("sys", [], messages, settings, model);
+        var withStale = ContextBudgetResolver.Resolve(
+            "sys", [], messages, settings, model, lastMeasurement: new PromptPressureMeasurement(90_000, "gone"));
+
+        Assert.Equal(estimated.EstimatedTotalPrompt, withStale.EstimatedTotalPrompt);
+    }
+
+    [Fact]
+    public void TokenEstimatorCalibrator_NewSessionsStartFromGlobalMultiplier()
+    {
+        var settings = new AppSettings
+        {
+            ContextCompaction = new ContextCompactionSettings
+            {
+                DynamicCompaction = new DynamicCompactionSettings { EnableUsageCalibration = true }
+            }
+        };
+        var calibrator = new TokenEstimatorCalibrator(settings);
+
+        calibrator.Observe("session-1", estimatedPromptTokens: 1000, actualPromptTokens: 1600);
+
+        Assert.Equal(1.6, calibrator.GetMultiplier("session-2"), precision: 3);
     }
 
     [Fact]
@@ -1722,6 +1781,116 @@ public sealed class CompactionTests
                 "system",
                 Array.Empty<ToolDefinition>(),
                 PressureOverride: pressureOverride));
+    }
+
+    [Fact]
+    public async Task ConversationCompactor_SkipsSummaryWhenCompactionCannotGetUnderTarget()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "athlon-compact-tests", Guid.NewGuid().ToString("N"));
+        var paths = new TestAppPathProvider(root);
+        paths.EnsureCreated();
+        try
+        {
+            var settings = new AppSettings { ContextCompaction = new ContextCompactionSettings() };
+            var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
+            var session = AgentSession.Create("ineffective").WithMessages(
+            [
+                ChatMessage.Create(MessageRole.User, "u1"),
+                ChatMessage.Create(MessageRole.Assistant, new string('a', 5_000)),
+                ChatMessage.Create(MessageRole.User, "u2"),
+                ChatMessage.Create(MessageRole.Assistant, "ok")
+            ]);
+            // Fixed overhead alone leaves no room for the summary plus retained messages.
+            var budget = new ContextBudgetSnapshot(20_000, 1_000, 15_000, 4_000, 4_000, 1.0);
+            var capturing = new CapturingModelClient("summary");
+
+            var result = await new ConversationCompactor(
+                settings, capturing, storage, new SessionUsageAccumulator(), new NoOpLogger())
+                .CompactIfNeededAsync(
+                    session,
+                    new CompactionExecutionRequest(
+                        CompactionKind.ConversationCompact,
+                        Force: false,
+                        EmitAudit: false,
+                        RuntimeContext: new CompactionRuntimeContext(budget, "system", Array.Empty<ToolDefinition>()),
+                        Plan: new DynamicCompactionPlan(ContextPressureLevel.Critical, true, 20_000)));
+
+            Assert.False(result.Compacted);
+            Assert.Null(capturing.LastRequest);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ConversationCompactor_FallsBackToTighterRetentionWhenDefaultWouldStayOverTarget()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "athlon-compact-tests", Guid.NewGuid().ToString("N"));
+        var paths = new TestAppPathProvider(root);
+        paths.EnsureCreated();
+        try
+        {
+            var settings = new AppSettings
+            {
+                ContextCompaction = new ContextCompactionSettings
+                {
+                    DynamicCompaction = new DynamicCompactionSettings { Enabled = true, TargetUtilization = 0.45 }
+                }
+            };
+            var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
+            var messages = new List<ChatMessage>();
+            for (var i = 1; i <= 4; i++)
+            {
+                messages.Add(ChatMessage.Create(MessageRole.User, $"u{i}" + new string('x', 15_000)));
+                messages.Add(ChatMessage.Create(MessageRole.Assistant, "ok"));
+            }
+
+            var session = AgentSession.Create("tighter").WithMessages(messages);
+            var budget = new ContextBudgetSnapshot(100_000, 1_000, 30_000, 69_000, 60_000, 0.9);
+            var capturing = new CapturingModelClient("summary");
+
+            var result = await new ConversationCompactor(
+                settings, capturing, storage, new SessionUsageAccumulator(), new NoOpLogger())
+                .CompactIfNeededAsync(
+                    session,
+                    new CompactionExecutionRequest(
+                        CompactionKind.ConversationCompact,
+                        Force: false,
+                        EmitAudit: false,
+                        RuntimeContext: new CompactionRuntimeContext(budget, "system", Array.Empty<ToolDefinition>()),
+                        Plan: DynamicCompactionPlan.Create(
+                            ContextPressureLevel.Critical, budget, messages, settings.ContextCompaction, force: false)));
+
+            Assert.True(result.Compacted);
+            var retainedUser = Assert.Single(result.Session.Messages, CheckpointHistoryBuilder.IsRetainableUserMessage);
+            Assert.StartsWith("u4", retainedUser.Content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ResolveRetainBudgets_CapToShareOfHistoryBudget()
+    {
+        var settings = new ContextCompactionSettings();
+        var smallWindow = new ContextBudgetSnapshot(32_000, 4_000, 8_000, 20_000, 10_000, 0.5);
+
+        Assert.Equal(5_000, CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
+            settings, ContextPressureLevel.Critical, force: false, smallWindow));
+        Assert.Equal(4_000, CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(
+            settings, ContextPressureLevel.Critical, force: false, smallWindow));
+        Assert.Equal(settings.RetainRecentUserMaxTokens, CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
+            settings, ContextPressureLevel.Critical, force: false));
     }
 
     private sealed class FakeModelClient(string content) : IAgentModelClient

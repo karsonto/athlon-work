@@ -166,6 +166,24 @@ public static class ConversationCutoffPlanner
         return messages.Count;
     }
 
+    /// <summary>
+    /// One flag per <c>end</c> in <c>[0, Count]</c>: true when the prefix <c>[0, end)</c> is
+    /// pairing-balanced, i.e. no tool_call opened before <c>end</c> is answered at or after it.
+    /// </summary>
+    public static bool[] ComputeBalancedPrefixEnds(IReadOnlyList<ChatMessage> messages)
+    {
+        var flags = new bool[messages.Count + 1];
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        flags[0] = true;
+        for (var i = 0; i < messages.Count; i++)
+        {
+            ApplyPairing(messages[i], open);
+            flags[i + 1] = open.Count == 0;
+        }
+
+        return flags;
+    }
+
     /// <summary>Largest <c>end &lt;= limit</c> whose prefix <c>[0, end)</c> is pairing-balanced.</summary>
     private static int FindLastBalancedPrefixEnd(IReadOnlyList<ChatMessage> messages, int limit)
     {

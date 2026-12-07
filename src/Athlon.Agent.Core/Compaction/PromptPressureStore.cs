@@ -2,11 +2,19 @@ using System.Collections.Concurrent;
 
 namespace Athlon.Agent.Core.Compaction;
 
+/// <summary>
+/// Provider-reported prompt size plus the id of the last session message that request carried.
+/// Messages after the anchor were appended since the measurement and are not part of it.
+/// </summary>
+public sealed record PromptPressureMeasurement(int PromptTokens, string? AnchorMessageId);
+
 public interface IPromptPressureStore
 {
-    int? GetLastPromptTokens(string sessionId);
+    PromptPressureMeasurement? GetLastMeasurement(string sessionId);
 
-    void Record(string sessionId, int promptTokens);
+    int? GetLastPromptTokens(string sessionId) => GetLastMeasurement(sessionId)?.PromptTokens;
+
+    void Record(string sessionId, int promptTokens, string? anchorMessageId = null);
 
     /// <summary>
     /// Drops the stored measurement for <paramref name="sessionId"/>. Called after a compaction
@@ -19,19 +27,21 @@ public interface IPromptPressureStore
 
 public sealed class PromptPressureStore : IPromptPressureStore
 {
-    private readonly ConcurrentDictionary<string, int> _lastPromptTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PromptPressureMeasurement> _measurements = new(StringComparer.Ordinal);
 
-    public int? GetLastPromptTokens(string sessionId)
+    public PromptPressureMeasurement? GetLastMeasurement(string sessionId)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return null;
         }
 
-        return _lastPromptTokens.TryGetValue(sessionId, out var tokens) ? tokens : null;
+        return _measurements.TryGetValue(sessionId, out var measurement) ? measurement : null;
     }
 
-    public void Record(string sessionId, int promptTokens)
+    public int? GetLastPromptTokens(string sessionId) => GetLastMeasurement(sessionId)?.PromptTokens;
+
+    public void Record(string sessionId, int promptTokens, string? anchorMessageId = null)
     {
         if (string.IsNullOrWhiteSpace(sessionId) || promptTokens <= 0)
         {
@@ -39,7 +49,7 @@ public sealed class PromptPressureStore : IPromptPressureStore
         }
 
         // Store the latest actual prompt size so pressure can fall after compaction.
-        _lastPromptTokens[sessionId] = promptTokens;
+        _measurements[sessionId] = new PromptPressureMeasurement(promptTokens, anchorMessageId);
     }
 
     public void Clear(string sessionId)
@@ -49,6 +59,6 @@ public sealed class PromptPressureStore : IPromptPressureStore
             return;
         }
 
-        _lastPromptTokens.TryRemove(sessionId, out _);
+        _measurements.TryRemove(sessionId, out _);
     }
 }

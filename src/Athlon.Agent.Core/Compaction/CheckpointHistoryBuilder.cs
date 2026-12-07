@@ -3,116 +3,195 @@ using Athlon.Agent.Core.Plan;
 namespace Athlon.Agent.Core.Compaction;
 
 /// <summary>
-/// Codex-style checkpoint reshape: summarize everything before recent real user messages
-/// (token budget from newest), then keep a pairing-safe open tool tail when needed.
+/// Codex-style checkpoint reshape: everything before a budgeted tail of the active turn is
+/// summarized; recent real user messages (token budget from newest) are also kept verbatim.
+/// Compacted history = summary + retained users + tail.
 /// </summary>
 public static class CheckpointHistoryBuilder
 {
+    /// <param name="PrefixToSummarize">
+    /// Every message before the tail, retained users included, so assistant answers and tool
+    /// results between retained users are covered by the summary instead of being dropped.
+    /// </param>
+    /// <param name="RetainedUsers">Recent real user messages kept verbatim (all precede the tail).</param>
+    /// <param name="PairingTail">Pairing-safe, budgeted suffix of the active turn kept verbatim.</param>
+    /// <param name="SummarizedEndExclusive">Index where the tail starts.</param>
     public sealed record CheckpointSplit(
         IReadOnlyList<ChatMessage> PrefixToSummarize,
         IReadOnlyList<ChatMessage> RetainedUsers,
         IReadOnlyList<ChatMessage> PairingTail,
         int SummarizedEndExclusive);
 
+    // Shares of the history budget the verbatim parts may take. Configured budgets are absolute, so
+    // without this cap a small window or a large tool catalog leaves the compacted history above the
+    // trigger and every round re-summarizes without making progress.
+    private const double MaxRetainUserShareOfHistory = 0.25;
+    private const double MaxRetainTailShareOfHistory = 0.20;
+
     public static int ResolveRetainUserTokenBudget(
         ContextCompactionSettings settings,
         ContextPressureLevel pressure,
-        bool force)
+        bool force,
+        ContextBudgetSnapshot? budget = null)
     {
-        if (force || pressure == ContextPressureLevel.Overflow)
-        {
-            return Math.Max(512, settings.OverflowRetainRecentUserMaxTokens);
-        }
-
-        return Math.Max(512, settings.RetainRecentUserMaxTokens);
+        var configured = force || pressure == ContextPressureLevel.Overflow
+            ? settings.OverflowRetainRecentUserMaxTokens
+            : settings.RetainRecentUserMaxTokens;
+        return Math.Max(512, CapByHistoryShare(configured, budget, MaxRetainUserShareOfHistory));
     }
 
+    public static int ResolveRetainTailTokenBudget(
+        ContextCompactionSettings settings,
+        ContextPressureLevel pressure,
+        bool force,
+        ContextBudgetSnapshot? budget = null)
+    {
+        var configured = force || pressure == ContextPressureLevel.Overflow
+            ? settings.OverflowRetainActiveTurnTailMaxTokens
+            : settings.RetainActiveTurnTailMaxTokens;
+        return Math.Max(0, CapByHistoryShare(configured, budget, MaxRetainTailShareOfHistory));
+    }
+
+    private static int CapByHistoryShare(int configured, ContextBudgetSnapshot? budget, double share) =>
+        budget is { HistoryBudget: > 0 }
+            ? Math.Min(configured, (int)(budget.HistoryBudget * share))
+            : configured;
+
     /// <summary>
-    /// Splits conversation into prefix (to summarize) and retained recent user messages + optional
-    /// pairing tail for unclosed tool_calls at the end.
+    /// Splits the conversation into a prefix to summarize, recent user messages to keep verbatim,
+    /// and a pairing-safe tail of the active turn. Returns null when nothing would be replaced.
     /// </summary>
     public static CheckpointSplit? TrySplit(
         IReadOnlyList<ChatMessage> conversation,
         int retainUserTokenBudget,
-        int maxRetainedUserMessages = int.MaxValue)
+        int maxRetainedUserMessages = int.MaxValue,
+        int? retainTailTokenBudget = null,
+        RequestHistoryHygieneSettings? hygiene = null)
     {
-        if (conversation.Count == 0)
+        if (conversation.Count <= 1)
         {
             return null;
         }
 
         retainUserTokenBudget = Math.Max(0, retainUserTokenBudget);
         maxRetainedUserMessages = Math.Max(1, maxRetainedUserMessages);
-        var selectedUserIndices = SelectRecentUserIndices(conversation, retainUserTokenBudget, maxRetainedUserMessages);
-        if (selectedUserIndices.Count == 0)
+        var tailBudget = Math.Max(0, retainTailTokenBudget ?? retainUserTokenBudget);
+
+        var lastUserIndex = -1;
+        for (var i = conversation.Count - 1; i >= 0; i--)
         {
-            // No real user messages: summarize all but keep a pairing-safe last slice if possible.
-            if (conversation.Count <= 1)
+            if (IsRetainableUserMessage(conversation[i]))
             {
-                return null;
+                lastUserIndex = i;
+                break;
             }
-
-            var fallbackCutoff = ConversationCutoffPlanner.FindSafeCutoffPoint(
-                conversation,
-                Math.Max(1, conversation.Count - 1));
-            if (fallbackCutoff <= 0)
-            {
-                fallbackCutoff = ForcePairingSafeCutoff(conversation, conversation.Count - 1);
-            }
-
-            if (fallbackCutoff <= 0 || fallbackCutoff >= conversation.Count)
-            {
-                return null;
-            }
-
-            return new CheckpointSplit(
-                conversation.Take(fallbackCutoff).ToList(),
-                Array.Empty<ChatMessage>(),
-                conversation.Skip(fallbackCutoff).ToList(),
-                fallbackCutoff);
         }
 
-        var earliestUserIndex = selectedUserIndices.Min();
-        var cutoff = ConversationCutoffPlanner.FindSafeCutoffPoint(conversation, earliestUserIndex);
-        if (cutoff <= 0)
-        {
-            cutoff = ForcePairingSafeCutoff(conversation, earliestUserIndex);
-        }
-
-        if (cutoff <= 0)
+        var balancedBefore = ConversationCutoffPlanner.ComputeBalancedPrefixEnds(conversation);
+        var tailStart = ResolveTailStart(conversation, lastUserIndex + 1, tailBudget, balancedBefore, hygiene);
+        if (tailStart <= 0)
         {
             return null;
         }
 
-        // Users that fell before the pairing-adjusted cutoff are dropped into the prefix.
-        var retainedUsers = selectedUserIndices
-            .Where(i => i >= cutoff)
-            .OrderBy(i => i)
+        var retainedUsers = SelectRecentUserIndices(conversation, tailStart, retainUserTokenBudget, maxRetainedUserMessages)
             .Select(i => conversation[i])
             .ToList();
-
-        var afterUsers = new List<ChatMessage>();
-        var lastRetainedUserIndex = selectedUserIndices.Where(i => i >= cutoff).DefaultIfEmpty(-1).Max();
-        for (var i = Math.Max(cutoff, lastRetainedUserIndex + 1); i < conversation.Count; i++)
-        {
-            afterUsers.Add(conversation[i]);
-        }
-
-        // If the conversation ends with an open tool group, keep that whole group even when it is
-        // not a "user" message — otherwise the next API call 400s.
-        var pairingTail = BuildPairingTail(conversation, cutoff, retainedUsers, afterUsers);
-
-        var prefix = conversation.Take(cutoff).ToList();
-        if (prefix.Count == 0)
+        if (tailStart - retainedUsers.Count <= 0)
         {
             return null;
         }
 
-        return new CheckpointSplit(prefix, retainedUsers, pairingTail, cutoff);
+        return new CheckpointSplit(
+            conversation.Take(tailStart).ToList(),
+            retainedUsers,
+            conversation.Skip(tailStart).ToList(),
+            tailStart);
     }
+
+    /// <summary>
+    /// Summarizes the whole conversation with nothing kept verbatim. Used by manual compaction when
+    /// <see cref="TrySplit"/> finds nothing to replace; null while a tool call is still open.
+    /// </summary>
+    public static CheckpointSplit? SummarizeAll(IReadOnlyList<ChatMessage> conversation)
+    {
+        if (conversation.Count == 0
+            || !ConversationCutoffPlanner.IsPairingBalancedBefore(conversation, conversation.Count))
+        {
+            return null;
+        }
+
+        return new CheckpointSplit(
+            conversation.ToList(),
+            Array.Empty<ChatMessage>(),
+            Array.Empty<ChatMessage>(),
+            conversation.Count);
+    }
+
+    /// <summary>
+    /// Earliest index in <c>[regionStart, Count]</c> where a tail within <paramref name="budget"/>
+    /// can start without orphaning a tool result. When even the smallest safe tail exceeds the
+    /// budget it is kept anyway; when the region has no safe start the search continues earlier.
+    /// </summary>
+    private static int ResolveTailStart(
+        IReadOnlyList<ChatMessage> conversation,
+        int regionStart,
+        int budget,
+        bool[] balancedBefore,
+        RequestHistoryHygieneSettings? hygiene)
+    {
+        var count = conversation.Count;
+        var best = -1;
+        var tokens = 0;
+        for (var start = count; start >= Math.Max(1, regionStart); start--)
+        {
+            if (start < count)
+            {
+                tokens += ContextTokenEstimator.EstimateMessage(conversation[start], hygiene: hygiene);
+            }
+
+            if (!IsTailStartSafe(conversation, start, balancedBefore))
+            {
+                continue;
+            }
+
+            if (tokens <= budget)
+            {
+                best = start;
+                continue;
+            }
+
+            if (best < 0)
+            {
+                best = start;
+            }
+
+            break;
+        }
+
+        if (best >= 0)
+        {
+            return best;
+        }
+
+        for (var start = Math.Min(regionStart, count) - 1; start >= 1; start--)
+        {
+            if (IsTailStartSafe(conversation, start, balancedBefore))
+            {
+                return start;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool IsTailStartSafe(IReadOnlyList<ChatMessage> conversation, int start, bool[] balancedBefore) =>
+        balancedBefore[start]
+        && (start >= conversation.Count || conversation[start].Role != MessageRole.Tool);
 
     private static List<int> SelectRecentUserIndices(
         IReadOnlyList<ChatMessage> conversation,
+        int endExclusive,
         int retainUserTokenBudget,
         int maxRetainedUserMessages)
     {
@@ -123,12 +202,13 @@ public static class CheckpointHistoryBuilder
         }
 
         var remaining = retainUserTokenBudget;
-        for (var i = conversation.Count - 1; i >= 0; i--)
+        for (var i = Math.Min(endExclusive, conversation.Count) - 1; i >= 0; i--)
         {
             if (indices.Count >= maxRetainedUserMessages)
             {
                 break;
             }
+
             var message = conversation[i];
             if (!IsRetainableUserMessage(message))
             {
@@ -141,14 +221,12 @@ public static class CheckpointHistoryBuilder
                 break;
             }
 
+            indices.Add(i);
             if (tokens > remaining)
             {
-                // Single oversized user: keep a truncated copy via index; truncation applied later.
-                indices.Add(i);
                 break;
             }
 
-            indices.Add(i);
             remaining -= tokens;
         }
 
@@ -161,86 +239,4 @@ public static class CheckpointHistoryBuilder
         && !SummaryMessageBuilder.IsSummaryMessage(message)
         && !SessionHandoffNote.IsHandoffMessage(message)
         && !ApprovedPlanPrompt.IsApprovedPlanMessage(message);
-
-    /// <summary>
-    /// Messages after retained users that must stay for tool pairing (assistant tool_calls + tools).
-    /// </summary>
-    private static List<ChatMessage> BuildPairingTail(
-        IReadOnlyList<ChatMessage> conversation,
-        int cutoff,
-        IReadOnlyList<ChatMessage> retainedUsers,
-        IReadOnlyList<ChatMessage> afterUsers)
-    {
-        if (afterUsers.Count == 0)
-        {
-            return [];
-        }
-
-        // Walk from end: if pairing is unbalanced in [cutoff, end), keep from the last safe start.
-        if (ConversationCutoffPlanner.IsPairingBalancedInRange(conversation, cutoff, conversation.Count))
-        {
-            // Balanced: keep assistant/tool follow-ups after the last retained user so the active
-            // turn is not amputated (tool loop can continue on the next model call).
-            if (afterUsers.Count > 0)
-            {
-                var retainedIds = new HashSet<string>(retainedUsers.Select(m => m.Id), StringComparer.Ordinal);
-                return afterUsers.Where(m => !retainedIds.Contains(m.Id)).ToList();
-            }
-
-            return [];
-        }
-
-        // Unbalanced: find the earliest index >= cutoff where the suffix to end is pairing-safe to start.
-        var start = cutoff;
-        for (var i = conversation.Count - 1; i >= cutoff; i--)
-        {
-            if (ConversationCutoffPlanner.IsRetainedTailStartSafe(conversation, i)
-                && ConversationCutoffPlanner.IsPairingBalancedInRange(conversation, i, conversation.Count))
-            {
-                start = i;
-                break;
-            }
-        }
-
-        // Exclude messages already in retainedUsers (by index range overlapping user indices).
-        var userIds = new HashSet<string>(retainedUsers.Select(m => m.Id), StringComparer.Ordinal);
-        return conversation.Skip(start).Where(m => !userIds.Contains(m.Id)).ToList();
-    }
-
-    /// <summary>
-    /// When FindSafeCutoffPoint returns 0, force a cut that does not leave the retained suffix
-    /// starting on an orphan tool result.
-    /// </summary>
-    private static int ForcePairingSafeCutoff(IReadOnlyList<ChatMessage> conversation, int desiredCutoff)
-    {
-        // Math.Clamp(min=1, max=Count-1) throws when Count <= 1 (max < min).
-        if (conversation.Count <= 1)
-        {
-            return conversation.Count;
-        }
-
-        desiredCutoff = Math.Clamp(desiredCutoff, 1, conversation.Count - 1);
-        var cutoff = desiredCutoff;
-        while (cutoff < conversation.Count && conversation[cutoff].Role == MessageRole.Tool)
-        {
-            cutoff++;
-        }
-
-        if (cutoff >= conversation.Count)
-        {
-            return 0;
-        }
-
-        if (!ConversationCutoffPlanner.IsPairingBalancedBefore(conversation, cutoff))
-        {
-            // Include trailing open assistants into the prefix until balanced.
-            while (cutoff < conversation.Count
-                   && !ConversationCutoffPlanner.IsPairingBalancedBefore(conversation, cutoff))
-            {
-                cutoff++;
-            }
-        }
-
-        return cutoff < conversation.Count ? cutoff : 0;
-    }
 }

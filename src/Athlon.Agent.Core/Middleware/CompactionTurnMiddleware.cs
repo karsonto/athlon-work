@@ -46,7 +46,7 @@ public sealed class CompactionTurnMiddleware(
         var compaction = settings.ContextCompaction;
         var multiplier = tokenEstimatorCalibrator.GetMultiplier(invocation.Session.Id);
         var promptOccupancy = invocation.FrozenPrompt?.Occupancy;
-        var lastPromptTokens = promptPressureStore.GetLastPromptTokens(invocation.Session.Id);
+        var lastMeasurement = promptPressureStore.GetLastMeasurement(invocation.Session.Id);
         var budget = ContextBudgetResolver.Resolve(
             environmentPrompt,
             tools,
@@ -56,7 +56,7 @@ public sealed class CompactionTurnMiddleware(
             multiplier,
             invocation.RuntimeContext,
             promptOccupancy,
-            lastPromptTokens);
+            lastMeasurement);
         var rawHistoryEstimate = Math.Abs(multiplier - 1.0) < 0.001
             ? budget.EstimatedHistory
             : ContextBudgetCalculator.EstimateRawHistory(
@@ -76,7 +76,7 @@ public sealed class CompactionTurnMiddleware(
                 tools,
                 multiplier,
                 pressureOverride,
-                lastPromptTokens,
+                lastMeasurement?.PromptTokens,
                 rawHistoryEstimate);
         }
 
@@ -110,7 +110,7 @@ public sealed class CompactionTurnMiddleware(
             multiplier,
             invocation.RuntimeContext,
             promptOccupancy,
-            promptPressureStore.GetLastPromptTokens(invocation.Session.Id));
+            promptPressureStore.GetLastMeasurement(invocation.Session.Id));
         var afterPressure = ContextPressureEvaluator.Evaluate(
             afterBudget,
             compaction.DynamicCompaction,
