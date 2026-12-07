@@ -42,6 +42,9 @@ internal static partial class ChatEventSerializer
         var projected = ChatTimelineProjector.BuildSegments(timeline, showToolCalls);
         var segments = new List<ReplayTurnSegment>(projected.Count);
         var turnIndex = -1L;
+        // A report can cite a screenshot taken in an earlier turn, matching the live path, which
+        // collects frames from the whole transcript.
+        var browserScreenshots = new List<ImageAttachment>();
 
         foreach (var segment in projected)
         {
@@ -96,7 +99,6 @@ internal static partial class ChatEventSerializer
                     && !string.IsNullOrWhiteSpace(content.Message.Content))
                 ?.Message;
 
-            var browserScreenshots = new List<ImageAttachment>();
             foreach (var block in segment.Blocks)
             {
                 var seq = TimelineOrderPolicy.Block(currentTurn, blockOrdinal++);

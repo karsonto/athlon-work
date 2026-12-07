@@ -80,7 +80,7 @@ public static partial class ReportDocumentExporter
         var body = new Body();
         main.Document = new Document(body);
         var writer = new DocxWriter(main, body, IndexScreenshots(images));
-        foreach (var block in Markdown.Parse(markdown ?? string.Empty, Pipeline))
+        foreach (var block in Markdown.Parse(BrowserScreenshotMarkdown.Normalize(markdown), Pipeline))
         {
             writer.AppendBlock(block, marker: null);
         }
@@ -101,7 +101,7 @@ public static partial class ReportDocumentExporter
     {
         var index = IndexScreenshots(images);
         var written = new HashSet<string>(StringComparer.Ordinal);
-        return ScreenshotReference().Replace(markdown ?? string.Empty, match =>
+        return ScreenshotReference().Replace(BrowserScreenshotMarkdown.Normalize(markdown), match =>
         {
             var name = match.Groups[1].Value;
             if (!index.TryGetValue(name, out var image) || ReadImageBytes(image) is null)

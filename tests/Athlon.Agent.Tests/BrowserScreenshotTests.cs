@@ -273,6 +273,78 @@ public sealed class BrowserScreenshotTests
         Assert.Contains("data:image/png;base64,AQID", assistantEvent, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Assistant_report_reads_saved_frame_from_disk_when_data_url_is_absent()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            Directory.CreateDirectory(root);
+            var path = Path.Combine(root, "browser-frame-disk.png");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            var frame = new ImageAttachment("browser-frame-disk.png", "image/png", LocalPath: path);
+            var assistant = new ChatMessageViewModel(ChatMessage.Create(
+                MessageRole.Assistant,
+                "![首页](screenshot:browser-frame-disk.png)"));
+
+            var json = ChatEventSerializer.SerializeStaticAssistantHtml(assistant, browserScreenshots: [frame]);
+            using var document = JsonDocument.Parse(json);
+            var html = document.RootElement.GetProperty("html").GetString() ?? string.Empty;
+
+            Assert.Contains("data:image/png;base64,AQID", html, StringComparison.Ordinal);
+            Assert.DoesNotContain(root, html, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("![a](screenshot: browser-frame-abc.png)")]
+    [InlineData("![a](<screenshot:browser-frame-abc.png>)")]
+    [InlineData("![a](screenshot:browser-frame-abc.png \"登录页\")")]
+    [InlineData("![a](browser-frame-abc.png)")]
+    [InlineData("![a](C:\\Users\\me\\AppData\\sessions\\s1\\attachments\\browser-frame-abc.png)")]
+    [InlineData("![a](file:///Users/me/sessions/s1/attachments/browser-frame-abc.png)")]
+    public void Assistant_report_accepts_loose_screenshot_citations(string markdown)
+    {
+        var frame = new ImageAttachment("browser-frame-abc.png", "image/png", DataUrl: "data:image/png;base64,AQID");
+
+        var rewritten = BrowserScreenshotMarkdown.Rewrite(markdown, [frame]);
+
+        Assert.Equal("![a](data:image/png;base64,AQID)", rewritten);
+    }
+
+    [Fact]
+    public void Replay_resolves_report_citing_screenshot_from_earlier_turn()
+    {
+        var image = new ImageAttachment(
+            "browser-frame-abc.png",
+            "image/png",
+            DataUrl: "data:image/png;base64,AQID");
+        var call = new AgentToolCall("call-shot", "browser_screenshot", ToolCallArguments.Empty);
+        var content = AgentRuntime.FormatToolResult(
+            call,
+            ToolResult.Success("Captured Browser tab", "screenshot_file: browser-frame-abc.png"));
+        var messages = new List<ChatMessageViewModel>
+        {
+            new(ChatMessage.Create(MessageRole.User, "打开登录页")),
+            new(ChatMessage.Create(MessageRole.Tool, content, imageAttachments: [image])),
+            new(ChatMessage.Create(MessageRole.Assistant, "已打开")),
+            new(ChatMessage.Create(MessageRole.User, "写一份报告")),
+            new(ChatMessage.Create(
+                MessageRole.Assistant,
+                "![登录页](screenshot:browser-frame-abc.png)"))
+        };
+
+        var events = ChatEventSerializer.BuildReplayEvents(messages, showToolCalls: true);
+        var report = Assert.Single(events, json =>
+            json.Contains("STATIC_ASSISTANT_HTML", StringComparison.Ordinal)
+            && json.Contains("登录页", StringComparison.Ordinal));
+        Assert.Contains("data:image/png;base64,AQID", report, StringComparison.Ordinal);
+    }
+
     private static IEnumerable<ChatMessage> Shot(string id, string toolName, string fileName, string dataUrl)
     {
         var call = new AgentToolCall(id, toolName, ToolCallArguments.Empty);
