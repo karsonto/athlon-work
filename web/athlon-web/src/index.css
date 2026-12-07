@@ -1,12 +1,80 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-raised: var(--surface-raised);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-fg: var(--brand-fg);
+
+  --animate-fade-in: fade-in 180ms ease-out;
+  --animate-toast-in: toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-typing: typing 1.2s ease-in-out infinite;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes typing {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
 :root {
   color-scheme: light;
+  --app-bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-raised: #ffffff;
+  --line: #e4e7ec;
+  --fg: #0f172a;
+  --fg-muted: #5b6475;
+  --fg-subtle: #98a1b2;
+  --brand: #0284c7;
+  --brand-hover: #0369a1;
+  --brand-soft: rgba(2, 132, 199, 0.08);
+  --brand-fg: #0369a1;
+
   font-family:
     "Inter",
     "Segoe UI",
@@ -24,6 +92,27 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+.dark {
+  color-scheme: dark;
+  --app-bg: #0f0f11;
+  --surface: #17171a;
+  --surface-2: #222226;
+  --surface-raised: #1d1d21;
+  --line: #2a2a2f;
+  --fg: #f4f4f5;
+  --fg-muted: #a1a1aa;
+  --fg-subtle: #6b6b74;
+  --brand: #0ea5e9;
+  --brand-hover: #38bdf8;
+  --brand-soft: rgba(14, 165, 233, 0.14);
+  --brand-fg: #7dd3fc;
+}
+
+.prose blockquote p:first-of-type::before,
+.prose blockquote p:last-of-type::after {
+  content: none;
+}
+
 html,
 body,
 #root {
@@ -33,11 +122,8 @@ body,
 body {
   margin: 0;
   min-width: 320px;
-  background: #f1f5f9;
-}
-
-.dark {
-  color-scheme: dark;
+  background: var(--app-bg);
+  color: var(--fg);
 }
 
 button,
@@ -62,6 +148,10 @@ textarea {
 ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.45);
   background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.7);
 }

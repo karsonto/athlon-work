@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, PlugZap } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { AppHeader } from "./components/AppHeader";
 import { ChatPane } from "./components/ChatPane";
 import { Composer } from "./components/Composer";
-import { VllmMetricsDashboard } from "./components/VllmMetricsDashboard";
 import { EmptyConversation } from "./components/EmptyConversation";
 import { Modal } from "./components/Modal";
 import { Sidebar } from "./components/Sidebar";
@@ -16,7 +15,6 @@ import {
 } from "./lib/file-extract";
 import { createId } from "./lib/id";
 import {
-  clearHistoryStorage,
   loadDocumentParseMode,
   clearSettingsStorage,
   loadHistory,
@@ -35,6 +33,10 @@ import type {
   MessagePart,
   ViewMode,
 } from "./types";
+
+const VllmMetricsDashboard = lazy(() =>
+  import("./components/VllmMetricsDashboard").then((module) => ({ default: module.VllmMetricsDashboard })),
+);
 
 const SYSTEM_PROMPT = `
 你是 Athlon，面向团队内部研发、运维、文档和知识分析场景的 AI 协作助手。
@@ -56,6 +58,30 @@ const SYSTEM_PROMPT = `
 `;
 
 const THEME_STORAGE_KEY = "athlonThemeMode";
+const HISTORY_LIMIT = 50;
+const NOTIFICATION_DURATION_MS = 2500;
+
+const INPUT_CLASS =
+  "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-fg outline-none transition placeholder:text-fg-subtle focus:border-brand/60 focus:ring-4 focus:ring-brand/10";
+const LABEL_CLASS = "mb-1.5 block text-sm font-medium text-fg";
+const SECONDARY_BUTTON_CLASS =
+  "rounded-xl border border-line px-4 py-2 text-sm font-medium text-fg transition hover:bg-surface-2";
+const PRIMARY_BUTTON_CLASS =
+  "rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-hover";
+const DANGER_BUTTON_CLASS =
+  "rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-rose-700";
+
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
+interface NotificationState {
+  id: number;
+  text: string;
+}
 
 function createMessage(
   role: ChatMessage["role"],
@@ -211,10 +237,16 @@ async function readAttachmentsWithMode(
   }
 }
 
+function mergeHistory(current: ConversationHistoryItem[], loaded: ConversationHistoryItem[]) {
+  const seen = new Set(current.map((item) => item.id));
+  return [...current, ...loaded.filter((item) => !seen.has(item.id))].slice(0, HISTORY_LIMIT);
+}
+
 export default function App() {
-  const [viewMode, setViewMode] = useState<ViewMode>("home");
+  const [viewMode, setViewMode] = useState<ViewMode>("chat");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [history, setHistory] = useState<ConversationHistoryItem[]>(() => loadHistory());
+  const [history, setHistory] = useState<ConversationHistoryItem[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     try {
@@ -244,10 +276,10 @@ export default function App() {
   const [isReadingAttachments, setIsReadingAttachments] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [notification, setNotification] = useState("");
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+  const [notification, setNotification] = useState<NotificationState | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const notificationTimerRef = useRef<number | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
   const activeRequestControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -260,18 +292,6 @@ export default function App() {
     }
   }, [isDarkMode]);
 
-  const scrollChatToBottom = () => {
-    const viewport = viewportRef.current;
-    if (!viewport) {
-      return;
-    }
-
-    viewport.scrollTo({
-      top: viewport.scrollHeight,
-      behavior: "auto",
-    });
-  };
-
   useEffect(() => {
     const onFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -283,25 +303,6 @@ export default function App() {
     };
   }, []);
 
-  useLayoutEffect(() => {
-    if (!viewportRef.current || viewMode !== "chat") {
-      return;
-    }
-
-    scrollChatToBottom();
-    const frameId = window.requestAnimationFrame(() => {
-      scrollChatToBottom();
-    });
-    const timeoutId = window.setTimeout(() => {
-      scrollChatToBottom();
-    }, 80);
-
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(timeoutId);
-    };
-  }, [messages, viewMode]);
-
   useEffect(() => {
     return () => {
       if (notificationTimerRef.current) {
@@ -309,6 +310,41 @@ export default function App() {
       }
     };
   }, []);
+
+  const showNotification = useCallback((text: string) => {
+    setNotification({ id: Date.now(), text });
+    if (notificationTimerRef.current) {
+      window.clearTimeout(notificationTimerRef.current);
+    }
+    notificationTimerRef.current = window.setTimeout(() => {
+      setNotification(null);
+    }, NOTIFICATION_DURATION_MS);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadHistory().then((loaded) => {
+      if (cancelled) {
+        return;
+      }
+      setHistory((current) => (current.length > 0 ? mergeHistory(current, loaded) : loaded));
+      setHistoryLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!historyLoaded) {
+      return;
+    }
+    saveHistory(history).then((ok) => {
+      if (!ok) {
+        showNotification("历史记录保存失败，可能是附件内容过大");
+      }
+    });
+  }, [history, historyLoaded, showNotification]);
 
   const canSend = useMemo(() => {
     return (
@@ -320,17 +356,7 @@ export default function App() {
   const hasUserMessage = useMemo(() => {
     return messages.some((message) => message.role === "user");
   }, [messages]);
-  const isEmptyConversation = viewMode === "chat" && currentHistoryId === null && !hasUserMessage;
-
-  const showNotification = (message: string) => {
-    setNotification(message);
-    if (notificationTimerRef.current) {
-      window.clearTimeout(notificationTimerRef.current);
-    }
-    notificationTimerRef.current = window.setTimeout(() => {
-      setNotification("");
-    }, 2500);
-  };
+  const isEmptyConversation = viewMode === "chat" && !hasUserMessage;
 
   const persistConversation = (
     nextMessages: ChatMessage[],
@@ -352,21 +378,7 @@ export default function App() {
     };
 
     setCurrentHistoryId(historyId);
-    setHistory((prev) => {
-      const existingIndex = prev.findIndex((entry) => entry.id === historyId);
-      const next = [...prev];
-
-      if (existingIndex >= 0) {
-        next.splice(existingIndex, 1);
-      }
-
-      next.unshift(item);
-      const limited = next.slice(0, 5);
-      if (!saveHistory(limited)) {
-        showNotification("历史记录保存失败，可能是附件内容过大");
-      }
-      return limited;
-    });
+    setHistory((prev) => [item, ...prev.filter((entry) => entry.id !== historyId)].slice(0, HISTORY_LIMIT));
   };
 
   const resetComposer = () => {
@@ -388,19 +400,7 @@ export default function App() {
     setPendingDocumentFiles([]);
   };
 
-  const handleShowHome = () => {
-    if (messages.length > 0 && viewMode === "chat") {
-      persistConversation(messages, { keepCurrentId: true });
-    }
-    setViewMode("home");
-  };
-
   const handleUseExample = (prompt: string) => {
-    if (viewMode === "home") {
-      openNewConversation(prompt);
-      return;
-    }
-
     setViewMode("chat");
     setDraft(prompt);
   };
@@ -499,36 +499,35 @@ export default function App() {
   };
 
   const handleDeleteHistory = (id: string) => {
-    if (!window.confirm("确定要删除这条历史记录吗？")) {
-      return;
-    }
-
-    setHistory((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      if (!saveHistory(next)) {
-        showNotification("历史记录保存失败");
-      }
-      return next;
+    const target = history.find((item) => item.id === id);
+    setConfirmRequest({
+      title: "删除对话",
+      message: `确定要删除「${target?.title ?? "这条对话"}」吗？`,
+      confirmLabel: "删除",
+      onConfirm: () => {
+        setHistory((prev) => prev.filter((item) => item.id !== id));
+        if (currentHistoryId === id) {
+          setCurrentHistoryId(null);
+          setMessages([]);
+          setViewMode("chat");
+        }
+      },
     });
-
-    if (currentHistoryId === id) {
-      setCurrentHistoryId(null);
-      setMessages([]);
-      setViewMode("home");
-    }
   };
 
   const handleClearHistory = () => {
-    if (!window.confirm("确定要清空所有历史记录吗？此操作无法撤销。")) {
-      return;
-    }
-
-    setHistory([]);
-    setCurrentHistoryId(null);
-    setMessages([]);
-    setViewMode("home");
-    clearHistoryStorage();
-    showNotification("历史记录已清空");
+    setConfirmRequest({
+      title: "清空历史记录",
+      message: "确定要清空所有历史记录吗？此操作无法撤销。",
+      confirmLabel: "全部清空",
+      onConfirm: () => {
+        setHistory([]);
+        setCurrentHistoryId(null);
+        setMessages([]);
+        setViewMode("chat");
+        showNotification("历史记录已清空");
+      },
+    });
   };
 
   const handleStop = () => {
@@ -595,39 +594,61 @@ export default function App() {
       return;
     }
 
-    if (viewMode === "home") {
-      openNewConversation();
-    }
-
-    const outgoingMessages: ChatMessage[] = [];
-    if (trimmedDraft || mergedAttachments.length > 0) {
-      outgoingMessages.push(
-        createMessage(
-          "user",
-          trimmedDraft,
-          mergedAttachments,
-          hadPendingDocs ? documentParseMode : undefined,
-        ),
-      );
-    }
+    const outgoingMessages: ChatMessage[] = [
+      createMessage(
+        "user",
+        trimmedDraft,
+        mergedAttachments,
+        hadPendingDocs ? documentParseMode : undefined,
+      ),
+    ];
 
     const assistantMessage = createMessage("assistant", "");
-    const previousMessages = messages;
-    const requestMessages = [...previousMessages, ...outgoingMessages];
-    const nextMessages = [...requestMessages, assistantMessage];
+    const requestMessages = [...messages, ...outgoingMessages];
     const controller = new AbortController();
 
     activeRequestControllerRef.current = controller;
 
     setViewMode("chat");
-    setMessages(nextMessages);
+    setMessages([...requestMessages, assistantMessage]);
     resetComposer();
     setIsSending(true);
 
     const enableThinkingSnapshot = deepThinkEnabled;
     let assistantContent = "";
     let assistantReasoning = "";
+    let pendingFrame = 0;
     const responseStartedAt = performance.now();
+
+    const flushStream = () => {
+      pendingFrame = 0;
+      setMessages((prev) =>
+        prev.map((message) =>
+          message.id === assistantMessage.id
+            ? { ...message, content: assistantContent, reasoning: assistantReasoning || undefined }
+            : message,
+        ),
+      );
+    };
+    const scheduleFlush = () => {
+      if (!pendingFrame) {
+        pendingFrame = window.requestAnimationFrame(flushStream);
+      }
+    };
+    const finish = (content: string) => {
+      if (pendingFrame) {
+        window.cancelAnimationFrame(pendingFrame);
+        pendingFrame = 0;
+      }
+      const finalMessages = requestMessages.concat({
+        ...assistantMessage,
+        content,
+        reasoning: assistantReasoning.trim() ? assistantReasoning : undefined,
+        responseTimeMs: Math.round(performance.now() - responseStartedAt),
+      });
+      setMessages(finalMessages);
+      persistConversation(finalMessages, { keepCurrentId: true });
+    };
 
     try {
       await streamChatCompletion(
@@ -636,62 +657,26 @@ export default function App() {
         {
           onChunk: (chunk) => {
             assistantContent += chunk;
-            setMessages((prev) =>
-              prev.map((message) =>
-                message.id === assistantMessage.id
-                  ? { ...message, content: assistantContent, reasoning: assistantReasoning || undefined }
-                  : message,
-              ),
-            );
+            scheduleFlush();
           },
           onReasoningChunk: (chunk) => {
             assistantReasoning += chunk;
-            setMessages((prev) =>
-              prev.map((message) =>
-                message.id === assistantMessage.id
-                  ? { ...message, reasoning: assistantReasoning, content: assistantContent }
-                  : message,
-              ),
-            );
+            scheduleFlush();
           },
         },
         controller.signal,
         enableThinkingSnapshot,
       );
-
-      const responseTimeMs = Math.round(performance.now() - responseStartedAt);
-      const finalMessages = requestMessages.concat({
-        ...assistantMessage,
-        content: assistantContent,
-        reasoning: assistantReasoning.trim() ? assistantReasoning : undefined,
-        responseTimeMs,
-      });
-      setMessages(finalMessages);
-      persistConversation(finalMessages, { keepCurrentId: true });
+      finish(assistantContent);
     } catch (error) {
-      const responseTimeMs = Math.round(performance.now() - responseStartedAt);
       if (isAbortError(error)) {
-        const finalMessages = requestMessages.concat({
-          ...assistantMessage,
-          content: buildStoppedAssistantContent(assistantContent),
-          reasoning: assistantReasoning.trim() ? assistantReasoning : undefined,
-          responseTimeMs,
-        });
-        setMessages(finalMessages);
-        persistConversation(finalMessages, { keepCurrentId: true });
+        finish(buildStoppedAssistantContent(assistantContent));
         return;
       }
 
       console.error("请求失败:", error);
       const errorText = error instanceof Error ? error.message : "未知错误";
-      const finalMessages = requestMessages.concat({
-        ...assistantMessage,
-        content: `请求失败: ${errorText}`,
-        reasoning: assistantReasoning.trim() ? assistantReasoning : undefined,
-        responseTimeMs,
-      });
-      setMessages(finalMessages);
-      persistConversation(finalMessages, { keepCurrentId: true });
+      finish(`请求失败: ${errorText}`);
     } finally {
       if (activeRequestControllerRef.current === controller) {
         activeRequestControllerRef.current = null;
@@ -743,8 +728,36 @@ export default function App() {
     showNotification("已恢复默认设置");
   };
 
+  const composerProps = {
+    draft,
+    attachments,
+    pendingDocuments: pendingDocumentFiles,
+    documentParseMode,
+    isSending,
+    isReadingAttachments,
+    disabled: !canSend,
+    onDraftChange: setDraft,
+    onDocumentParseModeChange: handleDocumentParseModeChange,
+    onSend: handleSend,
+    onStop: handleStop,
+    onSelectFiles: handleSelectFiles,
+    onRemoveFile: (id: string) => {
+      setAttachments((prev) => prev.filter((file) => file.id !== id));
+    },
+    onRemovePendingDocument: (id: string) => {
+      setPendingDocumentFiles((prev) => prev.filter((item) => item.id !== id));
+    },
+    deepThinkEnabled,
+    onDeepThinkChange: setDeepThinkEnabled,
+  };
+
+  const hasApiKey = Boolean(settings.apiKey.trim());
+  const modelLabel = hasApiKey || !isAgentHostedPage() ? settings.model : "Athlon Agent";
+  const apiStatus = hasApiKey ? "API 已配置" : isAgentHostedPage() ? "使用 Agent 模型" : "未配置 API Key";
+  const apiReady = hasApiKey || isAgentHostedPage();
+
   return (
-    <div className="flex h-screen flex-col bg-slate-100 text-slate-900 dark:bg-[#101012] dark:text-slate-100">
+    <div className="flex h-screen flex-col bg-app text-fg">
       <AppHeader
         isFullscreen={isFullscreen}
         isDarkMode={isDarkMode}
@@ -757,7 +770,6 @@ export default function App() {
           viewMode={viewMode}
           history={history}
           currentHistoryId={currentHistoryId}
-          onShowHome={handleShowHome}
           onNewConversation={() => openNewConversation()}
           onOpenSettings={handleOpenSettings}
           onOpenHelp={() => setHelpOpen(true)}
@@ -766,91 +778,39 @@ export default function App() {
           onDeleteHistory={handleDeleteHistory}
         />
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="flex min-h-0 flex-1">
-            {viewMode === "vllm" ? (
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {viewMode === "vllm" ? (
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center text-fg-muted">
+                  <Loader2 className="animate-spin" size={20} />
+                </div>
+              }
+            >
               <VllmMetricsDashboard apiUrl={settings.apiUrl} apiKey={settings.apiKey} />
-            ) : isEmptyConversation ? (
-              <EmptyConversation
-                draft={draft}
-                attachments={attachments}
-                pendingDocuments={pendingDocumentFiles}
-                documentParseMode={documentParseMode}
-                isSending={isSending}
-                isReadingAttachments={isReadingAttachments}
-                disabled={!canSend}
-                onDraftChange={setDraft}
-                onDocumentParseModeChange={handleDocumentParseModeChange}
-                onSend={handleSend}
-                onStop={handleStop}
-                onSelectFiles={handleSelectFiles}
-                onRemoveFile={(id) => {
-                  setAttachments((prev) => prev.filter((file) => file.id !== id));
-                }}
-                onRemovePendingDocument={(id) => {
-                  setPendingDocumentFiles((prev) => prev.filter((item) => item.id !== id));
-                }}
-                deepThinkEnabled={deepThinkEnabled}
-                onDeepThinkChange={setDeepThinkEnabled}
-              />
-            ) : (
-              <ChatPane
-                viewMode={viewMode}
-                messages={messages}
-                isSending={isSending}
-                onCopyNotice={showNotification}
-                onUseExample={handleUseExample}
-                onStartConversation={() => openNewConversation()}
-                scrollRef={viewportRef}
-              />
-            )}
-          </div>
-
-          {viewMode === "chat" && !isEmptyConversation ? (
-            <div className="shrink-0 border-t border-slate-200 bg-white/90 px-5 py-4 dark:border-zinc-800 dark:bg-[#101012]">
-              <Composer
-                variant="hero"
-                draft={draft}
-                attachments={attachments}
-                pendingDocuments={pendingDocumentFiles}
-                documentParseMode={documentParseMode}
-                isSending={isSending}
-                isReadingAttachments={isReadingAttachments}
-                disabled={!canSend}
-                onDraftChange={setDraft}
-                onDocumentParseModeChange={handleDocumentParseModeChange}
-                onSend={handleSend}
-                onStop={handleStop}
-                onSelectFiles={handleSelectFiles}
-                onRemoveFile={(id) => {
-                  setAttachments((prev) => prev.filter((file) => file.id !== id));
-                }}
-                onRemovePendingDocument={(id) => {
-                  setPendingDocumentFiles((prev) => prev.filter((item) => item.id !== id));
-                }}
-                deepThinkEnabled={deepThinkEnabled}
-                onDeepThinkChange={setDeepThinkEnabled}
-              />
-            </div>
-          ) : null}
-
-          {viewMode === "chat" ? (
-            <div className="shrink-0 flex items-center justify-between border-t border-slate-200 bg-white px-5 py-3 text-xs text-slate-500 dark:border-zinc-800 dark:bg-[#18181b] dark:text-zinc-400">
-              <div className="flex items-center gap-2">
-                <PlugZap size={14} />
-                模型: {settings.apiKey.trim() || !isAgentHostedPage() ? settings.model : "Athlon Agent"}
+            </Suspense>
+          ) : isEmptyConversation ? (
+            <EmptyConversation {...composerProps} onUseExample={handleUseExample} />
+          ) : (
+            <>
+              <ChatPane messages={messages} isSending={isSending} onCopyNotice={showNotification} />
+              <div className="shrink-0 px-6 pb-3 pt-1">
+                <Composer {...composerProps} />
+                <div className="mx-auto mt-2 flex max-w-3xl items-center justify-center gap-1.5 text-[11px] text-fg-subtle">
+                  <span
+                    className={["h-1.5 w-1.5 rounded-full", apiReady ? "bg-emerald-500" : "bg-amber-500"].join(" ")}
+                    aria-hidden
+                  />
+                  <span>{modelLabel}</span>
+                  <span aria-hidden>·</span>
+                  <span>{apiStatus}</span>
+                  <span aria-hidden>·</span>
+                  <span>AI 生成内容仅供参考</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 size={14} className="text-emerald-500" />
-                {settings.apiKey.trim()
-                  ? "API 已配置"
-                  : isAgentHostedPage()
-                    ? "使用 Athlon Agent 模型"
-                    : "未配置 API Key"}
-              </div>
-            </div>
-          ) : null}
-        </div>
+            </>
+          )}
+        </main>
       </div>
 
       <Modal
@@ -858,39 +818,33 @@ export default function App() {
         title="帮助文档"
         onClose={() => setHelpOpen(false)}
         footer={
-          <button
-            type="button"
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 dark:bg-zinc-700 dark:hover:bg-zinc-600"
-            onClick={() => setHelpOpen(false)}
-          >
-            关闭
+          <button type="button" className={PRIMARY_BUTTON_CLASS} onClick={() => setHelpOpen(false)}>
+            知道了
           </button>
         }
       >
-        <h3 className="mb-3 text-base font-semibold text-slate-900 dark:text-zinc-100">基本使用说明</h3>
-        <p><strong>1. 开始对话</strong></p>
-        <p>点击“新对话”后，在居中输入框中输入第一条消息；发送后输入框会固定到底部。按 Enter 发送，Shift + Enter 换行。</p>
-        <p><strong>2. 文件上传</strong></p>
-        <p>支持拖拽或点击选择代码、文本与 YAML（.yml / .yaml）、图片、PDF、Word、Excel/CSV 和 PPTX 文件。上传文档后会出现“纯文本”“智能补图”“全部页图”三档策略（图片等非文档附件仍会立即解析预览）；点击发送时才会按当前所选模式解析文档并一并发出。纯文本只提正文，智能补图会补充关键图片，全部页图更适合扫描件或图片主导文档；老式 PPT 文件会提示先转换为 PPTX。</p>
-        <p><strong>3. DeepThink</strong></p>
-        <p>输入区可开启 DeepThink：请求会携带 enable_thinking（关闭时为 false，开启时为 true）。开启且模型支持时，助手气泡上方会出现可折叠的「思维链」区域展示流式 reasoning；回复结束后默认收起，可点击再次展开。</p>
-        <p><strong>4. 历史记录</strong></p>
-        <p>每段包含用户消息的会话都会自动保存到浏览器本地，你可以在左侧继续查看、加载或删除。</p>
-        <p><strong>5. 代码复制</strong></p>
-        <p>AI 回复中的代码块支持一键复制，复制成功后会显示短暂提示。</p>
-        <p><strong>6. 预设示例</strong></p>
-        <p>首页保留了几个常见提问示例，方便快速开始。</p>
-        <p><strong>7. 监控指标</strong></p>
-        <p>
-          侧栏「监控指标」可打开监控页：指标地址与「设置」中的 API 地址同主机与端口，自动请求{" "}
-          <code className="rounded bg-slate-100 px-1 dark:bg-zinc-800">/metrics</code>（例如 API 为
-          http://host:8088/v1/chat/completions 时，指标为 http://host:8088/metrics）。浏览器直连常遇
-          CORS；本地开发可在 report/html/.env.local 中设置
-          VITE_VLLM_METRICS_PROXY_TARGET 为后端服务或网关基址（不含 /metrics），并将浏览器
-          localStorage 键 <code className="rounded bg-slate-100 px-1 dark:bg-zinc-800">athlonVllmUseDevProxy</code>{" "}
-          设为 <code className="rounded bg-slate-100 px-1 dark:bg-zinc-800">1</code>，由开发服同源转发
-          /__vllm_metrics；生产环境需由网关同源暴露或放行 Origin。
-        </p>
+        <div className="space-y-4 [&_strong]:text-fg">
+          <section>
+            <p><strong>开始对话</strong></p>
+            <p>在居中输入框中输入第一条消息；发送后输入框会固定到底部。按 Enter 发送，Shift + Enter 换行。</p>
+          </section>
+          <section>
+            <p><strong>文件上传</strong></p>
+            <p>支持拖拽或点击选择代码、文本与 YAML（.yml / .yaml）、图片、PDF、Word、Excel/CSV 和 PPTX 文件。上传文档后会出现“纯文本”“智能补图”“全部页图”三档策略（图片等非文档附件仍会立即解析预览）；点击发送时才会按当前所选模式解析文档并一并发出。纯文本只提正文，智能补图会补充关键图片，全部页图更适合扫描件或图片主导文档；老式 PPT 文件会提示先转换为 PPTX。</p>
+          </section>
+          <section>
+            <p><strong>DeepThink</strong></p>
+            <p>输入区可开启 DeepThink：请求会携带 enable_thinking（关闭时为 false，开启时为 true）。开启且模型支持时，回复上方会出现可折叠的「思维链」区域展示流式 reasoning；回复结束后默认收起，可点击再次展开。</p>
+          </section>
+          <section>
+            <p><strong>历史记录</strong></p>
+            <p>每段包含用户消息的会话都会自动保存到浏览器本地（最多 {HISTORY_LIMIT} 条），你可以在左侧继续查看、加载或删除。</p>
+          </section>
+          <section>
+            <p><strong>复制</strong></p>
+            <p>代码块右上角可一键复制；鼠标悬停在回复上时，下方会出现复制整条回复的按钮。</p>
+          </section>
+        </div>
       </Modal>
 
       <Modal
@@ -899,25 +853,13 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         footer={
           <>
-            <button
-              type="button"
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              onClick={handleResetSettings}
-            >
+            <button type="button" className={`${SECONDARY_BUTTON_CLASS} mr-auto`} onClick={handleResetSettings}>
               重置默认
             </button>
-            <button
-              type="button"
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              onClick={() => setSettingsOpen(false)}
-            >
+            <button type="button" className={SECONDARY_BUTTON_CLASS} onClick={() => setSettingsOpen(false)}>
               取消
             </button>
-            <button
-              type="button"
-              className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 dark:bg-blue-600 dark:hover:bg-blue-500"
-              onClick={handleSaveSettings}
-            >
+            <button type="button" className={PRIMARY_BUTTON_CLASS} onClick={handleSaveSettings}>
               保存设置
             </button>
           </>
@@ -925,10 +867,10 @@ export default function App() {
       >
         <div className="space-y-4">
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-zinc-300">API 地址</span>
+            <span className={LABEL_CLASS}>API 地址</span>
             <input
               type="text"
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-blue-400 dark:focus:ring-blue-500/20"
+              className={INPUT_CLASS}
               value={draftSettings.apiUrl}
               onChange={(event) =>
                 setDraftSettings((prev) => ({ ...prev, apiUrl: event.target.value }))
@@ -937,26 +879,26 @@ export default function App() {
           </label>
 
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-zinc-300">API Key</span>
+            <span className={LABEL_CLASS}>API Key</span>
             <input
               type="password"
               placeholder="留空则使用 Athlon Agent 的模型"
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-blue-400 dark:focus:ring-blue-500/20"
+              className={INPUT_CLASS}
               value={draftSettings.apiKey}
               onChange={(event) =>
                 setDraftSettings((prev) => ({ ...prev, apiKey: event.target.value }))
               }
             />
-            <p className="mt-2 text-xs text-slate-500 dark:text-zinc-500">
+            <p className="mt-1.5 text-xs text-fg-subtle">
               填写后会以 Bearer 方式发到上面的 API 地址。留空时，从 Athlon Agent 打开的页面会使用 Agent 已配置的模型，不再单独填写密钥。
             </p>
           </label>
 
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-zinc-300">模型名称</span>
+            <span className={LABEL_CLASS}>模型名称</span>
             <input
               type="text"
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-blue-400 dark:focus:ring-blue-500/20"
+              className={INPUT_CLASS}
               value={draftSettings.model}
               onChange={(event) =>
                 setDraftSettings((prev) => ({ ...prev, model: event.target.value }))
@@ -966,13 +908,13 @@ export default function App() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block">
-              <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-zinc-300">Temperature</span>
+              <span className={LABEL_CLASS}>Temperature</span>
               <input
                 type="number"
                 min={0}
                 max={1}
                 step={0.1}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-blue-400 dark:focus:ring-blue-500/20"
+                className={INPUT_CLASS}
                 value={draftSettings.temperature}
                 onChange={(event) =>
                   setDraftSettings((prev) => ({
@@ -984,10 +926,10 @@ export default function App() {
             </label>
 
             <label className="block">
-              <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-zinc-300">Max Tokens</span>
+              <span className={LABEL_CLASS}>Max Tokens</span>
               <input
                 type="number"
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-sky-300 focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-blue-400 dark:focus:ring-blue-500/20"
+                className={INPUT_CLASS}
                 value={draftSettings.maxTokens}
                 onChange={(event) =>
                   setDraftSettings((prev) => ({
@@ -1001,9 +943,40 @@ export default function App() {
         </div>
       </Modal>
 
+      <Modal
+        open={confirmRequest !== null}
+        size="sm"
+        title={confirmRequest?.title ?? ""}
+        onClose={() => setConfirmRequest(null)}
+        footer={
+          <>
+            <button type="button" className={SECONDARY_BUTTON_CLASS} onClick={() => setConfirmRequest(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className={DANGER_BUTTON_CLASS}
+              autoFocus
+              onClick={() => {
+                confirmRequest?.onConfirm();
+                setConfirmRequest(null);
+              }}
+            >
+              {confirmRequest?.confirmLabel}
+            </button>
+          </>
+        }
+      >
+        <p>{confirmRequest?.message}</p>
+      </Modal>
+
       {notification ? (
-        <div className="pointer-events-none fixed right-5 top-5 z-[60] rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl">
-          {notification}
+        <div
+          key={notification.id}
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-4 z-[80] max-w-[min(90vw,480px)] -translate-x-1/2 animate-toast-in rounded-xl bg-zinc-900/95 px-4 py-2.5 text-sm text-white shadow-xl ring-1 ring-white/10 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {notification.text}
         </div>
       ) : null}
     </div>

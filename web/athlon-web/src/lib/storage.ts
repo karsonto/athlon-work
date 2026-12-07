@@ -10,19 +10,78 @@ import type {
 const HISTORY_KEY = "conversationHistoryList";
 const SETTINGS_KEY = "appSettings";
 const DOCUMENT_PARSE_MODE_KEY = "documentParseMode";
+const DB_NAME = "athlon-web";
+const DB_STORE = "kv";
 
-export function loadHistory(): ConversationHistoryItem[] {
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("IndexedDB 不可用"));
+        return;
+      }
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore(DB_STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch((error) => {
+      dbPromise = null;
+      throw error;
+    });
+  }
+  return dbPromise;
+}
+
+async function idbRequest<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openDb();
+  return new Promise<T>((resolve, reject) => {
+    const transaction = db.transaction(DB_STORE, mode);
+    const request = run(transaction.objectStore(DB_STORE));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onerror = () => reject(transaction.error ?? request.error);
+    transaction.onabort = () => reject(transaction.error ?? request.error);
+  });
+}
+
+function readLegacyHistory(): unknown {
+  const raw = window.localStorage.getItem(HISTORY_KEY);
+  return raw ? JSON.parse(raw) : undefined;
+}
+
+export async function loadHistory(): Promise<ConversationHistoryItem[]> {
   try {
-    const raw = window.localStorage.getItem(HISTORY_KEY);
-    if (!raw) {
+    let stored = await idbRequest<unknown>("readonly", (store) => store.get(HISTORY_KEY));
+    if (stored === undefined) {
+      const legacy = readLegacyHistory();
+      if (legacy !== undefined) {
+        await idbRequest("readwrite", (store) => store.put(legacy, HISTORY_KEY));
+        window.localStorage.removeItem(HISTORY_KEY);
+        stored = legacy;
+      }
+    }
+    return normalizeHistory(stored);
+  } catch (error) {
+    console.error("从 IndexedDB 加载历史记录失败，回退到 localStorage:", error);
+    try {
+      return normalizeHistory(readLegacyHistory());
+    } catch (legacyError) {
+      console.error("加载历史记录失败:", legacyError);
       return [];
     }
+  }
+}
 
-    const parsed = JSON.parse(raw) as ConversationHistoryItem[];
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
+function normalizeHistory(value: unknown): ConversationHistoryItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
 
+  const parsed = value as ConversationHistoryItem[];
+  try {
     return parsed
       .map((item) => ({
         ...item,
@@ -100,7 +159,13 @@ function normalizeDocumentParseMode(value: unknown): DocumentParseMode | undefin
     : undefined;
 }
 
-export function saveHistory(history: ConversationHistoryItem[]) {
+export async function saveHistory(history: ConversationHistoryItem[]): Promise<boolean> {
+  try {
+    await idbRequest("readwrite", (store) => store.put(history, HISTORY_KEY));
+    return true;
+  } catch (error) {
+    console.error("保存历史记录到 IndexedDB 失败，回退到 localStorage:", error);
+  }
   try {
     window.localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     return true;
@@ -108,10 +173,6 @@ export function saveHistory(history: ConversationHistoryItem[]) {
     console.error("保存历史记录失败:", error);
     return false;
   }
-}
-
-export function clearHistoryStorage() {
-  window.localStorage.removeItem(HISTORY_KEY);
 }
 
 export function loadSettings(): AppSettings {

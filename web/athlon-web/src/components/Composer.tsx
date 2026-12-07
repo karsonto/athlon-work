@@ -1,6 +1,10 @@
-import { Atom, FileImage, FileText, Paperclip, Send, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Atom, FileImage, FileText, Loader2, Paperclip, Upload, X } from "lucide-react";
 import { ACCEPTED_FILE_TYPES } from "../lib/config";
 import type { DocumentParseMode, FileAttachment } from "../types";
+
+const TEXTAREA_MIN_HEIGHT = 28;
+const TEXTAREA_MAX_HEIGHT = 240;
 
 export interface PendingDocumentItem {
   id: string;
@@ -8,7 +12,6 @@ export interface PendingDocumentItem {
 }
 
 interface ComposerProps {
-  variant?: "dock" | "hero";
   draft: string;
   attachments: FileAttachment[];
   pendingDocuments: PendingDocumentItem[];
@@ -16,6 +19,7 @@ interface ComposerProps {
   isSending?: boolean;
   isReadingAttachments?: boolean;
   disabled?: boolean;
+  autoFocus?: boolean;
   onDraftChange: (value: string) => void;
   onDocumentParseModeChange: (value: DocumentParseMode) => void;
   onSend: () => void;
@@ -49,8 +53,14 @@ const DOCUMENT_PARSE_MODE_OPTIONS: Array<{
   },
 ];
 
+function formatFileSize(bytes: number) {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function Composer({
-  variant = "dock",
   draft,
   attachments,
   pendingDocuments,
@@ -58,6 +68,7 @@ export function Composer({
   isSending,
   isReadingAttachments,
   disabled,
+  autoFocus,
   onDraftChange,
   onDocumentParseModeChange,
   onSend,
@@ -68,226 +79,63 @@ export function Composer({
   deepThinkEnabled,
   onDeepThinkChange,
 }: ComposerProps) {
-  const isHero = variant === "hero";
-  const fileInputId = isHero ? "heroFileInput" : "fileInput";
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const [isDragging, setIsDragging] = useState(false);
   const showDocumentParseMode = pendingDocuments.length > 0;
+  const activeParseHint = DOCUMENT_PARSE_MODE_OPTIONS.find((option) => option.value === documentParseMode)?.hint;
 
-  if (isHero) {
-    return (
-      <div className="w-full">
-        <div
-          className="mx-auto max-w-4xl rounded-[1.75rem] border border-slate-200 bg-white/95 p-3 shadow-2xl shadow-sky-100/70 ring-1 ring-white/80 dark:border-zinc-700 dark:bg-[#2a2a2d] dark:shadow-none dark:ring-zinc-800"
-          onDragOver={(event) => {
-            event.preventDefault();
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            onSelectFiles(event.dataTransfer.files);
-          }}
-        >
-          <input
-            id={fileInputId}
-            type="file"
-            multiple
-            accept={ACCEPTED_FILE_TYPES}
-            className="hidden"
-            onChange={(event) => {
-              onSelectFiles(event.target.files);
-              event.currentTarget.value = "";
-            }}
-          />
-
-          {pendingDocuments.length > 0 || attachments.length > 0 ? (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {pendingDocuments.map((item) => (
-                <div
-                  key={item.id}
-                  className="inline-flex items-center gap-2 rounded-full border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-100"
-                >
-                  <FileText size={13} className="text-amber-700 dark:text-amber-300" />
-                  <span className="max-w-44 truncate" title="发送时解析">
-                    {item.file.name}
-                  </span>
-                  <span className="text-[11px] text-amber-800/80 dark:text-amber-200/70">
-                    {(item.file.size / 1024).toFixed(2)} KB · 待解析
-                  </span>
-                  <button
-                    type="button"
-                    className="rounded-full p-1 text-amber-700/70 transition hover:bg-white hover:text-rose-600 dark:text-amber-300 dark:hover:bg-zinc-800 dark:hover:text-rose-400"
-                    onClick={() => onRemovePendingDocument(item.id)}
-                    aria-label={`移除 ${item.file.name}`}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
-              {attachments.map((file) => (
-                <div
-                  key={file.id}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                >
-                  {file.kind === "image" ? (
-                    <FileImage size={13} className="text-slate-400 dark:text-zinc-500" />
-                  ) : (
-                    <FileText size={13} className="text-slate-400 dark:text-zinc-500" />
-                  )}
-                  <span className="max-w-44 truncate">{file.sourceFileName ?? file.name}</span>
-                  <button
-                    type="button"
-                    className="rounded-full p-1 text-slate-400 transition hover:bg-white hover:text-rose-600 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-rose-400"
-                    onClick={() => onRemoveFile(file.id)}
-                    aria-label={`移除 ${file.name}`}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {isReadingAttachments ? (
-            <div className="mb-3 text-xs text-slate-500 dark:text-zinc-400">解析中...</div>
-          ) : null}
-
-          <textarea
-            value={draft}
-            onChange={(event) => {
-              onDraftChange(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (disabled) {
-                return;
-              }
-
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                onSend();
-              }
-            }}
-            placeholder="Message Athlon"
-            className="h-14 w-full resize-none overflow-y-auto bg-transparent px-1 py-1 text-base leading-7 text-slate-800 outline-none placeholder:text-slate-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
-
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className={[
-                  "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 transition",
-                  deepThinkEnabled
-                    ? "bg-sky-600 text-white ring-sky-600 shadow-sm dark:bg-violet-950/80 dark:text-violet-100 dark:ring-violet-500/40"
-                    : "bg-slate-100/90 text-slate-600 ring-slate-200 hover:bg-slate-200/90 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-600 dark:hover:bg-zinc-700",
-                ].join(" ")}
-                aria-pressed={deepThinkEnabled}
-                aria-label={deepThinkEnabled ? "关闭 DeepThink" : "开启 DeepThink"}
-                title="深度思考：请求携带 enable_thinking，并展示模型思维链"
-                onClick={() => onDeepThinkChange(!deepThinkEnabled)}
-              >
-                <Atom size={10} className="shrink-0 opacity-90" aria-hidden />
-                DeepThink
-              </button>
-              {showDocumentParseMode ? (
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  {DOCUMENT_PARSE_MODE_OPTIONS.map((option) => {
-                    const selected = option.value === documentParseMode;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        className={[
-                          "rounded-full px-2.5 py-1 text-xs transition ring-1",
-                          selected
-                            ? "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-400/30"
-                            : "bg-slate-50 text-slate-600 ring-slate-200 hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-100",
-                        ].join(" ")}
-                        onClick={() => onDocumentParseModeChange(option.value)}
-                        aria-pressed={selected}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2">
-              <label
-                htmlFor={fileInputId}
-                className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                aria-label="添加附件"
-                title="添加附件"
-              >
-                <Paperclip size={18} />
-              </label>
-              {isSending ? (
-                <button
-                  type="button"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-rose-500 text-white transition hover:bg-rose-600"
-                  onClick={onStop}
-                  aria-label="暂停当前回复"
-                  title="暂停当前回复"
-                >
-                  <span className="h-3 w-3 rounded-[3px] bg-white" aria-hidden="true" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-sky-600 text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-500"
-                  onClick={onSend}
-                  disabled={disabled}
-                  aria-label="发送"
-                >
-                  <Send size={16} />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+    textarea.style.height = "auto";
+    const nextHeight = Math.min(Math.max(textarea.scrollHeight, TEXTAREA_MIN_HEIGHT), TEXTAREA_MAX_HEIGHT);
+    textarea.style.height = `${nextHeight}px`;
+    textarea.style.overflowY = textarea.scrollHeight > TEXTAREA_MAX_HEIGHT ? "auto" : "hidden";
+  }, [draft]);
 
   return (
-    <div className="border-t border-slate-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-[#101012]">
+    <div className="mx-auto w-full max-w-3xl">
       <div
         className={[
-          "mx-auto",
-          "max-w-4xl",
+          "relative rounded-3xl border bg-surface-raised p-3 shadow-[0_8px_30px_rgba(15,23,42,0.06)] transition dark:shadow-none",
+          isDragging
+            ? "border-brand ring-4 ring-brand/15"
+            : "border-line focus-within:border-brand/50 focus-within:ring-4 focus-within:ring-brand/10",
         ].join(" ")}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          dragDepthRef.current += 1;
+          setIsDragging(true);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+        }}
+        onDragLeave={() => {
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) {
+            setIsDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          dragDepthRef.current = 0;
+          setIsDragging(false);
+          onSelectFiles(event.dataTransfer.files);
+        }}
       >
-        <label
-          htmlFor={fileInputId}
-          className={[
-            "mb-3 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-2.5 text-sm transition",
-            isHero
-              ? "border-slate-200 bg-slate-50/80 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
-              : "border-slate-200 bg-slate-50/80 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700",
-          ].join(" ")}
-          onDragOver={(event) => {
-            event.preventDefault();
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            onSelectFiles(event.dataTransfer.files);
-          }}
-        >
-          <div className="inline-flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-sky-600 shadow-sm ring-1 ring-slate-200">
-              <Paperclip size={15} />
-            </span>
-            <div className="leading-tight">
-              <div className="font-medium text-slate-700">添加附件</div>
-              <div className="text-xs text-slate-500">拖拽到此处或点击选择</div>
-            </div>
+        {isDragging ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-3xl bg-brand-soft text-sm font-medium text-brand-fg backdrop-blur-[1px]">
+            <Upload size={16} />
+            松开即可添加附件
           </div>
-          <div className="hidden rounded-full bg-white px-3 py-1 text-xs text-slate-500 ring-1 ring-slate-200 sm:block">
-            支持代码、文本、图片、PDF、Word、Excel、CSV、PPTX
-          </div>
-        </label>
+        ) : null}
 
         <input
-          id={fileInputId}
+          ref={fileInputRef}
           type="file"
           multiple
           accept={ACCEPTED_FILE_TYPES}
@@ -298,175 +146,152 @@ export function Composer({
           }}
         />
 
-        {showDocumentParseMode ? (
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-            {DOCUMENT_PARSE_MODE_OPTIONS.map((option) => {
-              const selected = option.value === documentParseMode;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={[
-                    "rounded-full px-3 py-1.5 transition ring-1",
-                    selected
-                      ? "bg-sky-600 text-white ring-sky-600"
-                      : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50 hover:text-slate-900",
-                  ].join(" ")}
-                  onClick={() => onDocumentParseModeChange(option.value)}
-                  aria-pressed={selected}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-            <span className="text-slate-500">
-              {DOCUMENT_PARSE_MODE_OPTIONS.find((option) => option.value === documentParseMode)?.hint}
-            </span>
-          </div>
-        ) : null}
-
-        {isReadingAttachments ? (
-          <div className="mb-3 rounded-2xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-700">
-            正在解析附件内容，请稍候...
-          </div>
-        ) : null}
-
-        {pendingDocuments.length > 0 || attachments.length > 0 ? (
-          <div className="mb-3 flex flex-wrap gap-2">
+        {pendingDocuments.length > 0 || attachments.length > 0 || isReadingAttachments ? (
+          <div className="mb-2 flex flex-wrap gap-2 px-1">
             {pendingDocuments.map((item) => (
               <div
                 key={item.id}
-                className="inline-flex items-center gap-2 rounded-full border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-100"
+                className="group inline-flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/80 py-1.5 pl-2.5 pr-1.5 text-xs text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-100"
+                title="发送时按所选模式解析"
               >
-                <FileText size={13} className="text-amber-700 dark:text-amber-300" />
-                <span className="max-w-48 truncate" title="发送时解析">
-                  {item.file.name}
-                </span>
-                <span className="text-xs text-amber-800/80 dark:text-amber-200/70">
-                  {(item.file.size / 1024).toFixed(2)} KB · 待解析
+                <FileText size={14} className="shrink-0 text-amber-600 dark:text-amber-300" />
+                <span className="max-w-44 truncate font-medium">{item.file.name}</span>
+                <span className="text-[11px] text-amber-800/70 dark:text-amber-200/60">
+                  {formatFileSize(item.file.size)} · 待解析
                 </span>
                 <button
                   type="button"
-                  className="rounded-full p-1 text-amber-700/70 transition hover:bg-white hover:text-rose-600 dark:text-amber-300 dark:hover:bg-zinc-800 dark:hover:text-rose-400"
+                  className="rounded-md p-0.5 text-amber-700/60 transition hover:bg-amber-100 hover:text-rose-600 dark:text-amber-300/70 dark:hover:bg-amber-500/20 dark:hover:text-rose-400"
                   onClick={() => onRemovePendingDocument(item.id)}
                   aria-label={`移除 ${item.file.name}`}
                 >
-                  <X size={14} />
+                  <X size={13} />
                 </button>
               </div>
             ))}
             {attachments.map((file) => (
               <div
                 key={file.id}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-700"
+                className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-2 py-1.5 pl-2.5 pr-1.5 text-xs text-fg-muted"
               >
                 {file.kind === "image" ? (
-                  <FileImage size={13} className="text-slate-400" />
+                  <FileImage size={14} className="shrink-0 text-brand" />
                 ) : (
-                  <FileText size={13} className="text-slate-400" />
+                  <FileText size={14} className="shrink-0 text-brand" />
                 )}
-                <span className="max-w-48 truncate">{file.sourceFileName ?? file.name}</span>
-                {file.summary ? (
-                  <span className="max-w-40 truncate text-xs text-slate-500">
-                    {file.summary}
-                  </span>
-                ) : null}
-                <span className="text-xs text-slate-500">
-                  {(file.size / 1024).toFixed(2)} KB
-                </span>
+                <span className="max-w-44 truncate font-medium text-fg">{file.sourceFileName ?? file.name}</span>
                 <button
                   type="button"
-                  className="rounded-full p-1 text-slate-400 transition hover:bg-white hover:text-rose-600"
+                  className="rounded-md p-0.5 text-fg-subtle transition hover:bg-surface hover:text-rose-600"
                   onClick={() => onRemoveFile(file.id)}
                   aria-label={`移除 ${file.name}`}
                 >
-                  <X size={14} />
+                  <X size={13} />
                 </button>
               </div>
             ))}
+            {isReadingAttachments ? (
+              <div className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs text-fg-muted">
+                <Loader2 size={13} className="animate-spin" />
+                正在解析附件…
+              </div>
+            ) : null}
           </div>
         ) : null}
 
-        <div
-          className={[
-            "flex items-end gap-2",
-            isHero ? "rounded-3xl bg-slate-50 p-2 ring-1 ring-slate-200 focus-within:bg-white focus-within:ring-sky-200" : "",
-          ].join(" ")}
-        >
-          <button
-            type="button"
-            className={[
-              "mb-1 inline-flex shrink-0 items-center gap-0.5 self-end rounded-full px-1.5 py-1 text-[10px] font-medium ring-1 transition",
-              deepThinkEnabled
-                ? "bg-sky-600 text-white ring-sky-600 shadow-sm dark:bg-violet-950/80 dark:text-violet-100 dark:ring-violet-500/40"
-                : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-600 dark:hover:bg-zinc-700",
-            ].join(" ")}
-            aria-pressed={deepThinkEnabled}
-            aria-label={deepThinkEnabled ? "关闭 DeepThink" : "开启 DeepThink"}
-            title="深度思考"
-            onClick={() => onDeepThinkChange(!deepThinkEnabled)}
-          >
-            <Atom size={10} className="shrink-0 opacity-90" aria-hidden />
-            DeepThink
-          </button>
-          <div
-            className={[
-              "flex min-w-0 flex-1 items-end gap-3",
-              !isHero ? "rounded-3xl bg-slate-50 p-2 ring-1 ring-slate-200 focus-within:bg-white focus-within:ring-sky-200 dark:bg-zinc-900/50 dark:ring-zinc-700" : "",
-            ].join(" ")}
-          >
-            <textarea
-              value={draft}
-              onChange={(event) => {
-                onDraftChange(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (disabled) {
-                  return;
-                }
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          autoFocus={autoFocus}
+          value={draft}
+          onChange={(event) => {
+            onDraftChange(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) {
+              return;
+            }
+            event.preventDefault();
+            if (!disabled) {
+              onSend();
+            }
+          }}
+          placeholder="给 Athlon 发消息，Enter 发送，Shift + Enter 换行"
+          className="block w-full resize-none bg-transparent px-2 py-1 text-[15px] leading-7 text-fg outline-none placeholder:text-fg-subtle"
+        />
 
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  onSend();
-                }
-              }}
-              placeholder="输入你的问题或代码，按 Enter 发送，Shift + Enter 换行"
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition hover:bg-surface-2 hover:text-fg"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="添加附件"
+              title="添加附件（也可直接拖拽文件到输入框）"
+            >
+              <Paperclip size={17} />
+            </button>
+            <button
+              type="button"
               className={[
-                "min-w-0 flex-1 resize-none overflow-y-auto px-5 py-4 text-sm leading-6 text-slate-800 outline-none transition dark:text-zinc-100",
-                isHero
-                  ? "h-24 rounded-[1.5rem] border-0 bg-transparent focus:bg-transparent"
-                  : "h-20 rounded-3xl border border-slate-200 bg-slate-50 focus:border-sky-300 focus:bg-white focus:ring-4 focus:ring-sky-100 dark:border-zinc-700 dark:bg-zinc-800 dark:focus:border-blue-500 dark:focus:ring-blue-500/20",
+                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition",
+                deepThinkEnabled
+                  ? "border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/15 dark:text-violet-200"
+                  : "border-line text-fg-muted hover:bg-surface-2 hover:text-fg",
               ].join(" ")}
-            />
-            {isSending ? (
-              <button
-                type="button"
-                className="inline-flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-rose-600 text-white shadow-sm ring-1 ring-rose-600/20 transition hover:bg-rose-700 active:scale-[0.98]"
-                onClick={onStop}
-                aria-label="暂停当前回复"
-                title="暂停当前回复"
-              >
-                <span
-                  className="h-3.5 w-3.5 rounded-[3px] bg-white"
-                  aria-hidden="true"
-                />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={[
-                  "inline-flex shrink-0 items-center justify-center bg-sky-600 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-zinc-600",
-                  isHero ? "h-[48px] w-[48px] rounded-full" : "h-[52px] gap-2 rounded-3xl px-5 py-3",
-                ].join(" ")}
-                onClick={onSend}
-                disabled={disabled}
-                aria-label="发送"
-              >
-                <Send size={16} />
-                {isHero ? null : "发送"}
-              </button>
-            )}
+              aria-pressed={deepThinkEnabled}
+              title="深度思考：请求携带 enable_thinking，并展示模型思维链"
+              onClick={() => onDeepThinkChange(!deepThinkEnabled)}
+            >
+              <Atom size={14} aria-hidden />
+              DeepThink
+            </button>
+            {showDocumentParseMode ? (
+              <div className="flex items-center gap-0.5 rounded-full border border-line p-0.5" title={activeParseHint}>
+                {DOCUMENT_PARSE_MODE_OPTIONS.map((option) => {
+                  const selected = option.value === documentParseMode;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={[
+                        "h-7 rounded-full px-2.5 text-xs transition",
+                        selected ? "bg-brand-soft font-medium text-brand-fg" : "text-fg-muted hover:text-fg",
+                      ].join(" ")}
+                      onClick={() => onDocumentParseModeChange(option.value)}
+                      aria-pressed={selected}
+                      title={option.hint}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
+
+          {isSending ? (
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fg text-app transition hover:opacity-85"
+              onClick={onStop}
+              aria-label="暂停当前回复"
+              title="暂停当前回复"
+            >
+              <span className="h-3 w-3 rounded-[3px] bg-current" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white shadow-sm transition hover:bg-brand-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-fg-subtle disabled:shadow-none"
+              onClick={onSend}
+              disabled={disabled}
+              aria-label="发送"
+              title="发送"
+            >
+              <ArrowUp size={18} strokeWidth={2.4} />
+            </button>
+          )}
         </div>
       </div>
     </div>

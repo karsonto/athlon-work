@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { isValidElement, memo, useEffect, useMemo, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import hljs from "highlight.js/lib/core";
@@ -28,13 +29,15 @@ hljs.registerLanguage("xml", xml);
 hljs.registerLanguage("markdown", markdown);
 hljs.registerLanguage("md", markdown);
 
+const AUTO_DETECT_MAX_LENGTH = 4000;
+
 interface MarkdownContentProps {
   content: string;
   onCopy?: (message: string) => void;
   onPreviewHtml?: (code: string) => void;
 }
 
-async function copyTextToClipboard(text: string) {
+export async function copyTextToClipboard(text: string) {
   if (navigator.clipboard?.writeText && window.isSecureContext) {
     await navigator.clipboard.writeText(text);
     return;
@@ -63,141 +66,150 @@ function extractLanguage(className?: string) {
   return className?.replace("language-", "").trim() || "";
 }
 
-function InlineCode({ children }: { children?: React.ReactNode }) {
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function highlightCode(code: string, language: string) {
+  if (language && hljs.getLanguage(language)) {
+    return hljs.highlight(code, { language }).value;
+  }
+  if (!language && code.length <= AUTO_DETECT_MAX_LENGTH) {
+    return hljs.highlightAuto(code).value;
+  }
+  return escapeHtml(code);
+}
+
+function InlineCode({ children }: { children?: ReactNode }) {
   return (
-    <code className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[0.9em] text-slate-800 dark:bg-zinc-800 dark:text-zinc-100">
+    <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.875em] font-normal text-fg">
       {children}
     </code>
   );
 }
 
-export function MarkdownContent({ content, onCopy, onPreviewHtml }: MarkdownContentProps) {
-  const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
+interface CodeBlockProps {
+  code: string;
+  language: string;
+  onCopy?: (message: string) => void;
+  onPreviewHtml?: (code: string) => void;
+}
+
+const CodeBlock = memo(function CodeBlock({ code, language, onCopy, onPreviewHtml }: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
+  const highlighted = useMemo(() => highlightCode(code, language), [code, language]);
 
   useEffect(() => {
-    if (!copiedBlockId) {
+    if (!copied) {
       return;
     }
+    const timeoutId = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timeoutId);
+  }, [copied]);
 
-    const timeoutId = window.setTimeout(() => {
-      setCopiedBlockId(null);
-    }, 1600);
+  const handleCopy = () => {
+    copyTextToClipboard(code)
+      .then(() => {
+        setCopied(true);
+        onCopy?.("代码已复制到剪贴板");
+      })
+      .catch((error) => {
+        console.error("复制失败:", error);
+        onCopy?.("复制失败，请手动选择代码");
+      });
+  };
 
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [copiedBlockId]);
+  return (
+    <div className="not-prose my-4 overflow-hidden rounded-xl border border-zinc-800 bg-[#0d1117]">
+      <div className="flex items-center justify-between bg-white/[0.03] px-4 py-1.5 text-xs text-zinc-400">
+        <span className="font-mono lowercase">{language || "code"}</span>
+        <div className="flex items-center gap-1">
+          {language === "html" ? (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition hover:bg-white/10 hover:text-zinc-100"
+              onClick={() => onPreviewHtml?.(code)}
+            >
+              <Eye size={13} />
+              预览
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={[
+              "inline-flex items-center gap-1 rounded-md px-2 py-1 transition",
+              copied ? "text-emerald-400" : "hover:bg-white/10 hover:text-zinc-100",
+            ].join(" ")}
+            onClick={handleCopy}
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            {copied ? "已复制" : "复制"}
+          </button>
+        </div>
+      </div>
+      <pre className="m-0 overflow-x-auto p-4 text-[13px] leading-6 text-zinc-100">
+        <code className="hljs bg-transparent! p-0! font-mono" dangerouslySetInnerHTML={{ __html: highlighted }} />
+      </pre>
+    </div>
+  );
+});
 
+export const MarkdownContent = memo(function MarkdownContent({
+  content,
+  onCopy,
+  onPreviewHtml,
+}: MarkdownContentProps) {
   const components = useMemo<Components>(
     () => ({
-      code({ className, children, node, ...props }) {
-        const rawCode = String(children ?? "").replace(/\n$/, "");
-        const language = extractLanguage(className);
-        const canPreviewHtml = language === "html";
-        const blockId = node?.position?.start.offset !== undefined
-          ? `${node.position.start.offset}-${node.position.end?.offset ?? node.position.start.offset}`
+      pre({ children }) {
+        const child = isValidElement(children)
+          ? (children as ReactElement<{ className?: string; children?: ReactNode }>)
           : null;
-        const isCopied = blockId !== null && copiedBlockId === blockId;
-
-        if (!className) {
-          return <InlineCode>{children}</InlineCode>;
-        }
-
-        const highlighted = language && hljs.getLanguage(language)
-          ? hljs.highlight(rawCode, { language }).value
-          : hljs.highlightAuto(rawCode).value;
-
+        const code = String(child?.props.children ?? "").replace(/\n$/, "");
         return (
-          <div className="group relative my-4 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-xs text-slate-300">
-              <span>{language || "代码"}</span>
-              <div className="flex items-center gap-2">
-                {canPreviewHtml ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-slate-300 transition hover:border-slate-500 hover:text-white"
-                    onClick={() => onPreviewHtml?.(rawCode)}
-                  >
-                    <Eye size={14} />
-                    预览
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={[
-                    "inline-flex items-center gap-1 rounded-md border px-2 py-1 transition",
-                    isCopied
-                      ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
-                      : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white",
-                  ].join(" ")}
-                  onClick={() => {
-                    copyTextToClipboard(rawCode).then(() => {
-                      setCopiedBlockId(blockId);
-                      onCopy?.("代码已复制到剪贴板");
-                    }).catch((error) => {
-                      console.error("复制失败:", error);
-                      onCopy?.("复制失败，请手动选择代码");
-                    });
-                  }}
-                >
-                  {isCopied ? <Check size={14} /> : <Copy size={14} />}
-                  {isCopied ? "已复制" : "复制"}
-                </button>
-              </div>
-            </div>
-            <pre className="overflow-x-auto p-4 text-sm leading-6 text-slate-100">
-              <code
-                {...props}
-                className={className}
-                dangerouslySetInnerHTML={{ __html: highlighted }}
-              />
-            </pre>
-          </div>
+          <CodeBlock
+            code={code}
+            language={extractLanguage(child?.props.className)}
+            onCopy={onCopy}
+            onPreviewHtml={onPreviewHtml}
+          />
         );
       },
-      p({ children }) {
-        return <p className="mb-3 last:mb-0">{children}</p>;
-      },
-      ul({ children }) {
-        return <ul className="mb-3 list-disc space-y-2 pl-6">{children}</ul>;
-      },
-      ol({ children }) {
-        return <ol className="mb-3 list-decimal space-y-2 pl-6">{children}</ol>;
+      code({ children }) {
+        return <InlineCode>{children}</InlineCode>;
       },
       table({ children }) {
         return (
-          <div className="my-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-700">
+          <div className="not-prose my-4 overflow-x-auto rounded-xl border border-line">
             <table className="min-w-full border-collapse text-sm">{children}</table>
           </div>
         );
       },
       th({ children }) {
-        return <th className="bg-slate-100 px-3 py-2 text-left font-semibold dark:bg-zinc-800">{children}</th>;
+        return <th className="bg-surface-2 px-3 py-2 text-left font-semibold text-fg">{children}</th>;
       },
       td({ children }) {
-        return <td className="border-t border-slate-200 px-3 py-2 align-top dark:border-zinc-700">{children}</td>;
+        return <td className="border-t border-line px-3 py-2 align-top text-fg">{children}</td>;
       },
       a({ href, children }) {
         return (
-          <a
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            className="text-sky-600 underline underline-offset-2 dark:text-blue-300"
-          >
+          <a href={href} target="_blank" rel="noreferrer">
             {children}
           </a>
         );
       },
     }),
-    [copiedBlockId, onCopy, onPreviewHtml],
+    [onCopy, onPreviewHtml],
   );
 
   return (
-    <div className="prose prose-slate max-w-none prose-pre:m-0 prose-code:before:hidden prose-code:after:hidden dark:prose-invert">
+    <div className="prose prose-slate max-w-none break-words text-fg dark:prose-invert prose-headings:font-semibold prose-headings:text-fg prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg prose-p:leading-7 prose-a:font-medium prose-a:text-brand-fg prose-a:underline-offset-2 prose-strong:text-fg prose-blockquote:border-l-brand prose-blockquote:font-normal prose-blockquote:not-italic prose-blockquote:text-fg-muted prose-li:my-1 prose-hr:border-line">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {content}
       </ReactMarkdown>
     </div>
   );
-}
+});

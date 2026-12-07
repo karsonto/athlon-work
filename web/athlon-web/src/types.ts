@@ -1,4 +1,4 @@
-export type ViewMode = "home" | "chat" | "vllm";
+export type ViewMode = "chat" | "vllm";
 
 export type Role = "user" | "assistant" | "system";
 
