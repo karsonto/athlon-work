@@ -38,6 +38,7 @@ public sealed partial class McpSidebarServerViewModel : ObservableObject
     public bool IsDisabled => !Enabled;
     public bool IsHealthy => Enabled && RuntimeState == McpConnectionState.Connected;
     public bool IsWarning => Enabled && RuntimeState != McpConnectionState.Connected;
+    public bool IsError => Enabled && RuntimeState == McpConnectionState.Error;
     public string Chevron => IsExpanded ? "▾" : "▸";
     public string ExpandLabel => IsExpanded
         ? Strings.Get("Context_McpCollapse")
@@ -72,15 +73,17 @@ public sealed partial class McpSidebarServerViewModel : ObservableObject
     {
         if (!enabled)
         {
-            return "Disabled";
+            return Strings.Get("Context_McpStatusDisabled");
         }
 
         return status?.State switch
         {
-            McpConnectionState.Connected => $"{status.Tools.Count} tools",
-            McpConnectionState.Error => $"Error · {status.LastError}",
-            McpConnectionState.Connecting => "Connecting...",
-            _ => "Not connected"
+            McpConnectionState.Connected => Strings.Format("Context_McpStatusConnected", status.Tools.Count),
+            McpConnectionState.Error => string.IsNullOrWhiteSpace(status.LastError)
+                ? Strings.Get("Context_McpStatusError")
+                : Strings.Get("Context_McpStatusError") + " · " + status.LastError.Trim(),
+            McpConnectionState.Connecting => Strings.Get("Context_McpStatusConnecting"),
+            _ => Strings.Get("Context_McpStatusNotConnected")
         };
     }
 }

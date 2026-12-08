@@ -611,6 +611,30 @@
   <data name="Context_NoMatchingMcp" xml:space="preserve">
     <value>没有匹配的 MCP</value>
   </data>
+  <data name="Context_McpStatusConnected" xml:space="preserve">
+    <value>{0} 个工具</value>
+  </data>
+  <data name="Context_McpStatusConnecting" xml:space="preserve">
+    <value>连接中…</value>
+  </data>
+  <data name="Context_McpStatusError" xml:space="preserve">
+    <value>连接失败</value>
+  </data>
+  <data name="Context_McpStatusNotConnected" xml:space="preserve">
+    <value>未连接</value>
+  </data>
+  <data name="Context_McpStatusDisabled" xml:space="preserve">
+    <value>已关闭</value>
+  </data>
+  <data name="Files_EmptyHint" xml:space="preserve">
+    <value>选择工作区文件夹后，可以在这里浏览和打开文件。</value>
+  </data>
+  <data name="Changes_EmptyTitle" xml:space="preserve">
+    <value>暂无改动</value>
+  </data>
+  <data name="Changes_EmptyHint" xml:space="preserve">
+    <value>Agent 修改文件后，会在这里逐行显示差异。</value>
+  </data>
   <data name="Context_McpExpand" xml:space="preserve">
     <value>展开</value>
   </data>

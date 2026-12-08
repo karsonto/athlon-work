@@ -45,6 +45,9 @@ public sealed partial class ChangesWorkspaceTabViewModel : WorkspaceTabViewModel
     [ObservableProperty]
     private string _removedText = string.Empty;
 
+    [ObservableProperty]
+    private bool _hasFiles;
+
     public string NoDiffText => Strings.Get("Chat_NoDiffAvailable");
 
     /// <summary>Card id (<c>files:{anchor}</c>) this pane is showing, so later edits in that turn refresh it.</summary>
@@ -93,6 +96,7 @@ public sealed partial class ChangesWorkspaceTabViewModel : WorkspaceTabViewModel
 
     private void UpdateSummary()
     {
+        HasFiles = Files.Count > 0;
         Headline = Files.Count == 1
             ? Strings.Get("Chat_FilesChangedOne")
             : string.Format(Strings.Get("Chat_FilesChangedMany"), Files.Count);
@@ -145,6 +149,8 @@ public sealed partial class ChangesWorkspaceTabViewModel : WorkspaceTabViewModel
             rows.Add(new ChangesFileHeaderRowViewModel
             {
                 RelativePath = file.RelativePath,
+                FileName = file.DisplayName,
+                DirectoryPath = DirectoryOf(file.RelativePath),
                 IconKind = WorkspaceFileIconResolver.Resolve(file.DisplayName, file.RelativePath, false, false),
                 AddedText = file.AddedCount > 0 ? "+" + file.AddedCount : string.Empty,
                 RemovedText = file.RemovedCount > 0 ? "-" + file.RemovedCount : string.Empty,
@@ -250,6 +256,12 @@ public sealed partial class ChangesWorkspaceTabViewModel : WorkspaceTabViewModel
         };
     }
 
+    private static string DirectoryOf(string relativePath)
+    {
+        var cut = relativePath.LastIndexOfAny(['/', '\\']);
+        return cut <= 0 ? string.Empty : relativePath[..cut];
+    }
+
     private static string FoldKey(string path, DiffReviewLine line)
     {
         var anchor = line.HiddenLines is { Count: > 0 } ? line.HiddenLines[0].LineNumber ?? 0 : 0;
@@ -322,6 +334,11 @@ public abstract class ChangesReviewRowViewModel
 public sealed class ChangesFileHeaderRowViewModel : ChangesReviewRowViewModel
 {
     public required string RelativePath { get; init; }
+
+    public required string FileName { get; init; }
+
+    /// <summary>Folder part of <see cref="RelativePath"/>; empty for a file at the workspace root.</summary>
+    public required string DirectoryPath { get; init; }
 
     public required WorkspaceFileIconKind IconKind { get; init; }
 

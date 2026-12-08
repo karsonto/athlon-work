@@ -611,6 +611,30 @@ Hold to talk</value>
   <data name="Context_NoMatchingMcp" xml:space="preserve">
     <value>No matching MCP servers</value>
   </data>
+  <data name="Context_McpStatusConnected" xml:space="preserve">
+    <value>{0} tools</value>
+  </data>
+  <data name="Context_McpStatusConnecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="Context_McpStatusError" xml:space="preserve">
+    <value>Connection failed</value>
+  </data>
+  <data name="Context_McpStatusNotConnected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="Context_McpStatusDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="Files_EmptyHint" xml:space="preserve">
+    <value>Choose a workspace folder to browse and open its files here.</value>
+  </data>
+  <data name="Changes_EmptyTitle" xml:space="preserve">
+    <value>No changes yet</value>
+  </data>
+  <data name="Changes_EmptyHint" xml:space="preserve">
+    <value>When the agent edits files, the line-by-line diff shows up here.</value>
+  </data>
   <data name="Context_McpExpand" xml:space="preserve">
     <value>Expand</value>
   </data>

@@ -3,7 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:behaviors="clr-namespace:Athlon.Agent.App.Behaviors"
              xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
-             xmlns:loc="clr-namespace:Athlon.Agent.App.Localization">
+             xmlns:loc="clr-namespace:Athlon.Agent.App.Localization"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
     <UserControl.Resources>
         <Style x:Key="SkillsSubTabButtonStyle" TargetType="Button" BasedOn="{StaticResource SkillsPanelSubTabStyle}">
             <Style.Triggers>
@@ -22,6 +23,13 @@
                     <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
                 </DataTrigger>
             </Style.Triggers>
+        </Style>
+        <Style x:Key="SkillsEmptyIconStyle" TargetType="materialDesign:PackIcon">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
         </Style>
     </UserControl.Resources>
 
@@ -45,7 +53,7 @@
         </UniformGrid>
 
         <!-- Skills -->
-        <Grid Grid.Row="1" Margin="0,8,0,0">
+        <Grid Grid.Row="1" Margin="0,10,0,0">
             <Grid.Style>
                 <Style TargetType="Grid">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -69,7 +77,7 @@
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <TextBlock Text="{loc:Localize Key=Context_SkillsInstalledLabel}"
-                                   Foreground="{DynamicResource Brush.SubtleText}"
+                                   Foreground="{DynamicResource Brush.TextSecondary}"
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
@@ -81,7 +89,7 @@
                     </Grid>
                     <TextBox Text="{Binding Sidebar.SkillSearchText, UpdateSourceTrigger=PropertyChanged}"
                              Style="{StaticResource SkillsPanelSearchBoxStyle}"
-                             ToolTip="{loc:Localize Key=Context_SkillsSearchPlaceholder}"
+                             Tag="{loc:Localize Key=Context_SkillsSearchPlaceholder}"
                              Margin="0,0,0,8" />
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource SkillsFilterChipButtonStyle}"
@@ -115,6 +123,7 @@
                         </Style>
                     </Border.Style>
                     <StackPanel>
+                        <materialDesign:PackIcon Kind="StarOutline" Style="{StaticResource SkillsEmptyIconStyle}" />
                         <TextBlock Text="{Binding Sidebar.SkillsEmptyMessage}"
                                    FontSize="14"
                                    FontWeight="SemiBold"
@@ -172,7 +181,7 @@
                                                 BorderBrush="Transparent"
                                                 BorderThickness="1"
                                                 CornerRadius="10"
-                                                Padding="8,8">
+                                                Padding="10,9">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -191,48 +200,60 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel ToolTip="{loc:Localize Key=Context_SkillTagTooltip}">
+                            <!-- Transparent background makes the whole row, not just its text, take the double-click. -->
+                            <Grid Background="Transparent"
+                                  ToolTip="{loc:Localize Key=Context_SkillTagTooltip}">
                                 <i:Interaction.Behaviors>
                                     <behaviors:CommandDoubleClickBehavior Command="{Binding ToggleCommand}" />
                                 </i:Interaction.Behaviors>
-                                <TextBlock Text="{Binding Name}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsDisabled}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
-                                                    <Setter Property="Opacity" Value="0.75" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding Description}"
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource Brush.SubtleText}"
-                                           TextWrapping="Wrap"
-                                           MaxHeight="34"
-                                           TextTrimming="CharacterEllipsis"
-                                           Margin="0,2,0,0">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasDescription}" Value="False">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsDisabled}" Value="True">
-                                                    <Setter Property="Opacity" Value="0.7" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Style="{StaticResource SkillsPanelSwitchStyle}"
+                                        Tag="{Binding IsEnabled}"
+                                        Command="{Binding ToggleCommand}"
+                                        VerticalAlignment="Top"
+                                        Margin="0,1,10,0" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Name}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Description}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource Brush.SubtleText}"
+                                               TextWrapping="Wrap"
+                                               MaxHeight="34"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,3,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasDescription}" Value="False">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.7" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -260,11 +281,12 @@
                 </TextBlock>
             </Grid>
 
+            <!-- Detail of the selected skill, pinned under the list -->
             <Border Grid.Row="2"
                     BorderBrush="{DynamicResource Brush.Border}"
                     BorderThickness="0,1,0,0"
                     Background="{DynamicResource Brush.PanelAlt}"
-                    Padding="12,10"
+                    Padding="12,8,8,10"
                     MaxHeight="160">
                 <Border.Style>
                     <Style TargetType="Border">
@@ -280,62 +302,107 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel DataContext="{Binding Sidebar.SelectedSkill}">
-                        <TextBlock Text="{Binding Name}"
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Sidebar.SelectedSkill.Name}"
                                    FontSize="13"
                                    FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Text}"
                                    TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,0,4">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                                   VerticalAlignment="Center" />
+                        <Border Grid.Column="1"
+                                CornerRadius="9"
+                                Padding="7,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsDisabled}" Value="True">
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
+                                        <DataTrigger Binding="{Binding Sidebar.SelectedSkill.IsDisabled}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Brush.DisabledBackground}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock FontSize="12"
-                                   Foreground="{DynamicResource Brush.SubtleText}"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,8">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="{Binding Description}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasDescription}" Value="False">
-                                            <Setter Property="Text" Value="{loc:Localize Key=Context_NoSkillDescription}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock Text="{Binding DirectoryPath}"
-                                   FontSize="10.5"
-                                   FontFamily="Consolas"
-                                   Foreground="{DynamicResource Brush.SubtleText}"
-                                   TextWrapping="Wrap">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasDirectory}" Value="False">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-                </ScrollViewer>
+                            </Border.Style>
+                            <TextBlock FontSize="10.5" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{loc:Localize Key=Context_SkillsFilterEnabled}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Sidebar.SelectedSkill.IsDisabled}" Value="True">
+                                                <Setter Property="Text" Value="{loc:Localize Key=Context_SkillsFilterDisabled}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+                        <Button Grid.Column="2"
+                                Style="{StaticResource IconButtonStyle}"
+                                Width="24"
+                                Height="24"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding Sidebar.OpenSelectedSkillFolderCommand}"
+                                ToolTip="{loc:Localize Key=Context_OpenSkillsFolder}">
+                            <materialDesign:PackIcon Kind="FolderOpenOutline" Width="14" Height="14" />
+                        </Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel DataContext="{Binding Sidebar.SelectedSkill}" Margin="0,0,4,0">
+                            <TextBlock FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextSecondary}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,6">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding Description}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasDescription}" Value="False">
+                                                <Setter Property="Text" Value="{loc:Localize Key=Context_NoSkillDescription}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding DirectoryPath}"
+                                       FontSize="10.5"
+                                       FontFamily="{DynamicResource AppFontFamilyMono}"
+                                       Foreground="{DynamicResource Brush.SubtleText}"
+                                       TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasDirectory}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
 
         <!-- MCP -->
-        <Grid Grid.Row="1" Margin="0,8,0,0">
+        <Grid Grid.Row="1" Margin="0,10,0,0">
             <Grid.Style>
                 <Style TargetType="Grid">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -358,7 +425,7 @@
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <TextBlock Text="{loc:Localize Key=Context_McpServers}"
-                                   Foreground="{DynamicResource Brush.SubtleText}"
+                                   Foreground="{DynamicResource Brush.TextSecondary}"
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
@@ -370,7 +437,7 @@
                     </Grid>
                     <TextBox Text="{Binding Sidebar.McpSearchText, UpdateSourceTrigger=PropertyChanged}"
                              Style="{StaticResource SkillsPanelSearchBoxStyle}"
-                             ToolTip="{loc:Localize Key=Context_McpSearchPlaceholder}" />
+                             Tag="{loc:Localize Key=Context_McpSearchPlaceholder}" />
                 </StackPanel>
             </Border>
 
@@ -387,6 +454,7 @@
                         </Style>
                     </Border.Style>
                     <StackPanel>
+                        <materialDesign:PackIcon Kind="ServerNetwork" Style="{StaticResource SkillsEmptyIconStyle}" />
                         <TextBlock Text="{Binding Sidebar.McpEmptyMessage}"
                                    FontSize="14"
                                    FontWeight="SemiBold"
@@ -442,12 +510,21 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border Background="{DynamicResource Brush.Chrome}"
-                                    BorderBrush="{DynamicResource Brush.Border}"
-                                    BorderThickness="1"
+                            <Border BorderThickness="1"
                                     CornerRadius="10"
-                                    Padding="10"
+                                    Padding="10,9,6,9"
                                     ToolTip="{loc:Localize Key=Context_McpTagTooltip}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.Chrome}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderHover}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <i:Interaction.Behaviors>
                                     <behaviors:CommandDoubleClickBehavior Command="{Binding ActivateCommand}" />
                                 </i:Interaction.Behaviors>
@@ -458,28 +535,55 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Ellipse Width="8" Height="8"
-                                                 VerticalAlignment="Center"
-                                                 Margin="0,0,8,0"
-                                                 Style="{StaticResource McpStatusIndicatorStyle}" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding Name}"
-                                                   FontSize="12.5"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Style="{StaticResource McpStatusNameStyle}" />
+                                        <Button Style="{StaticResource SkillsPanelSwitchStyle}"
+                                                Tag="{Binding Enabled}"
+                                                Command="{Binding ActivateCommand}"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,10,0" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsDisabled}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.SubtleText}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Grid Margin="0,3,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Ellipse Width="6"
+                                                         Height="6"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,1,6,0"
+                                                         Style="{StaticResource McpStatusIndicatorStyle}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding Summary}"
+                                                           ToolTip="{Binding Summary}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource Brush.SubtleText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </StackPanel>
                                         <Button Grid.Column="2"
                                                 Command="{Binding ToggleExpandedCommand}"
-                                                Content="{Binding ExpandLabel}"
                                                 ToolTip="{loc:Localize Key=Context_McpExpandTooltip}"
-                                                Padding="8,4"
-                                                FontSize="11">
+                                                Width="24"
+                                                Height="24"
+                                                Margin="4,0,0,0"
+                                                VerticalAlignment="Center">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource SkillsPanelSecondaryButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
                                                     <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Setter Property="Padding" Value="8,4" />
-                                                    <Setter Property="FontSize" Value="11" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding HasTools}" Value="True">
                                                             <Setter Property="Visibility" Value="Visible" />
@@ -487,9 +591,22 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
+                                            <materialDesign:PackIcon Width="16" Height="16">
+                                                <materialDesign:PackIcon.Style>
+                                                    <Style TargetType="materialDesign:PackIcon">
+                                                        <Setter Property="Kind" Value="ChevronRight" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                <Setter Property="Kind" Value="ChevronDown" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </materialDesign:PackIcon.Style>
+                                            </materialDesign:PackIcon>
                                         </Button>
                                     </Grid>
-                                    <ItemsControl ItemsSource="{Binding ToolNames}" Margin="16,8,0,0">
+                                    <!-- Tool names line up under the server name (switch 30 + gap 10). -->
+                                    <ItemsControl ItemsSource="{Binding ToolNames}" Margin="40,8,4,0">
                                         <ItemsControl.Style>
                                             <Style TargetType="ItemsControl">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -503,9 +620,10 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding}"
+                                                           FontFamily="{DynamicResource AppFontFamilyMono}"
                                                            Foreground="{DynamicResource Brush.SubtleText}"
                                                            FontSize="11"
-                                                           Margin="0,1"
+                                                           Margin="0,1.5"
                                                            TextTrimming="CharacterEllipsis" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
