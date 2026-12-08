@@ -1,7 +1,10 @@
 (function () {
   'use strict';
 
-  var PAGE_SIZE = 8;
+  var PAGE_SIZE = 12;
+
+  var CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 
   var state = {
     items: [],
@@ -12,7 +15,10 @@
     position: '',
     sort: '',
     page: 1,
-    detailId: null
+    detailId: null,
+    catalogMessage: '',
+    catalogError: false,
+    installError: ''
   };
 
   function post(payload) {
@@ -29,20 +35,22 @@
       .replace(/"/g, '&quot;');
   }
 
+  function trimmed(value) {
+    return String(value == null ? '' : value).trim();
+  }
+
   function displayName(item) {
-    return ((item && (item.name || item.englishName)) || '').trim();
+    return trimmed(item && (item.name || item.englishName));
+  }
+
+  function identifier(item) {
+    var english = trimmed(item && item.englishName);
+    return english && english.toLowerCase() !== displayName(item).toLowerCase() ? english : '';
   }
 
   function initial(item) {
     var name = displayName(item);
     return name ? name.charAt(0).toUpperCase() : '?';
-  }
-
-  function toneClass(item) {
-    var name = displayName(item);
-    var n = 0;
-    for (var i = 0; i < name.length; i++) n = (n + name.charCodeAt(i)) % 5;
-    return 'icon-tone-' + n;
   }
 
   function formatSize(bytes) {
@@ -57,7 +65,7 @@
     if (item && item.installed === true) return true;
     var keys = [item.englishName, item.name, item.id];
     for (var i = 0; i < keys.length; i++) {
-      var key = (keys[i] || '').trim().toLowerCase();
+      var key = trimmed(keys[i]).toLowerCase();
       if (key && state.installed[key]) return true;
     }
     return false;
@@ -74,43 +82,41 @@
   function uniqueValues(items, field) {
     var seen = [];
     items.forEach(function (item) {
-      var value = (item[field] || '').trim();
+      var value = trimmed(item[field]);
       if (value && seen.indexOf(value) < 0) seen.push(value);
     });
     seen.sort(function (a, b) { return a.localeCompare(b, 'zh'); });
     return seen;
   }
 
-  function filteredItems() {
+  function matchesQueryAndPosition(item) {
+    if (state.position && trimmed(item.position) !== state.position) return false;
     var q = state.query.trim().toLowerCase();
+    if (!q) return true;
+    var hay = [item.name, item.englishName, item.description, item.category, item.position]
+      .join(' ')
+      .toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+
+  function filteredItems() {
     var items = state.items.filter(function (item) {
-      if (state.category && (item.category || '') !== state.category) return false;
-      if (state.position && (item.position || '') !== state.position) return false;
-      if (!q) return true;
-      var hay = [item.name, item.englishName, item.description, item.category, item.position]
-        .join(' ')
-        .toLowerCase();
-      return hay.indexOf(q) >= 0;
+      if (state.category && trimmed(item.category) !== state.category) return false;
+      return matchesQueryAndPosition(item);
     });
     if (state.sort === 'name') {
       items.sort(function (a, b) { return displayName(a).localeCompare(displayName(b), 'zh'); });
     } else if (state.sort === 'category') {
       items.sort(function (a, b) {
-        var byCat = (a.category || '').localeCompare(b.category || '', 'zh');
+        var byCat = trimmed(a.category).localeCompare(trimmed(b.category), 'zh');
         return byCat || displayName(a).localeCompare(displayName(b), 'zh');
       });
     }
     return items;
   }
 
-  function tagsHtml(item) {
-    var tags = [];
-    if ((item.category || '').trim()) tags.push(item.category.trim());
-    if ((item.position || '').trim()) tags.push(item.position.trim());
-    if (!tags.length) return '';
-    return '<div class="tag-row">' + tags.map(function (tag) {
-      return '<span class="tag">' + escapeHtml(tag) + '</span>';
-    }).join('') + '</div>';
+  function hasActiveFilters() {
+    return !!(state.query.trim() || state.category || state.position);
   }
 
   function actionOf(item) {
@@ -119,76 +125,103 @@
     return isInstalled(item) ? 'installed' : 'use';
   }
 
-  function useButtonHtml(item, extraClass) {
+  function actionHtml(item) {
     var action = actionOf(item);
     var pending = state.installing[item.id];
-    var installing = !!pending;
-    var cls = 'use-btn' + (action === 'installed' ? ' installed' : '') + (extraClass ? ' ' + extraClass : '');
-    var label = installing
-      ? (pending === 'update' ? '更新中…' : '下载中…')
-      : (action === 'update' ? '更新' : action === 'installed' ? '已安装' : '使用');
-    var disabled = installing || action === 'installed' ? ' disabled' : '';
-    var attrs = disabled
-      ? ''
-      : ' data-action="add" data-id="' + escapeHtml(item.id) + '" data-mode="' + action + '"';
-    return '<button type="button" class="' + cls + '"' + disabled + attrs + '>' + label + '</button>';
+    if (pending) {
+      return '<button type="button" class="btn btn-primary" disabled>' +
+        (pending === 'update' ? '更新中…' : '安装中…') + '</button>';
+    }
+    if (action === 'installed') {
+      return '<span class="installed-mark">' + CHECK_ICON + '已安装</span>';
+    }
+    var label = action === 'update' ? '更新' : '安装';
+    var cls = action === 'update' ? 'btn btn-secondary' : 'btn btn-primary';
+    return '<button type="button" class="' + cls + '" data-action="add" data-id="' +
+      escapeHtml(item.id) + '" data-mode="' + action + '">' + label + '</button>';
   }
 
-  function renderChips() {
-    var host = document.getElementById('categoryChips');
+  function metaLine(item) {
+    var parts = [trimmed(item.category), trimmed(item.position)].filter(Boolean);
+    return parts.map(escapeHtml).join('<span class="meta-sep">·</span>');
+  }
+
+  function renderTabs() {
+    var host = document.getElementById('categoryTabs');
     if (!host) return;
+    var pool = state.items.filter(matchesQueryAndPosition);
     var cats = uniqueValues(state.items, 'category');
-    var chips = [{ value: '', label: '全部' }].concat(cats.map(function (c) {
-      return { value: c, label: c };
+    if (state.category && cats.indexOf(state.category) < 0) state.category = '';
+    var tabs = [{ value: '', label: '全部', count: pool.length }].concat(cats.map(function (c) {
+      return {
+        value: c,
+        label: c,
+        count: pool.filter(function (item) { return trimmed(item.category) === c; }).length
+      };
     }));
-    host.innerHTML = chips.map(function (chip) {
-      var active = chip.value === state.category ? ' active' : '';
-      return '<button type="button" class="chip' + active + '" data-action="category" data-value="' +
-        escapeHtml(chip.value) + '">' + escapeHtml(chip.label) + '</button>';
+    host.innerHTML = tabs.map(function (tab) {
+      var active = tab.value === state.category;
+      return '<button type="button" role="tab" aria-selected="' + active + '" class="tab' +
+        (active ? ' active' : '') + '" data-action="category" data-value="' + escapeHtml(tab.value) + '">' +
+        escapeHtml(tab.label) + '<span class="tab-count">' + tab.count + '</span></button>';
     }).join('');
   }
 
   function renderPositionFilter() {
     var select = document.getElementById('positionFilter');
     if (!select) return;
-    var current = state.position;
     var positions = uniqueValues(state.items, 'position');
-    if (current && positions.indexOf(current) < 0) current = '';
-    state.position = current;
+    if (state.position && positions.indexOf(state.position) < 0) state.position = '';
+    select.hidden = positions.length === 0;
     select.innerHTML = '<option value="">全部岗位</option>' + positions.map(function (p) {
-      return '<option value="' + escapeHtml(p) + '"' + (p === current ? ' selected' : '') + '>' +
+      return '<option value="' + escapeHtml(p) + '"' + (p === state.position ? ' selected' : '') + '>' +
         escapeHtml(p) + '</option>';
     }).join('');
   }
 
+  function renderStatus(items) {
+    var el = document.getElementById('status');
+    if (!el) return;
+    var html = '';
+    if (state.catalogMessage) {
+      html = state.catalogError
+        ? '<p class="status-title">技能列表加载失败</p><p class="status-text">' + escapeHtml(state.catalogMessage) + '</p>'
+        : '<p class="status-title">' + escapeHtml(state.catalogMessage) + '</p>';
+    } else if (state.items.length && !items.length) {
+      html = '<p class="status-title">没有匹配的技能</p>' +
+        '<p class="status-text">换个关键词，或清除筛选条件后再试。</p>' +
+        (hasActiveFilters() ? '<button type="button" class="btn btn-secondary" data-action="clear">清除筛选</button>' : '');
+    }
+    el.className = 'status' + (state.catalogError ? ' error' : '');
+    el.hidden = !html;
+    el.innerHTML = html;
+  }
+
   function renderGrid(items) {
     var grid = document.getElementById('grid');
-    var pager = document.getElementById('pager');
-    var count = document.getElementById('resultCount');
-    if (!grid || !pager) return;
-    if (count) count.textContent = items.length ? ('共 ' + items.length + ' 个') : '';
+    if (!grid) return;
     if (!items.length) {
       grid.innerHTML = '';
-      pager.hidden = true;
-      pager.innerHTML = '';
+      renderPager(0);
       return;
     }
     var pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-    if (state.page > pages) state.page = pages;
-    if (state.page < 1) state.page = 1;
+    state.page = Math.min(Math.max(state.page, 1), pages);
     var start = (state.page - 1) * PAGE_SIZE;
-    var pageItems = items.slice(start, start + PAGE_SIZE);
-    grid.innerHTML = pageItems.map(function (item) {
-      return '<article class="skill-card">' +
+    grid.innerHTML = items.slice(start, start + PAGE_SIZE).map(function (item) {
+      var id = identifier(item);
+      return '<article class="skill-card" tabindex="0" data-action="detail" data-id="' + escapeHtml(item.id) + '">' +
         '<div class="card-top">' +
-        '<div class="skill-icon ' + toneClass(item) + '">' + escapeHtml(initial(item)) + '</div>' +
-        '<h3 class="card-name">' + escapeHtml(displayName(item)) + '</h3>' +
+        '<div class="skill-icon" aria-hidden="true">' + escapeHtml(initial(item)) + '</div>' +
+        '<div class="card-title">' +
+        '<h3 class="card-name" title="' + escapeHtml(displayName(item)) + '">' + escapeHtml(displayName(item)) + '</h3>' +
+        (id ? '<span class="card-id">' + escapeHtml(id) + '</span>' : '') +
         '</div>' +
-        '<p class="card-desc">' + escapeHtml(item.description || '暂无说明') + '</p>' +
-        tagsHtml(item) +
-        '<div class="card-actions">' +
-        useButtonHtml(item) +
-        '<button type="button" class="detail-btn" data-action="detail" data-id="' + escapeHtml(item.id) + '">详情</button>' +
+        '</div>' +
+        '<p class="card-desc">' + escapeHtml(trimmed(item.description) || '暂无说明') + '</p>' +
+        '<div class="card-foot">' +
+        '<span class="card-meta">' + metaLine(item) + '</span>' +
+        actionHtml(item) +
         '</div>' +
         '</article>';
     }).join('');
@@ -204,10 +237,9 @@
       return;
     }
     pager.hidden = false;
-    var html = '<button type="button" class="page-btn" data-action="page" data-page="' + (state.page - 1) + '"' +
-      (state.page <= 1 ? ' disabled' : '') + '>‹</button>';
-    var tokens = pageTokens(state.page, pages);
-    tokens.forEach(function (token) {
+    var html = '<button type="button" class="page-btn" aria-label="上一页" data-action="page" data-page="' +
+      (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '>‹</button>';
+    pageTokens(state.page, pages).forEach(function (token) {
       if (token === '…') {
         html += '<span class="page-gap">…</span>';
         return;
@@ -216,8 +248,8 @@
       html += '<button type="button" class="page-btn' + active + '" data-action="page" data-page="' + token + '">' +
         token + '</button>';
     });
-    html += '<button type="button" class="page-btn" data-action="page" data-page="' + (state.page + 1) + '"' +
-      (state.page >= pages ? ' disabled' : '') + '>›</button>';
+    html += '<button type="button" class="page-btn" aria-label="下一页" data-action="page" data-page="' +
+      (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '>›</button>';
     pager.innerHTML = html;
   }
 
@@ -237,21 +269,8 @@
     return tokens;
   }
 
-  function setStatus(message, show) {
-    var el = document.getElementById('status');
-    if (!el) return;
-    if (!show || !message) {
-      el.hidden = true;
-      el.textContent = '';
-      return;
-    }
-    el.hidden = false;
-    el.textContent = message;
-  }
-
-  function metaRow(label, value) {
-    if (!value) return '';
-    return '<tr><th>' + escapeHtml(label) + '</th><td>' + value + '</td></tr>';
+  function metaRow(label, valueHtml) {
+    return valueHtml ? '<dt>' + escapeHtml(label) + '</dt><dd>' + valueHtml + '</dd>' : '';
   }
 
   function renderDrawer() {
@@ -270,26 +289,28 @@
     drawer.hidden = false;
     drawer.setAttribute('aria-hidden', 'false');
     backdrop.hidden = false;
-    var size = formatSize(item.packageSize);
-    var version = item.commitSeq ? String(item.commitSeq) : '';
-    var english = (item.englishName || '').trim();
-    var name = displayName(item);
-    if (english && english.toLowerCase() === name.toLowerCase()) english = '';
-    var rows = metaRow('标识', english ? '<span class="mono">' + escapeHtml(english) + '</span>' : '') +
-      metaRow('分类', escapeHtml((item.category || '').trim())) +
-      metaRow('岗位', escapeHtml((item.position || '').trim())) +
-      metaRow('体积', escapeHtml(size)) +
-      metaRow('版本', version ? escapeHtml(version) : '');
+    var id = identifier(item);
+    var action = actionOf(item);
+    var hint = state.installing[item.id]
+      ? ''
+      : action === 'installed'
+        ? '已在本地可用，新对话中可直接调用。'
+        : action === 'update' ? '有新版本可用。' : '安装后在新对话中可用。';
+    var rows = metaRow('分类', escapeHtml(trimmed(item.category))) +
+      metaRow('岗位', escapeHtml(trimmed(item.position))) +
+      metaRow('版本', item.commitSeq ? escapeHtml(String(item.commitSeq)) : '') +
+      metaRow('大小', escapeHtml(formatSize(item.packageSize)));
     body.innerHTML =
       '<div class="detail-head">' +
-      '<div class="skill-icon ' + toneClass(item) + '">' + escapeHtml(initial(item)) + '</div>' +
-      '<div><h3 class="detail-name">' + escapeHtml(name) + '</h3>' + tagsHtml(item) + '</div>' +
+      '<div class="skill-icon" aria-hidden="true">' + escapeHtml(initial(item)) + '</div>' +
+      '<div><h2 class="detail-name">' + escapeHtml(displayName(item)) + '</h2>' +
+      (id ? '<div class="detail-id">' + escapeHtml(id) + '</div>' : '') + '</div>' +
       '</div>' +
-      '<p class="detail-note">安装后写入本地 skills 目录，并在下次对话的技能目录中可用。</p>' +
-      (rows ? '<table class="meta-table"><tbody>' + rows + '</tbody></table>' : '') +
-      '<section class="detail-block"><h3>说明</h3><p class="detail-copy">' +
-      escapeHtml(item.description || '暂无说明') + '</p></section>' +
-      '<div class="drawer-actions">' + useButtonHtml(item) + '</div>';
+      '<div class="detail-actions">' + actionHtml(item) +
+      (hint ? '<span class="detail-hint">' + hint + '</span>' : '') + '</div>' +
+      '<section class="detail-section"><h3>说明</h3><p class="detail-copy">' +
+      escapeHtml(trimmed(item.description) || '暂无说明') + '</p></section>' +
+      (rows ? '<section class="detail-section"><h3>信息</h3><dl class="meta-list">' + rows + '</dl></section>' : '');
   }
 
   function openDetail(id) {
@@ -302,20 +323,24 @@
     renderDrawer();
   }
 
+  function renderInstallError() {
+    var el = document.getElementById('status');
+    if (!el || !state.installError || !el.hidden) return;
+    el.className = 'status error';
+    el.hidden = false;
+    el.innerHTML = '<p class="status-title">安装失败</p><p class="status-text">' +
+      escapeHtml(state.installError) + '</p>' +
+      '<button type="button" class="btn btn-secondary" data-action="dismiss">知道了</button>';
+  }
+
   function render() {
     var items = filteredItems();
-    if (!state.items.length) {
-      document.getElementById('grid').innerHTML = '';
-      document.getElementById('pager').hidden = true;
-      document.getElementById('resultCount').textContent = '';
-      renderChips();
-      renderPositionFilter();
-      renderDrawer();
-      return;
-    }
-    setStatus('', false);
-    renderChips();
+    var total = document.getElementById('totalCount');
+    if (total) total.textContent = state.items.length ? state.items.length + ' 个技能' : '';
+    renderTabs();
     renderPositionFilter();
+    renderStatus(items);
+    renderInstallError();
     renderGrid(items);
     renderDrawer();
   }
@@ -373,7 +398,7 @@
 
   function markInstalled(names, id) {
     (names || []).forEach(function (name) {
-      var key = String(name || '').trim().toLowerCase();
+      var key = trimmed(name).toLowerCase();
       if (key) state.installed[key] = true;
     });
     if (id) {
@@ -396,12 +421,15 @@
       return;
     }
     if (data.type === 'catalog') {
-      state.items = data.items || [];
+      state.items = data.error ? [] : (data.items || []);
       state.installed = {};
       state.installing = {};
+      state.installError = '';
       state.page = 1;
+      state.catalogError = !!data.error;
+      state.catalogMessage = data.error || (state.items.length ? '' : (data.emptyMessage || '暂无可用技能。'));
       (data.installed || []).forEach(function (name) {
-        var key = String(name || '').trim().toLowerCase();
+        var key = trimmed(name).toLowerCase();
         if (key) state.installed[key] = true;
       });
       state.items.forEach(function (item) {
@@ -409,15 +437,7 @@
           markInstalled([item.englishName, item.name, item.id], item.id);
         }
       });
-      if (data.error) {
-        setStatus(data.error, true);
-        state.items = [];
-        closeDetail();
-        render();
-        return;
-      }
-      if (!state.items.length) setStatus(data.emptyMessage || '暂无可用技能。', true);
-      if (state.detailId && !findItem(state.detailId)) closeDetail();
+      if (state.detailId && !findItem(state.detailId)) state.detailId = null;
       render();
       return;
     }
@@ -428,10 +448,53 @@
       if (data.ok) {
         markInstalled([data.englishName, data.name, data.id], resultId);
       } else if (data.error) {
-        setStatus(data.error, true);
+        state.installError = String(data.error);
       }
       render();
     }
+  }
+
+  function beginInstall(id, mode) {
+    if (!id) return;
+    state.installError = '';
+    state.installing[id] = mode === 'update' ? 'update' : 'use';
+    render();
+    post({ type: 'add', id: id, mode: state.installing[id] });
+  }
+
+  function handleAction(btn) {
+    var action = btn.getAttribute('data-action');
+    if (action === 'add') {
+      beginInstall(btn.getAttribute('data-id'), btn.getAttribute('data-mode'));
+    } else if (action === 'detail') {
+      openDetail(btn.getAttribute('data-id'));
+    } else if (action === 'category') {
+      state.category = btn.getAttribute('data-value') || '';
+      state.page = 1;
+      render();
+    } else if (action === 'page') {
+      var page = Number(btn.getAttribute('data-page'));
+      if (!page || page < 1) return;
+      state.page = page;
+      render();
+      document.getElementById('content').scrollIntoView({ block: 'start' });
+    } else if (action === 'clear') {
+      state.query = '';
+      state.category = '';
+      state.position = '';
+      state.page = 1;
+      document.getElementById('search').value = '';
+      render();
+    } else if (action === 'dismiss') {
+      state.installError = '';
+      render();
+    }
+  }
+
+  function onClick(e) {
+    var btn = e.target.closest('[data-action]');
+    if (!btn || btn.disabled) return;
+    handleAction(btn);
   }
 
   document.getElementById('search').addEventListener('input', function (e) {
@@ -455,47 +518,22 @@
   document.getElementById('drawerClose').addEventListener('click', closeDetail);
   document.getElementById('drawerBackdrop').addEventListener('click', closeDetail);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeDetail();
-  });
-
-  document.getElementById('app').addEventListener('click', function (e) {
-    var btn = e.target.closest('[data-action]');
-    if (!btn || btn.disabled) return;
-    var action = btn.getAttribute('data-action');
-    if (action === 'category') {
-      state.category = btn.getAttribute('data-value') || '';
-      state.page = 1;
-      render();
+    if (e.key === 'Escape') {
+      closeDetail();
       return;
     }
-    if (action === 'page') {
-      var page = Number(btn.getAttribute('data-page'));
-      if (!page || page < 1) return;
-      state.page = page;
-      render();
+    if (e.key === 'Enter' && e.target && e.target.classList && e.target.classList.contains('skill-card')) {
+      openDetail(e.target.getAttribute('data-id'));
       return;
     }
-    if (action === 'detail') {
-      openDetail(btn.getAttribute('data-id'));
-      return;
-    }
-    if (action === 'add') {
-      beginInstall(btn.getAttribute('data-id'), btn.getAttribute('data-mode'));
+    var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT');
+    if (e.key === '/' && !typing && !state.detailId) {
+      e.preventDefault();
+      document.getElementById('search').focus();
     }
   });
-
-  function beginInstall(id, mode) {
-    if (!id) return;
-    state.installing[id] = mode === 'update' ? 'update' : 'use';
-    render();
-    post({ type: 'add', id: id, mode: state.installing[id] });
-  }
-
-  document.getElementById('drawer').addEventListener('click', function (e) {
-    var btn = e.target.closest('[data-action="add"]');
-    if (!btn || btn.disabled) return;
-    beginInstall(btn.getAttribute('data-id'), btn.getAttribute('data-mode'));
-  });
+  document.getElementById('app').addEventListener('click', onClick);
+  document.getElementById('drawer').addEventListener('click', onClick);
 
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener('message', function (event) {
