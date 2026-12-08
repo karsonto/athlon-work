@@ -133,12 +133,12 @@
 
                                 <!-- Empty state: no module selected -->
                                 <Border x:Name="KnowledgeModuleEmptyState"
-                                        BorderThickness="2"
+                                        BorderThickness="1"
                                         BorderBrush="{DynamicResource Brush.Border}"
-                                        CornerRadius="10"
-                                        Padding="16"
-                                        MinHeight="80"
-                                        Margin="0,0,0,14">
+                                        CornerRadius="8"
+                                        Padding="14"
+                                        Margin="0,0,0,14"
+                                        Background="{DynamicResource Brush.PanelAlt}">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Visibility" Value="Visible" />
@@ -149,26 +149,23 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <StackPanel VerticalAlignment="Center">
+                                    <StackPanel>
                                         <TextBlock Text="{loc:Localize Key=Knowledge_NoModules}"
                                                    Foreground="{DynamicResource Brush.Text}"
                                                    FontSize="13"
                                                    FontWeight="SemiBold"
                                                    TextWrapping="Wrap"
-                                                   HorizontalAlignment="Center"
-                                                   Margin="0,0,0,6" />
+                                                   Margin="0,0,0,4" />
                                         <TextBlock Text="{loc:Localize Key=Knowledge_NoModulesHint}"
                                                    Foreground="{DynamicResource Brush.SubtleText}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
-                                                   HorizontalAlignment="Center"
-                                                   TextAlignment="Center"
-                                                   Margin="0,0,0,12" />
+                                                   Margin="0,0,0,10" />
                                         <Button Content="{loc:Localize Key=Knowledge_NewModule}"
                                                 Command="{Binding AddModuleCommand}"
                                                 Style="{StaticResource GhostButtonStyle}"
-                                                HorizontalAlignment="Center"
-                                                Padding="16,6" />
+                                                HorizontalAlignment="Left"
+                                                Padding="12,5" />
                                     </StackPanel>
                                 </Border>
 
@@ -296,73 +293,64 @@
                                            FontSize="12" />
                             </StackPanel>
 
-                            <!-- Document Preview Card -->
-                            <Border Style="{StaticResource SettingsCardStyle}"
-                                    Padding="16">
+                            <!-- Document Preview -->
+                            <Border Style="{StaticResource SettingsCardStyle}">
                                 <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                        <TextBlock Text="📄"
-                                                   FontSize="16"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Text="{loc:Localize Key=Knowledge_DocumentPreview}"
-                                                   FontSize="15"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    <TextBlock Text="{loc:Localize Key=Knowledge_DocumentPreview}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,8" />
                                     <Border Background="{DynamicResource Brush.Chrome}"
-                                            CornerRadius="8"
-                                            Padding="14"
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12"
                                             MaxHeight="320"
-                                            MinHeight="80">
+                                            MinHeight="72">
                                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                       HorizontalScrollBarVisibility="Disabled">
                                             <TextBlock Text="{Binding DocumentPreview}"
                                                        Foreground="{DynamicResource Brush.Text}"
                                                        TextWrapping="Wrap"
-                                                       FontSize="13"
-                                                       FontFamily="Consolas"
-                                                       LineHeight="20" />
+                                                       FontSize="12.5"
+                                                       FontFamily="{DynamicResource AppFontFamilyMono}"
+                                                       LineHeight="19" />
                                         </ScrollViewer>
                                     </Border>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Search Test Card -->
+                            <!-- Search Test -->
                             <Border Style="{StaticResource SettingsCardStyle}">
                                 <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <TextBlock Text="🔍"
-                                                   FontSize="15"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Text="{loc:Localize Key=Knowledge_SearchTest}"
-                                                   FontSize="16"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    <TextBlock Text="{loc:Localize Key=Knowledge_SearchTest}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,8" />
                                     <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                              AcceptsReturn="True"
-                                             MinHeight="72"
+                                             MinHeight="64"
                                              TextWrapping="Wrap"
-                                             Margin="0,0,0,10" />
+                                             Margin="0,0,0,8" />
                                     <Button Content="{loc:Localize Key=Knowledge_TestSearch}"
                                             Command="{Binding TestSearchCommand}"
                                             Style="{StaticResource GhostButtonStyle}"
                                             HorizontalAlignment="Left"
-                                            Margin="0,0,0,10" />
+                                            Margin="0,0,0,8" />
                                     <Border Background="{DynamicResource Brush.Chrome}"
-                                            CornerRadius="8"
-                                            Padding="14"
-                                            MinHeight="120"
-                                            MaxHeight="340">
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12"
+                                            MinHeight="96"
+                                            MaxHeight="320">
                                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                       HorizontalScrollBarVisibility="Disabled">
                                             <TextBlock Text="{Binding SearchResults}"
                                                        Foreground="{DynamicResource Brush.Text}"
                                                        TextWrapping="Wrap"
-                                                       FontSize="13"
-                                                       LineHeight="20" />
+                                                       FontSize="12.5"
+                                                       LineHeight="19" />
                                         </ScrollViewer>
                                     </Border>
                                 </StackPanel>

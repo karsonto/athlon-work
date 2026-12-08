@@ -423,13 +423,13 @@ Hold to talk</value>
     <value>Add files (drag-and-drop or Ctrl+V to paste)</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>Code, business, and finance fluency</value>
+    <value>Pick a workspace, then ask questions, edit code, or look things up.</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
-    <value>Working with Athlon</value>
+    <value>Athlon</value>
   </data>
   <data name="Chat_WelcomeTitleWithName" xml:space="preserve">
-    <value>Hi {0}, working with Athlon</value>
+    <value>Hi, {0}</value>
   </data>
   <data name="Common_About" xml:space="preserve">
     <value>About</value>
@@ -868,6 +868,51 @@ Hold to talk</value>
   </data>
   <data name="Harness_Teams_SelectTeam" xml:space="preserve">
     <value>Select Team</value>
+  </data>
+  <data name="Teams_Title" xml:space="preserve">
+    <value>Agent Teams</value>
+  </data>
+  <data name="Teams_NewTeam" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="Teams_Enable" xml:space="preserve">
+    <value>Enable</value>
+  </data>
+  <data name="Teams_Enabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="Teams_Disabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="Teams_CreateSample" xml:space="preserve">
+    <value>Create sample</value>
+  </data>
+  <data name="Teams_Import" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="Teams_Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="Teams_OpenTrace" xml:space="preserve">
+    <value>Open Trace</value>
+  </data>
+  <data name="Teams_DeleteTeam" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Teams_Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Teams_ImportTooltip" xml:space="preserve">
+    <value>Import a .team.json (including Leader / Worker profiles)</value>
+  </data>
+  <data name="Teams_ExportTooltip" xml:space="preserve">
+    <value>Export the current team as editable structured JSON</value>
+  </data>
+  <data name="Teams_OrgPreview" xml:space="preserve">
+    <value>Organization preview</value>
+  </data>
+  <data name="Teams_Config" xml:space="preserve">
+    <value>Config</value>
   </data>
   <data name="Teams_DisabledToast" xml:space="preserve">
     <value>Enable Teams on the Teams page first</value>
@@ -1478,7 +1523,7 @@ Error: {1}</value>
     <value>No scheduled tasks yet</value>
   </data>
   <data name="Schedule_NoTasksHint" xml:space="preserve">
-    <value>Click "New scheduled task" above, or ask the agent to create one (e.g. "remind me every day at 9").</value>
+    <value>Create a task above, or describe the schedule in chat.</value>
   </data>
   <data name="Schedule_Prompt" xml:space="preserve">
     <value>Prompt / instruction</value>
@@ -1511,7 +1556,7 @@ Error: {1}</value>
     <value>Stop</value>
   </data>
   <data name="Schedule_Subtitle" xml:space="preserve">
-    <value>Manage scheduled AI agent tasks.</value>
+    <value>Run conversation tasks on a schedule.</value>
   </data>
   <data name="Schedule_TaskName" xml:space="preserve">
     <value>Task name</value>
@@ -1791,7 +1836,7 @@ Save anyway?</value>
     <value>Maximum Computer Use tool screenshots sent to the model (newest first). User-uploaded images are not capped; all screenshots remain stored in the session.</value>
   </data>
   <data name="Settings_Subtitle" xml:space="preserve">
-    <value>Configure model, workspaces, context compaction, and tool permissions.</value>
+    <value>Model, workspace, compaction, and tool permissions.</value>
   </data>
   <data name="Settings_Title" xml:space="preserve">
     <value>Settings</value>

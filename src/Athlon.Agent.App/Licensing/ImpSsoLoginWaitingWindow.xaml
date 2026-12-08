@@ -49,7 +49,7 @@
                                  StrokeThickness="2.5" />
                         <Ellipse Width="28"
                                  Height="28"
-                                 Stroke="#6366F1"
+                                 Stroke="#2563EB"
                                  StrokeThickness="2.5"
                                  StrokeDashArray="3.5 18"
                                  StrokeStartLineCap="Round"

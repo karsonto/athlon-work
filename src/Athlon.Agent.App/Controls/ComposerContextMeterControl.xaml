@@ -3,15 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:compaction="clr-namespace:Athlon.Agent.Core.Compaction;assembly=Athlon.Agent.Core"
              xmlns:loc="clr-namespace:Athlon.Agent.App.Localization"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:vm="clr-namespace:Athlon.Agent.App.ViewModels">
     <UserControl.Resources>
         <SolidColorBrush x:Key="Meter.System" Color="#8A8A8A" />
-        <SolidColorBrush x:Key="Meter.Tools" Color="#8B7CF6" />
-        <SolidColorBrush x:Key="Meter.Rules" Color="#3DDC97" />
-        <SolidColorBrush x:Key="Meter.Skills" Color="#E8A317" />
-        <SolidColorBrush x:Key="Meter.Mcp" Color="#C084FC" />
-        <SolidColorBrush x:Key="Meter.Subagent" Color="#5B9BF5" />
-        <SolidColorBrush x:Key="Meter.Conversation" Color="#E06C75" />
+        <SolidColorBrush x:Key="Meter.Tools" Color="#2563EB" />
+        <SolidColorBrush x:Key="Meter.Rules" Color="#059669" />
+        <SolidColorBrush x:Key="Meter.Skills" Color="#D97706" />
+        <SolidColorBrush x:Key="Meter.Mcp" Color="#0F766E" />
+        <SolidColorBrush x:Key="Meter.Subagent" Color="#3B82F6" />
+        <SolidColorBrush x:Key="Meter.Conversation" Color="#DC2626" />
         <Style x:Key="MeterSwatchStyle" TargetType="Border">
             <Setter Property="Width" Value="10" />
             <Setter Property="Height" Value="10" />
@@ -165,15 +166,15 @@
                     Background="{DynamicResource Brush.MenuBackground}"
                     BorderBrush="{DynamicResource Brush.Border}"
                     BorderThickness="1"
-                    CornerRadius="18"
-                    Padding="16,14,16,14"
+                    CornerRadius="10"
+                    Padding="14,12"
                     MinWidth="280"
                     SnapsToDevicePixels="True">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="28"
-                                      ShadowDepth="6"
+                    <DropShadowEffect BlurRadius="16"
+                                      ShadowDepth="4"
                                       Direction="270"
-                                      Opacity="0.38"
+                                      Opacity="0.12"
                                       Color="#000000" />
                 </Border.Effect>
                 <StackPanel>
@@ -186,8 +187,9 @@
                         <Button HorizontalAlignment="Right"
                                 Click="CloseFlyout_OnClick"
                                 Style="{StaticResource MeterCloseButtonStyle}"
-                                Content="×"
-                                FontSize="16" />
+                                ToolTip="{loc:Localize Key=Common_Close}">
+                            <materialDesign:PackIcon Kind="Close" Width="14" Height="14" />
+                        </Button>
                     </Grid>
                     <Grid Margin="0,0,0,10">
                         <TextBlock Text="{Binding PercentLabel}"

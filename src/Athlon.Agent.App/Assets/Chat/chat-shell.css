@@ -6,8 +6,8 @@
   /* Matches AppLayoutMetrics.ComposerMaxContentWidth so the timeline lines up with the composer. */
   --chat-column-max: 860px;
   /* Fallbacks for tokens ChatHtmlBuilder injects; keep the shell usable if a token is missing. */
-  --c-accent: var(--accent, #6366F1);
-  --c-accent-soft: var(--accent-soft, rgba(99, 102, 241, 0.2));
+  --c-accent: var(--accent, #2563EB);
+  --c-accent-soft: var(--accent-soft, rgba(37, 99, 235, 0.2));
   --c-success: var(--success, var(--diff-add-text));
   --c-success-soft: var(--success-soft, var(--diff-add-bg));
   --c-danger: var(--danger, var(--diff-del-text));

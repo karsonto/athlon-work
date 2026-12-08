@@ -130,14 +130,14 @@
                             </Style.Triggers>
                         </Style>
                     </StackPanel.Style>
-                    <TextBlock Text="⏳"
-                               FontSize="36"
-                               HorizontalAlignment="Center"
-                               Opacity="0.7"
-                               Margin="0,0,0,12" />
+                    <materialDesign:PackIcon Kind="Loading"
+                                             Width="28"
+                                             Height="28"
+                                             HorizontalAlignment="Center"
+                                             Foreground="{DynamicResource Brush.SubtleText}"
+                                             Margin="0,0,0,12" />
                     <TextBlock Text="{loc:Localize Key=Chat_LoadingConversation}"
-                               Style="{StaticResource AppTextTitle}"
-                               FontWeight="Normal"
+                               FontSize="13"
                                Foreground="{DynamicResource Brush.SubtleText}"
                                HorizontalAlignment="Center" />
                 </StackPanel>
@@ -207,19 +207,9 @@
                     <StackPanel Grid.Row="0"
                                 HorizontalAlignment="Center"
                                 Style="{StaticResource ComposerEmptyHeroStyle}">
-                        <StackPanel Orientation="Horizontal"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center">
-                            <controls:WelcomeBuddyIcon Width="24"
-                                                        Height="24"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding ChatWelcomeTitle}"
-                                       VerticalAlignment="Center"
-                                       Style="{StaticResource ComposerWelcomeTitleStyle}" />
-                        </StackPanel>
+                        <TextBlock Text="{Binding ChatWelcomeTitle}"
+                                   Style="{StaticResource ComposerWelcomeTitleStyle}" />
                         <TextBlock Text="{Binding ChatWelcomeDescription}"
-                                   HorizontalAlignment="Center"
                                    Style="{StaticResource ComposerWelcomeDescriptionStyle}" />
                     </StackPanel>
 
@@ -378,7 +368,10 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Button.Style>
-                                        <TextBlock Text="■" FontSize="12" />
+                                        <materialDesign:PackIcon Kind="Stop"
+                                                                 Width="12"
+                                                                 Height="12"
+                                                                 Foreground="{DynamicResource Brush.OnSuccess}" />
                                     </Button>
                                     <Border x:Name="SendButton"
                                             ToolTip="{Binding SendButtonToolTip}"
@@ -402,12 +395,12 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <TextBlock Text="➤"
-                                                   FontSize="12"
-                                                   FontWeight="Medium"
-                                                   Foreground="White"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
+                                        <materialDesign:PackIcon Kind="ArrowUp"
+                                                                 Width="14"
+                                                                 Height="14"
+                                                                 Foreground="{DynamicResource Brush.OnSuccess}"
+                                                                 HorizontalAlignment="Center"
+                                                                 VerticalAlignment="Center" />
                                     </Border>
                                 </StackPanel>
                             </Grid>

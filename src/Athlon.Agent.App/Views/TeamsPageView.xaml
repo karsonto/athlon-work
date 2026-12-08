@@ -33,7 +33,7 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right"
                                 Content="＋"
-                                ToolTip="新建 Team"
+                                ToolTip="{loc:Localize Key=Teams_NewTeam}"
                                 Command="{Binding CreateTeamCommand}"
                                 Style="{StaticResource TeamsIconPrimaryButtonStyle}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -42,7 +42,7 @@
                                     Margin="0,0,6,0"
                                     ToolTip="{loc:Localize Key=Common_Back}"
                                     Content="←" />
-                            <TextBlock Text="Agent Teams"
+                            <TextBlock Text="{loc:Localize Key=Teams_Title}"
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
@@ -88,7 +88,7 @@
                     Padding="18,0">
                 <DockPanel LastChildFill="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Teams" Foreground="{DynamicResource Brush.SubtleText}" VerticalAlignment="Center" />
+                        <TextBlock Text="{loc:Localize Key=Teams_Title}" Foreground="{DynamicResource Brush.SubtleText}" VerticalAlignment="Center" />
                         <TextBlock Text="/" Margin="8,0" Foreground="{DynamicResource Brush.SubtleText}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding EditingTeamName}" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <Border Margin="10,0,0,0">
@@ -115,7 +115,7 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Border>
-                        <CheckBox Content="启用"
+                        <CheckBox Content="{loc:Localize Key=Teams_Enable}"
                                   IsChecked="{Binding TeamsEnabled}"
                                   Margin="12,0,0,0"
                                   VerticalAlignment="Center"
@@ -123,23 +123,23 @@
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="创建示例" Command="{Binding CreateSampleTeamCommand}"
-                                Style="{StaticResource TeamsSecondaryButtonStyle}" Margin="0,0,8,0" />
-                        <Button Content="导入" Command="{Binding ImportTeamCommand}"
+                        <Button Content="{loc:Localize Key=Teams_Import}" Command="{Binding ImportTeamCommand}"
                                 Style="{StaticResource TeamsSecondaryButtonStyle}"
                                 Margin="0,0,8,0"
-                                ToolTip="从 .team.json 导入 Team（含 Leader / Worker Profiles）" />
-                        <Button Content="导出" Command="{Binding ExportSelectedTeamCommand}"
+                                ToolTip="{loc:Localize Key=Teams_ImportTooltip}" />
+                        <Button Content="{loc:Localize Key=Teams_Export}" Command="{Binding ExportSelectedTeamCommand}"
                                 Style="{StaticResource TeamsSecondaryButtonStyle}"
                                 Margin="0,0,8,0"
-                                ToolTip="导出当前 Team 为可编辑的结构化 JSON" />
-                        <Button Content="打开 Trace" Command="{Binding OpenSelectedTraceCommand}"
+                                ToolTip="{loc:Localize Key=Teams_ExportTooltip}" />
+                        <Button Content="{loc:Localize Key=Teams_OpenTrace}" Command="{Binding OpenSelectedTraceCommand}"
                                 Style="{StaticResource TeamsSecondaryButtonStyle}" Margin="0,0,8,0" />
-                        <Button Content="删除 Team" Command="{Binding DeleteTeamCommand}"
+                        <Button Content="{loc:Localize Key=Teams_CreateSample}" Command="{Binding CreateSampleTeamCommand}"
+                                Style="{StaticResource TeamsSecondaryButtonStyle}" Margin="0,0,8,0" />
+                        <Button Content="{loc:Localize Key=Teams_DeleteTeam}" Command="{Binding DeleteTeamCommand}"
                                 Style="{StaticResource TeamsDangerButtonStyle}"
                                 Margin="0,0,8,0"
                                 IsEnabled="{Binding HasSelectedTeam}" />
-                        <Button Content="保存" Command="{Binding SaveAllCommand}"
+                        <Button Content="{loc:Localize Key=Teams_Save}" Command="{Binding SaveAllCommand}"
                                 Style="{StaticResource TeamsPrimaryButtonStyle}" />
                     </StackPanel>
                 </DockPanel>
@@ -159,7 +159,7 @@
                                 <DockPanel>
                                     <Border DockPanel.Dock="Right" Style="{StaticResource TeamsBadgeStyle}"
                                             Background="{DynamicResource Brush.Teams.WarnSoft}">
-                                        <TextBlock Text="配置" FontSize="11" FontWeight="SemiBold"
+                                        <TextBlock Text="{loc:Localize Key=Teams_Config}" FontSize="11" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Brush.Teams.Warn}" />
                                     </Border>
                                     <TextBlock Text="Team 基本信息" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -510,7 +510,7 @@
                                         </ItemsControl>
 
                                         <!-- Org preview -->
-                                        <TextBlock Text="组织预览" FontSize="13" FontWeight="SemiBold" Margin="0,14,0,8" />
+                                        <TextBlock Text="{loc:Localize Key=Teams_OrgPreview}" FontSize="13" FontWeight="SemiBold" Margin="0,14,0,8" />
                                         <Border CornerRadius="10"
                                                 Padding="12"
                                                 BorderBrush="{DynamicResource Brush.Border}"

@@ -59,13 +59,13 @@ public static class DarkAppThemePalette
         DisabledText = C("#6E6E6E"),
         DisabledBackground = C("#323236"),
 
-        // Accent — Indigo for better distinction
-        Accent = C("#6366F1"),
-        AccentHover = C("#4F46E5"),
-        AccentActive = C("#4338CA"),
-        AccentSubtle = Ca(0x26, "#6366F1"),
-        ModeAgentBg = C("#1A1A22"),
-        ModeAgentBorder = C("#818CF8"),
+        // Accent — solid product blue (aligned with Teams / Skill Hub)
+        Accent = C("#3B82F6"),
+        AccentHover = C("#60A5FA"),
+        AccentActive = C("#2563EB"),
+        AccentSubtle = Ca(0x26, "#3B82F6"),
+        ModeAgentBg = C("#141A24"),
+        ModeAgentBorder = C("#60A5FA"),
         ModeAgentForeground = C("#F4F4F5"),
         ModeCodingBg = C("#1C1A16"),
         ModeCodingBorder = C("#C4A574"),
@@ -101,7 +101,7 @@ public static class DarkAppThemePalette
         WarningSubtle = Ca(0x26, "#F59E0B"),
 
         // Navigation — accent subtle for active session
-        NavActiveBg = Ca(0x26, "#6366F1"),
+        NavActiveBg = Ca(0x26, "#3B82F6"),
 
         // Tool call cards — neutral elevated surfaces
         ToolThinkingBorder = C("#27272A"),

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using Athlon.Agent.App.Resources;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Windows;
 using Athlon.Agent.Core;
@@ -113,7 +114,9 @@ public sealed partial class TeamsPageViewModel : ObservableObject
 
     public bool IsLeaderCapabilitiesLocked => SelectedMember is { IsLeader: true };
 
-    public string EnabledBadgeText => TeamsEnabled ? "已启用" : "未启用";
+    public string EnabledBadgeText => TeamsEnabled
+        ? Strings.Get("Teams_Enabled")
+        : Strings.Get("Teams_Disabled");
 
     public bool IsToolsTab => ActiveCapabilityTab == "tools";
     public bool IsSkillsTab => ActiveCapabilityTab == "skills";

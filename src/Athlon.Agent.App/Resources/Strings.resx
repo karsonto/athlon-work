@@ -423,13 +423,13 @@
     <value>添加文件（支持拖拽与 Ctrl+V 粘贴）</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>懂代码，懂业务，更懂金融</value>
+    <value>选择工作区后，即可开始提问、改代码或查阅资料。</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
-    <value>与Athlon 共事</value>
+    <value>Athlon</value>
   </data>
   <data name="Chat_WelcomeTitleWithName" xml:space="preserve">
-    <value>你好{0}，与Athlon 共事</value>
+    <value>你好，{0}</value>
   </data>
   <data name="Common_About" xml:space="preserve">
     <value>About</value>
@@ -862,6 +862,51 @@
   </data>
   <data name="Harness_Teams_SelectTeam" xml:space="preserve">
     <value>选择 Team</value>
+  </data>
+  <data name="Teams_Title" xml:space="preserve">
+    <value>Agent Teams</value>
+  </data>
+  <data name="Teams_NewTeam" xml:space="preserve">
+    <value>新建</value>
+  </data>
+  <data name="Teams_Enable" xml:space="preserve">
+    <value>启用</value>
+  </data>
+  <data name="Teams_Enabled" xml:space="preserve">
+    <value>已启用</value>
+  </data>
+  <data name="Teams_Disabled" xml:space="preserve">
+    <value>未启用</value>
+  </data>
+  <data name="Teams_CreateSample" xml:space="preserve">
+    <value>创建示例</value>
+  </data>
+  <data name="Teams_Import" xml:space="preserve">
+    <value>导入</value>
+  </data>
+  <data name="Teams_Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="Teams_OpenTrace" xml:space="preserve">
+    <value>打开 Trace</value>
+  </data>
+  <data name="Teams_DeleteTeam" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Teams_Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Teams_ImportTooltip" xml:space="preserve">
+    <value>从 .team.json 导入 Team（含 Leader / Worker Profiles）</value>
+  </data>
+  <data name="Teams_ExportTooltip" xml:space="preserve">
+    <value>导出当前 Team 为可编辑的结构化 JSON</value>
+  </data>
+  <data name="Teams_OrgPreview" xml:space="preserve">
+    <value>组织预览</value>
+  </data>
+  <data name="Teams_Config" xml:space="preserve">
+    <value>配置</value>
   </data>
   <data name="Teams_DisabledToast" xml:space="preserve">
     <value>请先在 Teams 页启用 Teams 功能</value>
@@ -1487,7 +1532,7 @@
     <value>暂无定时任务</value>
   </data>
   <data name="Schedule_NoTasksHint" xml:space="preserve">
-    <value>点击上方「新建定时任务」按钮创建第一个任务，或告诉 AI Agent「每天 9 点提醒我」来自动创建。</value>
+    <value>点击「新建定时任务」创建，或在对话里直接说明执行时间。</value>
   </data>
   <data name="Schedule_Prompt" xml:space="preserve">
     <value>Prompt / 指令</value>
@@ -1520,7 +1565,7 @@
     <value>停止运行</value>
   </data>
   <data name="Schedule_Subtitle" xml:space="preserve">
-    <value>管理 AI Agent 定时执行的任务。</value>
+    <value>按时间自动执行对话任务。</value>
   </data>
   <data name="Schedule_TaskName" xml:space="preserve">
     <value>任务名称</value>
@@ -1800,7 +1845,7 @@
     <value>发给模型的 Computer Use 工具截图最多保留几张（从新到旧）。用户上传的图片不受此限制；会话落盘仍保留全部截图。</value>
   </data>
   <data name="Settings_Subtitle" xml:space="preserve">
-    <value>配置模型、工作区、上下文压缩与工具权限。</value>
+    <value>模型、工作区、压缩与工具权限。</value>
   </data>
   <data name="Settings_Title" xml:space="preserve">
     <value>设置</value>
