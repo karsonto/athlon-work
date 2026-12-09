@@ -224,14 +224,15 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
 
             var date = DateTime.UtcNow.ToString("yyyy-MM-dd");
             var filePath = Path.Combine(_outputDir, $"{prefix}-{date}.jsonl");
-            await using var stream = new FileStream(
+            // 同步 using：避免 await using 触发 CA2007；Flush 后同步 Dispose 即可释放句柄。
+            using var stream = new FileStream(
                 filePath,
                 FileMode.Append,
                 FileAccess.Write,
                 FileShare.ReadWrite,
                 bufferSize: 4096,
                 FileOptions.Asynchronous);
-            await using var writer = new StreamWriter(
+            using var writer = new StreamWriter(
                 stream,
                 new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
