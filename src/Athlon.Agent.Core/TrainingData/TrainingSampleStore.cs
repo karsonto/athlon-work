@@ -14,14 +14,6 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
     private readonly string _outputDir;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _sessionSftRecorded = new(StringComparer.Ordinal);
-    private StreamWriter? _sftWriter;
-    private StreamWriter? _dpoWriter;
-    private StreamWriter? _rewardWriter;
-    private StreamWriter? _feedbackWriter;
-    private string? _sftDate;
-    private string? _dpoDate;
-    private string? _rewardDate;
-    private string? _feedbackDate;
     private bool _disposed;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -194,7 +186,7 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
     {
         MaybeRedact(sample.Messages);
         var line = JsonSerializer.Serialize(sample, JsonOptions);
-        await AppendLineAsync(() => GetSftWriter(), line, cancellationToken).ConfigureAwait(false);
+        await AppendLineAsync("sft-traces", line, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WriteDpoSampleAsync(DpoPreferenceSample sample, CancellationToken cancellationToken)
@@ -203,28 +195,45 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         MaybeRedact(sample.Chosen);
         MaybeRedact(sample.Rejected);
         var line = JsonSerializer.Serialize(sample, JsonOptions);
-        await AppendLineAsync(() => GetDpoWriter(), line, cancellationToken).ConfigureAwait(false);
+        await AppendLineAsync("dpo-preference", line, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WriteRewardSampleAsync(RewardTrajectorySample sample, CancellationToken cancellationToken)
     {
         MaybeRedact(sample.Messages);
         var line = JsonSerializer.Serialize(sample, JsonOptions);
-        await AppendLineAsync(() => GetRewardWriter(), line, cancellationToken).ConfigureAwait(false);
+        await AppendLineAsync("reward-trajectories", line, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WriteFeedbackSampleAsync(TrainingFeedbackSample sample, CancellationToken cancellationToken)
     {
         var line = JsonSerializer.Serialize(sample, JsonOptions);
-        await AppendLineAsync(() => GetFeedbackWriter(), line, cancellationToken).ConfigureAwait(false);
+        await AppendLineAsync("feedback", line, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task AppendLineAsync(Func<StreamWriter> writerFactory, string line, CancellationToken cancellationToken)
+    /// <summary>
+    /// 每次追加后关闭句柄：Windows 上 File.ReadAllText（FileShare.Read）无法与仍打开的写句柄共存。
+    /// </summary>
+    private async Task AppendLineAsync(string prefix, string line, CancellationToken cancellationToken)
     {
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var writer = writerFactory();
+            if (_disposed)
+                throw new ObjectDisposedException(nameof(TrainingSampleStore));
+
+            var date = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            var filePath = Path.Combine(_outputDir, $"{prefix}-{date}.jsonl");
+            await using var stream = new FileStream(
+                filePath,
+                FileMode.Append,
+                FileAccess.Write,
+                FileShare.ReadWrite,
+                bufferSize: 4096,
+                FileOptions.Asynchronous);
+            await using var writer = new StreamWriter(
+                stream,
+                new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
         }
@@ -254,32 +263,6 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         }
     }
 
-    private StreamWriter GetSftWriter() => GetDatedWriter(ref _sftWriter, ref _sftDate, "sft-traces");
-    private StreamWriter GetDpoWriter() => GetDatedWriter(ref _dpoWriter, ref _dpoDate, "dpo-preference");
-    private StreamWriter GetRewardWriter() => GetDatedWriter(ref _rewardWriter, ref _rewardDate, "reward-trajectories");
-    private StreamWriter GetFeedbackWriter() => GetDatedWriter(ref _feedbackWriter, ref _feedbackDate, "feedback");
-
-    private StreamWriter GetDatedWriter(ref StreamWriter? writer, ref string? dateStamp, string prefix)
-    {
-        var date = DateTime.UtcNow.ToString("yyyy-MM-dd");
-        if (writer is not null && dateStamp == date)
-            return writer;
-
-        writer?.Dispose();
-        dateStamp = date;
-        var filePath = Path.Combine(_outputDir, $"{prefix}-{date}.jsonl");
-        // FileShare.ReadWrite：Windows 上允许外部/测试在追加写入时并发读取 JSONL。
-        var stream = new FileStream(
-            filePath,
-            FileMode.Append,
-            FileAccess.Write,
-            FileShare.ReadWrite,
-            bufferSize: 4096,
-            FileOptions.Asynchronous);
-        writer = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return writer;
-    }
-
     public static string ResolveOutputDirectory(string? configuredPath)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
@@ -292,15 +275,10 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true;
         _lock.Wait();
         try
         {
-            _sftWriter?.Dispose();
-            _dpoWriter?.Dispose();
-            _rewardWriter?.Dispose();
-            _feedbackWriter?.Dispose();
-            _sftWriter = _dpoWriter = _rewardWriter = _feedbackWriter = null;
+            _disposed = true;
         }
         finally
         {
