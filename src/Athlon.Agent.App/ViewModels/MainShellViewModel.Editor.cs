@@ -50,6 +50,7 @@ public partial class MainShellViewModel
         ComposerKnowledge.NotifyEmbeddingConfigurationChanged();
         // Read-aloud may have been just enabled/disabled; stop any utterance and republish the flag.
         await PushTtsConfigAsync().ConfigureAwait(true);
+        await PushFeedbackConfigAsync().ConfigureAwait(true);
         CurrentPage = AppPage.Chat;
     }
 
@@ -67,6 +68,18 @@ public partial class MainShellViewModel
 
         chatView.TtsController?.Stop();
         await chatView.PushTtsConfigAsync().ConfigureAwait(true);
+    }
+
+    private async Task PushFeedbackConfigAsync()
+    {
+        var chatView = _savedChatView;
+        if (chatView is null)
+        {
+            return;
+        }
+
+        chatView.FeedbackEnabled = _appSettings.TrainingData.Enabled;
+        await chatView.PushFeedbackConfigAsync().ConfigureAwait(true);
     }
 
     public Task OpenWorkspaceFileInEditorAsync(string path) =>

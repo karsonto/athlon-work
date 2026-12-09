@@ -177,6 +177,25 @@ public partial class WebChatView
                         }
 
                         break;
+                    case "messageFeedback":
+                        var feedbackMessageId = root.TryGetProperty("messageId", out var feedbackMessageIdElement)
+                            ? feedbackMessageIdElement.GetString()
+                            : null;
+                        var feedbackRating = root.TryGetProperty("rating", out var feedbackRatingElement)
+                            ? feedbackRatingElement.GetString()
+                            : null;
+                        var feedbackReason = root.TryGetProperty("reason", out var feedbackReasonElement)
+                            ? feedbackReasonElement.GetString()
+                            : null;
+                        if (!string.IsNullOrEmpty(feedbackMessageId)
+                            && feedbackRating is "up" or "down" or "applied" or "reverted")
+                        {
+                            MessageFeedbackRequested?.Invoke(
+                                this,
+                                new MessageFeedbackRequest(feedbackMessageId, feedbackRating, feedbackReason));
+                        }
+
+                        break;
                     case "downloadReport":
                         var downloadMessageId = root.TryGetProperty("messageId", out var downloadMessageIdElement)
                             ? downloadMessageIdElement.GetString()
@@ -508,7 +527,8 @@ public partial class WebChatView
                 _htmlBuilder.BuildShellHtml(
                     ResolveSsoDisplayName(),
                     TtsController?.Enabled ?? false,
-                    atomicReplay: ResolveAtomicReplayEnabled()));
+                    atomicReplay: ResolveAtomicReplayEnabled(),
+                    feedbackEnabled: FeedbackEnabled));
             var success = await _documentReadyTcs.Task.ConfigureAwait(true);
             if (!success || generation != _navigationGeneration)
             {

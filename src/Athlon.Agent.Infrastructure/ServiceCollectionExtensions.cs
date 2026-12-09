@@ -209,7 +209,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IConversationDisplayRepository, ConversationDisplayFileRepository>();
         services.AddSingleton<ISessionArtifactRepository, SessionArtifactFileRepository>();
         services.AddSingleton<IAppSettingsRepository, AppSettingsFileRepository>();
-        services.AddSingleton<IAttemptEventRecorder, AttemptEventRecorder>();
+        services.AddSingleton<IAttemptEventRecorder>(sp =>
+            new Storage.Repositories.AttemptEventRecorder(
+                sp.GetRequiredService<IAppPathProvider>(),
+                sp.GetRequiredService<AppSettings>()));
         services.AddSingleton<IFileStorageService, FileStorageService>();
         services.AddSingleton<IConversationTranscriptWriter, ImmediateConversationTranscriptWriter>();
         services.AddSingleton<IDesktopSessionRunProbe>(_ => NullDesktopSessionRunProbe.Instance);

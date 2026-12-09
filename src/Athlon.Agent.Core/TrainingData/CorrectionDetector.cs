@@ -86,6 +86,51 @@ public static class CorrectionDetector
     }
 
     /// <summary>
+    /// 工具选择偏好：失败工具 A → 用户纠正 → 不同名工具 B 成功。
+    /// </summary>
+    public sealed record ToolSelectionTrajectory(
+        AgentToolCall FailedToolCall,
+        int FailureMessageIndex,
+        ChatMessage FailureAssistantMessage,
+        ChatMessage CorrectionMessage,
+        AgentToolCall SuccessfulToolCall);
+
+    /// <summary>
+    /// 检测「错工具 → 纠正 → 对工具」轨迹（工具名必须不同）。
+    /// </summary>
+    public static IReadOnlyList<ToolSelectionTrajectory> DetectToolSelection(
+        IReadOnlyList<ChatMessage> messages)
+    {
+        if (messages.Count == 0)
+            return Array.Empty<ToolSelectionTrajectory>();
+
+        var failures = FindFailedToolCalls(messages);
+        if (failures.Count == 0)
+            return Array.Empty<ToolSelectionTrajectory>();
+
+        var trajectories = new List<ToolSelectionTrajectory>();
+        foreach (var (failureMsgIndex, failedCall) in failures)
+        {
+            var correctionMsgIndex = FindNextUserMessage(messages, failureMsgIndex + 1);
+            if (correctionMsgIndex < 0)
+                continue;
+
+            var successCall = FindSuccessfulDifferentTool(messages, correctionMsgIndex + 1, failedCall.Name);
+            if (successCall is null)
+                continue;
+
+            trajectories.Add(new ToolSelectionTrajectory(
+                failedCall,
+                failureMsgIndex,
+                messages[failureMsgIndex],
+                messages[correctionMsgIndex],
+                successCall));
+        }
+
+        return trajectories;
+    }
+
+    /// <summary>
     /// 找出所有失败的工具调用。
     /// 判断逻辑：assistant 发出 tool call，后续 tool result 以 Error: 开头。
     /// </summary>
@@ -135,7 +180,7 @@ public static class CorrectionDetector
     ///   Tool `file_read` failed.
     ///   ...
     /// </summary>
-    private static bool IsFailedToolResult(string? content)
+    public static bool IsFailedToolResult(string? content)
     {
         if (string.IsNullOrWhiteSpace(content))
             return true; // 空结果视为失败
@@ -367,6 +412,51 @@ public static class CorrectionDetector
                     {
                         return tc;
                     }
+                    break;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 在纠正后查找与 <paramref name="failedToolName"/> 不同名的成功工具调用。
+    /// </summary>
+    private static AgentToolCall? FindSuccessfulDifferentTool(
+        IReadOnlyList<ChatMessage> messages,
+        int startIndex,
+        string failedToolName)
+    {
+        for (var i = startIndex; i < messages.Count; i++)
+        {
+            var msg = messages[i];
+            if (msg.Role == MessageRole.User)
+                break;
+
+            if (msg.Role != MessageRole.Assistant)
+                continue;
+
+            var toolCalls = AssistantToolCallsCodec.Deserialize(msg.ToolCallsJson);
+            if (toolCalls is null || toolCalls.Count == 0)
+                continue;
+
+            foreach (var tc in toolCalls)
+            {
+                if (string.Equals(tc.Name, failedToolName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                for (var j = i + 1; j < messages.Count; j++)
+                {
+                    if (messages[j].Role != MessageRole.Tool)
+                        continue;
+
+                    var tId = ModelMessageBuilder.ExtractToolCallId(messages[j].Content);
+                    if (tId != tc.Id)
+                        continue;
+
+                    if (!IsFailedToolResult(messages[j].Content))
+                        return tc;
                     break;
                 }
             }

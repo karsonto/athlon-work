@@ -114,6 +114,9 @@ public sealed class DpoPreferenceSample
 
 public sealed class DpoMetadata
 {
+    [JsonPropertyName("schemaVersion")]
+    public string SchemaVersion { get; set; } = "1";
+
     [JsonPropertyName("source")]
     public required string Source { get; set; }
 
@@ -135,17 +138,28 @@ public sealed class DpoMetadata
     [JsonPropertyName("errorSummary")]
     public string? ErrorSummary { get; set; }
 
+    [JsonPropertyName("errorClass")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorClass { get; set; }
+
     [JsonPropertyName("hasReasoning")]
     public bool HasReasoning { get; set; }
 }
 
 public sealed class TrainingMetadata
 {
+    [JsonPropertyName("schemaVersion")]
+    public string SchemaVersion { get; set; } = "1";
+
     [JsonPropertyName("source")]
     public required string Source { get; set; }
 
     [JsonPropertyName("sessionId")]
     public string? SessionId { get; set; }
+
+    [JsonPropertyName("outcome")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Outcome { get; set; }
 
     [JsonPropertyName("extractedAt")]
     public DateTime ExtractedAt { get; set; }

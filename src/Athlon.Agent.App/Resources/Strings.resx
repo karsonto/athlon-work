@@ -1965,13 +1965,34 @@
     <value>连接失败：{0}</value>
   </data>
   <data name="Settings_TrainingDataDescription" xml:space="preserve">
-    <value>自动从修正轨迹、溢出恢复轨迹、工具选型 DPO 中提取训练数据，写入 ~/.athlon-agent/training-data/。仅当 agent 调用工具失败→用户修正→重试成功、或超时→继续→完成时产出样本，不影响正常使用。</value>
+    <value>旁路采集可训离线数据（SFT / DPO / reward / 反馈），写入 ~/.athlon-agent/training-data/；会话 attempts.jsonl 写入 sessions/。默认关闭；开启后不改模型回复与工具逻辑，写入失败不影响对话。</value>
   </data>
   <data name="Settings_TrainingDataTitle" xml:space="preserve">
     <value>训练数据采集</value>
   </data>
   <data name="Settings_TrainingDataTooltip" xml:space="preserve">
     <value>启用训练数据采集</value>
+  </data>
+  <data name="Settings_TrainingDataCaptureSuccess" xml:space="preserve">
+    <value>采集成功工具回合（SFT 采样）</value>
+  </data>
+  <data name="Settings_TrainingDataCaptureFailed" xml:space="preserve">
+    <value>采集取消/失败回合（负向 reward）</value>
+  </data>
+  <data name="Settings_TrainingDataCaptureSession" xml:space="preserve">
+    <value>会话切换时写入全会话 SFT</value>
+  </data>
+  <data name="Settings_TrainingDataCaptureAttempts" xml:space="preserve">
+    <value>落盘 attempt 事件（sessions/*/attempts.jsonl）</value>
+  </data>
+  <data name="Settings_TrainingDataRedactSecrets" xml:space="preserve">
+    <value>写入前脱敏密钥与家目录路径</value>
+  </data>
+  <data name="Chat_FeedbackUp" xml:space="preserve">
+    <value>有用</value>
+  </data>
+  <data name="Chat_FeedbackDown" xml:space="preserve">
+    <value>有问题</value>
   </data>
   <data name="Settings_ProfileTitle" xml:space="preserve">
     <value>习惯画像</value>

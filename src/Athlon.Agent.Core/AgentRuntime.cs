@@ -308,7 +308,7 @@ public sealed partial class AgentRuntime(
                     turnInvocation.Session = session;
                     await turnPipeline.OnTurnCompletedAsync(turnInvocation, cancellationToken).ConfigureAwait(false);
                     await PublishTurnFinishedAsync(callbacks, runContext, session, TurnOutcomeKind.Completed, cancellationToken).ConfigureAwait(false);
-                    await RecordTrainingDataAsync(session, cancellationToken).ConfigureAwait(false);
+                    await RecordTrainingDataAsync(session, TurnOutcomeKind.Completed, cancellationToken).ConfigureAwait(false);
                     return session;
                 }
 
@@ -355,6 +355,10 @@ public sealed partial class AgentRuntime(
                     await PublishTurnFinishedAsync(
                         callbacks,
                         runContext,
+                        session,
+                        TurnOutcomeKind.MaxToolRoundsReached,
+                        cancellationToken).ConfigureAwait(false);
+                    await RecordTrainingDataAsync(
                         session,
                         TurnOutcomeKind.MaxToolRoundsReached,
                         cancellationToken).ConfigureAwait(false);
@@ -417,7 +421,7 @@ public sealed partial class AgentRuntime(
                     await turnPipeline.OnTurnCompletedAsync(turnInvocation, cancellationToken).ConfigureAwait(false);
                     await PublishTurnFinishedAsync(callbacks, runContext, session, TurnOutcomeKind.Completed, cancellationToken)
                         .ConfigureAwait(false);
-                    await RecordTrainingDataAsync(session, cancellationToken).ConfigureAwait(false);
+                    await RecordTrainingDataAsync(session, TurnOutcomeKind.Completed, cancellationToken).ConfigureAwait(false);
                     return session;
                 }
             }
@@ -430,11 +434,27 @@ public sealed partial class AgentRuntime(
             {
                 await _transcript.MarkSessionDirtyAsync(session, saveCts.Token).ConfigureAwait(false);
                 await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);
+                await RecordTrainingDataAsync(session, TurnOutcomeKind.Cancelled, saveCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 // Save timed out — proceed with cancellation
             }
+            throw;
+        }
+        catch (Exception)
+        {
+            // Best-effort negative reward; never swallow the original failure.
+            try
+            {
+                using var saveCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await RecordTrainingDataAsync(session, TurnOutcomeKind.Failed, saveCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Training capture must not affect the throw path.
+            }
+
             throw;
         }
     }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.Events;
 
 namespace Athlon.Agent.Core.TrainingData;
 
@@ -183,6 +184,8 @@ public static class TurnTrajectoryExtractor
                     FailedToolName = traj.FailedToolCall.Name,
                     SuccessToolName = traj.SuccessfulToolCall.Name,
                     ErrorSummary = errorSummary,
+                    ErrorClass = RewardLabeler.ClassifyError(
+                        FindToolResultContent(session.Messages, traj.FailedToolCall.Id)),
                     HasReasoning = hasReasoning
                 }
             };
@@ -191,6 +194,178 @@ public static class TurnTrajectoryExtractor
         }
 
         return samples;
+    }
+
+    /// <summary>
+    /// Tool-selection DPO：错工具 → 纠正 → 不同工具成功。
+    /// </summary>
+    public static IReadOnlyList<DpoPreferenceSample> ExtractToolSelectionPreferencePairs(
+        AgentSession session)
+    {
+        var trajectories = CorrectionDetector.DetectToolSelection(session.Messages);
+        var samples = new List<DpoPreferenceSample>();
+
+        foreach (var traj in trajectories)
+        {
+            var promptStart = FindTurnStartIndex(session.Messages, traj.FailureMessageIndex);
+            var promptMessages = session.Messages
+                .Skip(promptStart)
+                .Take(traj.FailureMessageIndex - promptStart)
+                .ToList();
+
+            var rejectedAssistant = ConvertSingleMessage(session.Messages[traj.FailureMessageIndex]);
+            var errorResult = FindToolResultById(session.Messages, traj.FailedToolCall.Id);
+            var rejectedMessages = new List<TrainingMessage>();
+            if (rejectedAssistant is not null)
+                rejectedMessages.Add(rejectedAssistant);
+            if (errorResult is not null)
+                rejectedMessages.Add(errorResult);
+
+            var successMsgIndex = FindAssistantWithToolCall(session.Messages, traj.SuccessfulToolCall.Id);
+            var chosenMessages = new List<TrainingMessage>();
+            if (successMsgIndex >= 0)
+            {
+                var chosenAssistant = ConvertSingleMessage(session.Messages[successMsgIndex]);
+                if (chosenAssistant is not null)
+                    chosenMessages.Add(chosenAssistant);
+            }
+
+            var successResult = FindToolResultById(session.Messages, traj.SuccessfulToolCall.Id);
+            if (successResult is not null)
+                chosenMessages.Add(successResult);
+
+            if (promptMessages.Count == 0 || rejectedMessages.Count == 0 || chosenMessages.Count == 0)
+                continue;
+
+            samples.Add(new DpoPreferenceSample
+            {
+                Prompt = ConvertMessages(promptMessages),
+                Chosen = chosenMessages,
+                Rejected = rejectedMessages,
+                Metadata = new DpoMetadata
+                {
+                    Source = "tool-selection-dpo",
+                    SessionId = session.Id,
+                    ExtractedAt = DateTime.UtcNow,
+                    Model = session.ModelName,
+                    FailedToolName = traj.FailedToolCall.Name,
+                    SuccessToolName = traj.SuccessfulToolCall.Name,
+                    ErrorSummary = Truncate(
+                        FindToolResultContent(session.Messages, traj.FailedToolCall.Id), 200),
+                    ErrorClass = RewardLabeler.ClassifyError(
+                        FindToolResultContent(session.Messages, traj.FailedToolCall.Id)),
+                    HasReasoning = !string.IsNullOrWhiteSpace(traj.FailureAssistantMessage.ReasoningContent)
+                }
+            });
+        }
+
+        return samples;
+    }
+
+    /// <summary>
+    /// 成功且含工具调用的最近一轮 → SFT（不含 Error 工具结果）。
+    /// </summary>
+    public static TrainingSample? ExtractSuccessfulTurnSample(AgentSession session)
+    {
+        var slice = SliceLatestUserTurn(session.Messages);
+        if (slice.Count == 0)
+            return null;
+
+        var hasToolCall = slice.Any(m =>
+            m.Role == MessageRole.Assistant
+            && !string.IsNullOrWhiteSpace(m.ToolCallsJson)
+            && m.ToolCallsJson != "[]");
+        if (!hasToolCall)
+            return null;
+
+        if (slice.Any(m => m.Role == MessageRole.Tool && CorrectionDetector.IsFailedToolResult(m.Content)))
+            return null;
+
+        return new TrainingSample
+        {
+            Messages = ConvertMessages(slice),
+            Metadata = new TrainingMetadata
+            {
+                Source = "agent-success-turn",
+                SessionId = session.Id,
+                Outcome = "completed",
+                ExtractedAt = DateTime.UtcNow,
+                Model = session.ModelName,
+                ToolCallCount = slice.Count(m => m.Role == MessageRole.Assistant),
+                TotalTokens = EstimateMessagesTokens(slice),
+                Score = 0.9,
+                HasReasoning = slice.Any(m => !string.IsNullOrWhiteSpace(m.ReasoningContent)),
+                ReasoningChainLength = CountReasoningChain(slice)
+            }
+        };
+    }
+
+    /// <summary>
+    /// 最近一轮的 reward trajectory（含 outcome）。
+    /// </summary>
+    public static RewardTrajectorySample? ExtractRewardTrajectory(
+        AgentSession session,
+        TurnOutcomeKind outcome)
+    {
+        var slice = SliceLatestUserTurn(session.Messages);
+        if (slice.Count == 0)
+            return null;
+
+        var tools = new List<string>();
+        foreach (var msg in slice.Where(m => m.Role == MessageRole.Assistant))
+        {
+            var calls = AssistantToolCallsCodec.Deserialize(msg.ToolCallsJson);
+            if (calls is null)
+                continue;
+            foreach (var tc in calls)
+            {
+                if (!string.IsNullOrWhiteSpace(tc.Name))
+                    tools.Add(tc.Name);
+            }
+        }
+
+        string? errorClass = null;
+        foreach (var toolMsg in slice.Where(m => m.Role == MessageRole.Tool))
+        {
+            if (!CorrectionDetector.IsFailedToolResult(toolMsg.Content))
+                continue;
+            errorClass = RewardLabeler.ClassifyError(toolMsg.Content);
+            break;
+        }
+
+        return new RewardTrajectorySample
+        {
+            Messages = ConvertMessages(slice),
+            Rewards = RewardLabeler.Label(slice, outcome),
+            Metadata = new RewardMetadata
+            {
+                Source = "turn-reward",
+                SessionId = session.Id,
+                Outcome = outcome.ToString(),
+                Model = session.ModelName,
+                ToolsUsed = tools.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                ExtractedAt = DateTime.UtcNow,
+                ErrorClass = errorClass is "none" ? null : errorClass
+            }
+        };
+    }
+
+    private static List<ChatMessage> SliceLatestUserTurn(IReadOnlyList<ChatMessage> messages)
+    {
+        var lastUser = -1;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == MessageRole.User)
+            {
+                lastUser = i;
+                break;
+            }
+        }
+
+        if (lastUser < 0)
+            return [];
+
+        return messages.Skip(lastUser).ToList();
     }
 
     /// <summary>

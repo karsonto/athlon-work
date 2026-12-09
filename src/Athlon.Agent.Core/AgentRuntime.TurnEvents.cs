@@ -77,7 +77,10 @@ public sealed partial class AgentRuntime
     public static string? ExtractToolCallId(string? content) =>
         ModelMessageBuilder.ExtractToolCallId(content);
 
-    private async Task RecordTrainingDataAsync(AgentSession session, CancellationToken cancellationToken)
+    private async Task RecordTrainingDataAsync(
+        AgentSession session,
+        TurnOutcomeKind outcome,
+        CancellationToken cancellationToken)
     {
         var collector = ResolveTrainingDataCollector();
         if (collector is null)
@@ -85,12 +88,46 @@ public sealed partial class AgentRuntime
 
         try
         {
-            await collector.RecordTurnAsync(session, cancellationToken).ConfigureAwait(false);
+            await collector.RecordTurnAsync(session, outcome, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.Warning("Training data recording failed: {Error}", ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 会话切换/结束时旁路写入全会话 SFT（启用且 CaptureSessionSft 时）。
+    /// </summary>
+    public async Task TryRecordSessionTrainingDataAsync(
+        AgentSession session,
+        CancellationToken cancellationToken = default)
+    {
+        var collector = ResolveTrainingDataCollector();
+        if (collector is null)
+            return;
+
+        try
+        {
+            var tokens = session.Messages.Sum(m => (m.Content?.Length ?? 0) / 4);
+            await collector.RecordSessionAsync(session, tokens, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("Session training data recording failed: {Error}", ex.Message);
+        }
+    }
+
+    /// <summary>供 UI 写入显式反馈；未启用采集时为 no-op。</summary>
+    public Task TryRecordTrainingFeedbackAsync(
+        TrainingData.TrainingFeedbackSample feedback,
+        CancellationToken cancellationToken = default)
+    {
+        var collector = ResolveTrainingDataCollector();
+        if (collector is null)
+            return Task.CompletedTask;
+
+        return collector.RecordFeedbackAsync(feedback, cancellationToken);
     }
 
     private async Task PublishTurnFinishedAsync(

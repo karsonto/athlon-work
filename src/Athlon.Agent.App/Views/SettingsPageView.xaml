@@ -764,28 +764,50 @@
                     </Border>
 
                     <Border Style="{StaticResource SettingsCardStyle}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{loc:Localize Key=Settings_TrainingDataTitle}"
-                                           FontSize="16"
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Text="{loc:Localize Key=Settings_TrainingDataDescription}"
-                                           Foreground="{DynamicResource Brush.SubtleText}"
-                                           TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Margin="0,6,0,0" />
-                            </StackPanel>
-                            <CheckBox Grid.Column="1"
-                                      Style="{StaticResource McpToggleSwitchStyle}"
-                                      IsChecked="{Binding Settings.TrainingData.Enabled, UpdateSourceTrigger=PropertyChanged}"
-                                      ToolTip="{loc:Localize Key=Settings_TrainingDataTooltip}"
-                                      VerticalAlignment="Center" />
-                        </Grid>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{loc:Localize Key=Settings_TrainingDataTitle}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{loc:Localize Key=Settings_TrainingDataDescription}"
+                                               Foreground="{DynamicResource Brush.SubtleText}"
+                                               TextWrapping="Wrap"
+                                               FontSize="12"
+                                               Margin="0,6,0,0" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1"
+                                          Style="{StaticResource McpToggleSwitchStyle}"
+                                          IsChecked="{Binding Settings.TrainingData.Enabled, UpdateSourceTrigger=PropertyChanged}"
+                                          ToolTip="{loc:Localize Key=Settings_TrainingDataTooltip}"
+                                          VerticalAlignment="Center" />
+                            </Grid>
+                            <CheckBox Margin="0,12,0,0"
+                                      IsChecked="{Binding Settings.TrainingData.CaptureSuccessfulTurns, UpdateSourceTrigger=PropertyChanged}"
+                                      Content="{loc:Localize Key=Settings_TrainingDataCaptureSuccess}"
+                                      IsEnabled="{Binding Settings.TrainingData.Enabled}" />
+                            <CheckBox Margin="0,8,0,0"
+                                      IsChecked="{Binding Settings.TrainingData.CaptureFailedTurns, UpdateSourceTrigger=PropertyChanged}"
+                                      Content="{loc:Localize Key=Settings_TrainingDataCaptureFailed}"
+                                      IsEnabled="{Binding Settings.TrainingData.Enabled}" />
+                            <CheckBox Margin="0,8,0,0"
+                                      IsChecked="{Binding Settings.TrainingData.CaptureSessionSft, UpdateSourceTrigger=PropertyChanged}"
+                                      Content="{loc:Localize Key=Settings_TrainingDataCaptureSession}"
+                                      IsEnabled="{Binding Settings.TrainingData.Enabled}" />
+                            <CheckBox Margin="0,8,0,0"
+                                      IsChecked="{Binding Settings.TrainingData.CaptureAttempts, UpdateSourceTrigger=PropertyChanged}"
+                                      Content="{loc:Localize Key=Settings_TrainingDataCaptureAttempts}"
+                                      IsEnabled="{Binding Settings.TrainingData.Enabled}" />
+                            <CheckBox Margin="0,8,0,0"
+                                      IsChecked="{Binding Settings.TrainingData.RedactSecrets, UpdateSourceTrigger=PropertyChanged}"
+                                      Content="{loc:Localize Key=Settings_TrainingDataRedactSecrets}"
+                                      IsEnabled="{Binding Settings.TrainingData.Enabled}" />
+                        </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource SettingsCardStyle}">

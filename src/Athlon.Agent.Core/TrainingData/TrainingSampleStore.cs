@@ -1,11 +1,11 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
+using Athlon.Agent.Core.Events;
 
 namespace Athlon.Agent.Core.TrainingData;
 
 /// <summary>
-/// 默认训练数据采集器实现。
-/// 将修正轨迹和完整会话输出为 HuggingFace 兼容的 JSON Lines 文件。
-/// 默认禁用，需通过 settings.json 启用。
+/// 默认训练数据采集器。旁路写入 HuggingFace/TRL 兼容 JSONL；默认关闭。
 /// </summary>
 public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
 {
@@ -13,8 +13,15 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
     private readonly IAppLogger _logger;
     private readonly string _outputDir;
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly ConcurrentDictionary<string, byte> _sessionSftRecorded = new(StringComparer.Ordinal);
     private StreamWriter? _sftWriter;
     private StreamWriter? _dpoWriter;
+    private StreamWriter? _rewardWriter;
+    private StreamWriter? _feedbackWriter;
+    private string? _sftDate;
+    private string? _dpoDate;
+    private string? _rewardDate;
+    private string? _feedbackDate;
     private bool _disposed;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -32,44 +39,94 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         Directory.CreateDirectory(_outputDir);
     }
 
-    public async Task RecordTurnAsync(AgentSession session, CancellationToken cancellationToken = default)
+    public async Task RecordTurnAsync(
+        AgentSession session,
+        TurnOutcomeKind outcome,
+        CancellationToken cancellationToken = default)
     {
         if (!_settings.Enabled)
             return;
 
-        // 采样：sampleRate < 1.0 时按比例随机保存
-        if (_settings.SampleRate < 1.0 && Random.Shared.NextDouble() > _settings.SampleRate)
-            return;
-
         try
         {
-            // 修正轨迹
-            var correctionSamples = TurnTrajectoryExtractor.ExtractCorrectionSamples(session);
-            foreach (var sample in correctionSamples)
+            var wrote = 0;
+
+            if (outcome == TurnOutcomeKind.Completed)
             {
-                await WriteSampleAsync(sample, cancellationToken).ConfigureAwait(false);
+                if (ShouldSample(_settings.SampleRate))
+                {
+                    foreach (var sample in TurnTrajectoryExtractor.ExtractCorrectionSamples(session))
+                    {
+                        await WriteSampleAsync(sample, cancellationToken).ConfigureAwait(false);
+                        wrote++;
+                    }
+
+                    foreach (var sample in TurnTrajectoryExtractor.ExtractOverflowRecoverySamples(session))
+                    {
+                        await WriteSampleAsync(sample, cancellationToken).ConfigureAwait(false);
+                        wrote++;
+                    }
+
+                    foreach (var pair in TurnTrajectoryExtractor.ExtractPreferencePairs(session))
+                    {
+                        await WriteDpoSampleAsync(pair, cancellationToken).ConfigureAwait(false);
+                        wrote++;
+                    }
+
+                    foreach (var pair in TurnTrajectoryExtractor.ExtractToolSelectionPreferencePairs(session))
+                    {
+                        await WriteDpoSampleAsync(pair, cancellationToken).ConfigureAwait(false);
+                        wrote++;
+                    }
+                }
+
+                if (_settings.CaptureSuccessfulTurns && ShouldSample(_settings.SuccessTurnSampleRate))
+                {
+                    var success = TurnTrajectoryExtractor.ExtractSuccessfulTurnSample(session);
+                    if (success is not null)
+                    {
+                        await WriteSampleAsync(success, cancellationToken).ConfigureAwait(false);
+                        wrote++;
+                    }
+                }
             }
 
-            // 超时/溢出恢复轨迹
-            var overflowSamples = TurnTrajectoryExtractor.ExtractOverflowRecoverySamples(session);
-            foreach (var sample in overflowSamples)
+            if (_settings.CaptureFailedTurns
+                || outcome == TurnOutcomeKind.Completed
+                || outcome is TurnOutcomeKind.Cancelled
+                    or TurnOutcomeKind.Failed
+                    or TurnOutcomeKind.MaxToolRoundsReached)
             {
-                await WriteSampleAsync(sample, cancellationToken).ConfigureAwait(false);
+                if (outcome != TurnOutcomeKind.Completed || _settings.CaptureSuccessfulTurns || wrote > 0
+                    || ShouldSample(_settings.SampleRate))
+                {
+                    var reward = TurnTrajectoryExtractor.ExtractRewardTrajectory(session, outcome);
+                    if (reward is not null
+                        && (outcome != TurnOutcomeKind.Completed
+                            || _settings.CaptureSuccessfulTurns
+                            || reward.Rewards.GetValueOrDefault("has_tools") > 0))
+                    {
+                        // Always capture non-completed outcomes when CaptureFailedTurns; completed when sampled.
+                        var captureReward = outcome != TurnOutcomeKind.Completed
+                            ? _settings.CaptureFailedTurns
+                            : true;
+                        if (captureReward)
+                        {
+                            await WriteRewardSampleAsync(reward, cancellationToken).ConfigureAwait(false);
+                            wrote++;
+                        }
+                    }
+                }
             }
 
-            // DPO 偏好对（从修正轨迹生成 chosen/rejected）
-            var dpoPairs = TurnTrajectoryExtractor.ExtractPreferencePairs(session);
-            foreach (var pair in dpoPairs)
+            if (wrote > 0)
             {
-                await WriteDpoSampleAsync(pair, cancellationToken).ConfigureAwait(false);
+                _logger.Information(
+                    "Saved {Count} training artifacts for session {SessionId} (outcome={Outcome})",
+                    wrote,
+                    session.Id,
+                    outcome);
             }
-
-            var totalCount = correctionSamples.Count + overflowSamples.Count + dpoPairs.Count;
-            if (totalCount == 0)
-                return;
-
-            _logger.Information("Saved {Count} training samples ({Correction} correction + {Overflow} overflow-recovery + {Dpo} dpo) for session {SessionId}",
-                totalCount, correctionSamples.Count, overflowSamples.Count, dpoPairs.Count, session.Id);
         }
         catch (Exception ex)
         {
@@ -79,51 +136,95 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
 
     public async Task RecordSessionAsync(AgentSession session, int totalTokens, CancellationToken cancellationToken = default)
     {
-        if (!_settings.Enabled)
+        if (!_settings.Enabled || !_settings.CaptureSessionSft)
             return;
 
-        if (_settings.SampleRate < 1.0 && Random.Shared.NextDouble() > _settings.SampleRate)
+        if (session.Messages.Count == 0)
+            return;
+
+        // Sample before marking recorded, otherwise a miss permanently skips this session.
+        if (!ShouldSample(_settings.SampleRate))
+            return;
+
+        if (!_sessionSftRecorded.TryAdd(session.Id, 0))
             return;
 
         try
         {
             var sample = TurnTrajectoryExtractor.ExtractFullSession(session, totalTokens);
+            sample.Metadata.Outcome = "session";
             await WriteSampleAsync(sample, cancellationToken).ConfigureAwait(false);
-
-            _logger.Information("Saved full session sample for session {SessionId} ({Tokens} tokens)",
-                session.Id, totalTokens);
+            _logger.Information(
+                "Saved full session sample for session {SessionId} ({Tokens} tokens)",
+                session.Id,
+                totalTokens);
         }
         catch (Exception ex)
         {
+            _sessionSftRecorded.TryRemove(session.Id, out _);
             _logger.Warning("Training data extraction failed: {Error}", ex.Message);
         }
     }
 
-    private async Task WriteSampleAsync(TrainingSample sample, CancellationToken cancellationToken)
+    public async Task RecordFeedbackAsync(TrainingFeedbackSample feedback, CancellationToken cancellationToken = default)
     {
-        var line = JsonSerializer.Serialize(sample, JsonOptions);
+        if (!_settings.Enabled)
+            return;
 
-        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var writer = GetSftWriter();
-            await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
-            await writer.FlushAsync().ConfigureAwait(false);
+            await WriteFeedbackSampleAsync(feedback, cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (Exception ex)
         {
-            _lock.Release();
+            _logger.Warning("Training feedback write failed: {Error}", ex.Message);
         }
+    }
+
+    private static bool ShouldSample(double rate)
+    {
+        if (rate >= 1.0)
+            return true;
+        if (rate <= 0)
+            return false;
+        return Random.Shared.NextDouble() <= rate;
+    }
+
+    private async Task WriteSampleAsync(TrainingSample sample, CancellationToken cancellationToken)
+    {
+        MaybeRedact(sample.Messages);
+        var line = JsonSerializer.Serialize(sample, JsonOptions);
+        await AppendLineAsync(() => GetSftWriter(), line, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WriteDpoSampleAsync(DpoPreferenceSample sample, CancellationToken cancellationToken)
     {
+        MaybeRedact(sample.Prompt);
+        MaybeRedact(sample.Chosen);
+        MaybeRedact(sample.Rejected);
         var line = JsonSerializer.Serialize(sample, JsonOptions);
+        await AppendLineAsync(() => GetDpoWriter(), line, cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task WriteRewardSampleAsync(RewardTrajectorySample sample, CancellationToken cancellationToken)
+    {
+        MaybeRedact(sample.Messages);
+        var line = JsonSerializer.Serialize(sample, JsonOptions);
+        await AppendLineAsync(() => GetRewardWriter(), line, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WriteFeedbackSampleAsync(TrainingFeedbackSample sample, CancellationToken cancellationToken)
+    {
+        var line = JsonSerializer.Serialize(sample, JsonOptions);
+        await AppendLineAsync(() => GetFeedbackWriter(), line, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AppendLineAsync(Func<StreamWriter> writerFactory, string line, CancellationToken cancellationToken)
+    {
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var writer = GetDpoWriter();
+            var writer = writerFactory();
             await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
         }
@@ -133,29 +234,45 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         }
     }
 
-    private StreamWriter GetSftWriter()
+    private void MaybeRedact(List<TrainingMessage> messages)
     {
-        if (_sftWriter is not null)
-            return _sftWriter;
+        if (!_settings.RedactSecrets)
+            return;
 
-        var date = DateTime.UtcNow.ToString("yyyy-MM-dd");
-        var filePath = Path.Combine(_outputDir, $"sft-traces-{date}.jsonl");
-        _sftWriter = new StreamWriter(filePath, append: true, encoding: new System.Text.UTF8Encoding(false));
-        return _sftWriter;
+        foreach (var msg in messages)
+        {
+            if (!string.IsNullOrEmpty(msg.Content))
+                msg.Content = SecretRedactor.Redact(msg.Content);
+            if (!string.IsNullOrEmpty(msg.Reasoning))
+                msg.Reasoning = SecretRedactor.Redact(msg.Reasoning);
+            if (msg.ToolCalls is null)
+                continue;
+            foreach (var call in msg.ToolCalls)
+            {
+                call.Function.Arguments = SecretRedactor.Redact(call.Function.Arguments);
+            }
+        }
     }
 
-    private StreamWriter GetDpoWriter()
-    {
-        if (_dpoWriter is not null)
-            return _dpoWriter;
+    private StreamWriter GetSftWriter() => GetDatedWriter(ref _sftWriter, ref _sftDate, "sft-traces");
+    private StreamWriter GetDpoWriter() => GetDatedWriter(ref _dpoWriter, ref _dpoDate, "dpo-preference");
+    private StreamWriter GetRewardWriter() => GetDatedWriter(ref _rewardWriter, ref _rewardDate, "reward-trajectories");
+    private StreamWriter GetFeedbackWriter() => GetDatedWriter(ref _feedbackWriter, ref _feedbackDate, "feedback");
 
+    private StreamWriter GetDatedWriter(ref StreamWriter? writer, ref string? dateStamp, string prefix)
+    {
         var date = DateTime.UtcNow.ToString("yyyy-MM-dd");
-        var filePath = Path.Combine(_outputDir, $"dpo-preference-{date}.jsonl");
-        _dpoWriter = new StreamWriter(filePath, append: true, encoding: new System.Text.UTF8Encoding(false));
-        return _dpoWriter;
+        if (writer is not null && dateStamp == date)
+            return writer;
+
+        writer?.Dispose();
+        dateStamp = date;
+        var filePath = Path.Combine(_outputDir, $"{prefix}-{date}.jsonl");
+        writer = new StreamWriter(filePath, append: true, encoding: new System.Text.UTF8Encoding(false));
+        return writer;
     }
 
-    private static string ResolveOutputDirectory(string? configuredPath)
+    public static string ResolveOutputDirectory(string? configuredPath)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
             return configuredPath;
@@ -172,9 +289,10 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         try
         {
             _sftWriter?.Dispose();
-            _sftWriter = null;
             _dpoWriter?.Dispose();
-            _dpoWriter = null;
+            _rewardWriter?.Dispose();
+            _feedbackWriter?.Dispose();
+            _sftWriter = _dpoWriter = _rewardWriter = _feedbackWriter = null;
         }
         finally
         {
@@ -184,17 +302,45 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
     }
 }
 
-/// <summary>
-/// 训练数据采集配置。
-/// </summary>
+/// <summary>训练数据采集配置。</summary>
 public sealed class TrainingDataSettings
 {
-    /// <summary>是否启用训练数据采集（默认关闭）</summary>
-    public bool Enabled { get; set; } = false;
+    public bool Enabled { get; set; }
 
-    /// <summary>输出目录（空时默认 ~/.athlon-agent/training-data/）</summary>
     public string? OutputDirectory { get; set; }
 
-    /// <summary>采样率 0.0~1.0（生产环境建议 0.1）</summary>
+    /// <summary>纠错 / DPO / 全会话采样率 0~1。</summary>
     public double SampleRate { get; set; } = 1.0;
+
+    /// <summary>成功含工具 turn 的独立采样率。</summary>
+    public double SuccessTurnSampleRate { get; set; } = 0.2;
+
+    public bool CaptureSuccessfulTurns { get; set; } = true;
+
+    public bool CaptureFailedTurns { get; set; } = true;
+
+    public bool CaptureSessionSft { get; set; } = true;
+
+    public bool CaptureAttempts { get; set; } = true;
+
+    public bool RedactSecrets { get; set; } = true;
+}
+
+internal static class SecretRedactor
+{
+    private static readonly System.Text.RegularExpressions.Regex ApiKeyLike =
+        new(@"(?i)(api[_-]?key|token|bearer|authorization)\s*[:=]\s*['\""]?[A-Za-z0-9_\-.]{8,}",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex HomePath =
+        new(@"(?i)(/Users/[^/\s]+|/home/[^/\s]+|C:\\Users\\[^\\\s]+)",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static string Redact(string input)
+    {
+        if (string.IsNullOrEmpty(input))
+            return input;
+        var text = ApiKeyLike.Replace(input, "$1=***");
+        return HomePath.Replace(text, "<home>");
+    }
 }

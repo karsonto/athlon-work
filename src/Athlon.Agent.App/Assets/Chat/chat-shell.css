@@ -187,6 +187,10 @@ html.replaying .message-row { animation: none; }
   color: #F87171;
   opacity: 1;
 }
+.message-action-btn.feedback-sent {
+  color: #6EE7B7;
+  opacity: 1;
+}
 .message-row.user .message-action-btn:hover {
   color: var(--user-bubble-text);
 }

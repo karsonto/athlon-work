@@ -66,6 +66,7 @@ public partial class MainShellViewModel
         IsLoadingSession = false;
         var previousSession = _session;
         var preservePrevious = await PrepareSessionForSwitchAsync(previousSession).ConfigureAwait(true);
+        _ = _agentRuntime.TryRecordSessionTrainingDataAsync(previousSession);
         _session = AgentSession.Create("New Chat");
         if (!string.IsNullOrWhiteSpace(workspacePath))
         {
@@ -334,6 +335,7 @@ public partial class MainShellViewModel
                 preservePrevious = await PrepareSessionForSwitchAsync(previousSession).ConfigureAwait(true);
             }
 
+            _ = _agentRuntime.TryRecordSessionTrainingDataAsync(previousSession);
             await LoadSessionInternalAsync(item.Id);
             if (preservePrevious)
             {

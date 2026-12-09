@@ -55,6 +55,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private readonly IChatScrollService _chatScroll;
     private readonly SessionUiCache _uiCache;
     private readonly SessionRuntimeStore _runtime;
+    private readonly AgentRuntime _agentRuntime;
     private readonly ApplicationShutdownService _shutdownService;
     private readonly SessionHistoryCoordinator _sessionHistory;
     private readonly SessionNavigationStore _sessionNavigation;
@@ -112,6 +113,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         IChatScrollService chatScroll,
         SessionUiCache uiCache,
         SessionRuntimeStore runtimeStore,
+        AgentRuntime agentRuntime,
         ApplicationShutdownService shutdownService,
         AppSettings settings,
         IImpSsoSessionStore ssoSessionStore,
@@ -159,6 +161,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _chatScroll = chatScroll;
         _uiCache = uiCache;
         _runtime = runtimeStore;
+        _agentRuntime = agentRuntime;
         _shutdownService = shutdownService;
         _sessionHistory = sessionHistory;
         _sessionNavigation = sessionNavigation;
@@ -1102,6 +1105,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             _savedChatView.ExternalLinkRequested -= OnChatExternalLinkRequested;
             _savedChatView.TeamTraceLinkRequested -= OnTeamTraceLinkRequested;
             _savedChatView.ForkChatRequested -= OnForkChatRequested;
+            _savedChatView.MessageFeedbackRequested -= OnMessageFeedbackRequested;
             _savedChatView.ReportDownloadRequested -= OnReportDownloadRequested;
             _savedChatView.ToolDetailRequested -= OnToolDetailRequested;
             _planSurface.DetachChatView(_savedChatView);
