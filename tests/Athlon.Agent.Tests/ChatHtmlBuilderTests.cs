@@ -107,8 +107,12 @@ public sealed class ChatHtmlBuilderTests
         var html = _builder.BuildShellHtml("Zhang San");
 
         Assert.Contains("id=\"empty-state\"", html, StringComparison.Ordinal);
+        // Personalized copy must not be inlined into empty-state HTML (hero owns welcome).
         Assert.DoesNotContain(Strings.Format("Chat_WelcomeTitleWithName", "Zhang San"), html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Strings.Get("Chat_WelcomeTitle"), html, StringComparison.Ordinal);
+        Assert.DoesNotContain("empty-state-title", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("empty-state-description", html, StringComparison.Ordinal);
+        // i18n bootstrap still carries welcomeTitle templates for JS — that is expected.
+        Assert.Contains("\"welcomeTitle\"", html, StringComparison.Ordinal);
     }
 
     [Fact]

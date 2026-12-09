@@ -268,7 +268,15 @@ public sealed class TrainingSampleStore : ITrainingDataCollector, IDisposable
         writer?.Dispose();
         dateStamp = date;
         var filePath = Path.Combine(_outputDir, $"{prefix}-{date}.jsonl");
-        writer = new StreamWriter(filePath, append: true, encoding: new System.Text.UTF8Encoding(false));
+        // FileShare.ReadWrite：Windows 上允许外部/测试在追加写入时并发读取 JSONL。
+        var stream = new FileStream(
+            filePath,
+            FileMode.Append,
+            FileAccess.Write,
+            FileShare.ReadWrite,
+            bufferSize: 4096,
+            FileOptions.Asynchronous);
+        writer = new StreamWriter(stream, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         return writer;
     }
 
