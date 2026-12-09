@@ -85,13 +85,21 @@ public sealed class PlanExecutionContinuationPredicateTests
 public sealed class AgentTurnPlanSettingsTests
 {
     [Fact]
-    public void PlanAutoContinue_DefaultsToEnabledWithTwelveRounds()
+    public void PlanAutoContinue_IsDisabled_WithTwelveRoundBudgetRetained()
     {
         var settings = new AgentTurnSettings();
 
-        Assert.True(settings.ResolvePlanAutoContinueEnabled());
+        Assert.False(settings.ResolvePlanAutoContinueEnabled());
         Assert.Equal(12, settings.ResolvePlanAutoContinueMaxRounds());
         Assert.True(settings.ResolveClearPlanOnAllTasksCompleted());
+    }
+
+    [Fact]
+    public void PlanAutoContinue_StaysDisabledEvenWhenSettingIsTrue()
+    {
+        var settings = new AgentTurnSettings { PlanAutoContinueEnabled = true };
+
+        Assert.False(settings.ResolvePlanAutoContinueEnabled());
     }
 
     [Fact]
@@ -108,7 +116,7 @@ public sealed class AgentTurnPlanSettingsTests
     {
         AgentTurnSettings? settings = null;
 
-        Assert.True(settings.ResolvePlanAutoContinueEnabled());
+        Assert.False(settings.ResolvePlanAutoContinueEnabled());
         Assert.Equal(12, settings.ResolvePlanAutoContinueMaxRounds());
         Assert.True(settings.ResolveClearPlanOnAllTasksCompleted());
     }

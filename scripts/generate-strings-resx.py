@@ -186,6 +186,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "Nav_Queued": ("排队中", "Queued"),
     "Nav_RemoveFromQueue": ("从队列移除", "Remove from queue"),
     "Nav_TaskPlan": ("任务计划", "Task plan"),
+    "Harness_ClearTaskPlanTooltip": ("清除任务计划", "Clear task plan"),
+    "Harness_TaskPlanCleared": ("任务计划已清除", "Task plan cleared"),
     "Nav_Knowledge": ("知识库", "Knowledge"),
     "Nav_Schedule": ("定时任务", "Scheduled tasks"),
     "RecordGroup_Today": ("今天", "Today"),

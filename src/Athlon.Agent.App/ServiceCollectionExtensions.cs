@@ -220,7 +220,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<ILocalizationService>(),
             sp.GetRequiredService<AppSettings>(),
             sp.GetRequiredService<ISessionPlanArtifactsClearer>(),
-            sp.GetRequiredService<IPlanContinuationTracker>(),
             sp.GetRequiredService<IAppLogger>(),
             teamStore: sp.GetRequiredService<ITeamDefinitionStore>(),
             settingsRepository: sp.GetRequiredService<IAppSettingsRepository>()));

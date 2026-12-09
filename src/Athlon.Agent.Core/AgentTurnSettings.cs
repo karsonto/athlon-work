@@ -9,10 +9,11 @@ public sealed class AgentTurnSettings
     public int TimeoutMinutes { get; set; } = AgentTurnSettingsExtensions.DefaultTimeoutMinutes;
 
     /// <summary>
-    /// When true, an approved Session Plan keeps running: if a turn ends while the session task
-    /// list still has open items, a continuation turn starts automatically.
+    /// Retained for settings JSON compatibility. Plan auto-continue was removed from the task
+    /// panel; <see cref="AgentTurnSettingsExtensions.ResolvePlanAutoContinueEnabled"/> always
+    /// returns false.
     /// </summary>
-    public bool PlanAutoContinueEnabled { get; set; } = true;
+    public bool PlanAutoContinueEnabled { get; set; }
 
     /// <summary>
     /// Maximum consecutive auto-continuation turns per Build. Clamped to 1–50.
@@ -56,8 +57,7 @@ public static class AgentTurnSettingsExtensions
         return timeout is null ? 0 : (int)timeout.Value.TotalMinutes;
     }
 
-    public static bool ResolvePlanAutoContinueEnabled(this AgentTurnSettings? settings) =>
-        settings?.PlanAutoContinueEnabled ?? true;
+    public static bool ResolvePlanAutoContinueEnabled(this AgentTurnSettings? settings) => false;
 
     public static int ResolvePlanAutoContinueMaxRounds(this AgentTurnSettings? settings) =>
         Math.Clamp(

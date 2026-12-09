@@ -1348,17 +1348,14 @@ Error: {1}</value>
   <data name="Nav_TaskPlan" xml:space="preserve">
     <value>Task plan</value>
   </data>
-  <data name="Harness_PlanAutoContinue" xml:space="preserve">
-    <value>Keep running automatically</value>
-  </data>
-  <data name="Harness_PlanAutoContinueStop" xml:space="preserve">
-    <value>Stop</value>
+  <data name="Harness_ClearTaskPlanTooltip" xml:space="preserve">
+    <value>Clear task plan</value>
   </data>
   <data name="Harness_ModeSwitchStoppedTurn" xml:space="preserve">
     <value>Mode changed — the current reply was stopped. Send a new message to continue under the new mode.</value>
   </data>
   <data name="Harness_TaskPlanCleared" xml:space="preserve">
-    <value>All tasks and the plan are complete and have been cleared</value>
+    <value>Task plan cleared</value>
   </data>
   <data name="Plan_ReviseNoNewPlan" xml:space="preserve">
     <value>No new plan was produced this turn, so the previous plan was kept. Add more detail or click Revise again.</value>

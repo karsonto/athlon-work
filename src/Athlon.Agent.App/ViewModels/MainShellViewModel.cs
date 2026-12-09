@@ -225,7 +225,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         ComposerHarness.OnModeChangedAsync = OnComposerModeChangedAsync;
         ComposerHarness.OnPlanAutoCleared = _ =>
             ShowShellToast(_loc["Harness_TaskPlanCleared"], ShellToastKind.Success);
-        ComposerHarness.OnAutoContinueSettingChangedAsync = OnAutoContinueSettingChangedAsync;
         ChatPage = chatPage;
         ChatPage.Configure(
             () => _displayedSessionId,

@@ -21,7 +21,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
     private readonly ILocalizationService _loc;
     private readonly AppSettings _appSettings;
     private readonly ISessionPlanArtifactsClearer? _planArtifactsClearer;
-    private readonly IPlanContinuationTracker? _planContinuationTracker;
     private readonly ITeamDefinitionStore? _teamStore;
     private readonly IAppSettingsRepository? _settingsRepository;
     private readonly IAppLogger? _logger;
@@ -53,7 +52,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
         ILocalizationService localization,
         AppSettings appSettings,
         ISessionPlanArtifactsClearer? planArtifactsClearer,
-        IPlanContinuationTracker? planContinuationTracker,
         IAppLogger? logger,
         Func<TimeSpan, Func<Task>, IDisposable>? autoClearScheduler = null,
         ITeamDefinitionStore? teamStore = null,
@@ -65,7 +63,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
         _loc = localization;
         _appSettings = appSettings;
         _planArtifactsClearer = planArtifactsClearer;
-        _planContinuationTracker = planContinuationTracker;
         _teamStore = teamStore;
         _settingsRepository = settingsRepository;
         _logger = logger?.ForContext("ComposerHarnessViewModel");
@@ -89,7 +86,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
             localization,
             new AppSettings(),
             planArtifactsClearer: null,
-            planContinuationTracker: null,
             logger: null,
             autoClearScheduler: null)
     {
@@ -140,62 +136,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
 
     public int InProgressTaskCount { get; private set; }
 
-    /// <summary>
-    /// Whether an approved plan keeps running automatically when a turn ends with open tasks.
-    /// Persisted in app settings; flipping it takes effect on the next turn boundary.
-    /// </summary>
-    public bool IsAutoContinueEnabled
-    {
-        get => _appSettings.AgentTurn.ResolvePlanAutoContinueEnabled();
-        set
-        {
-            if (_appSettings.AgentTurn.PlanAutoContinueEnabled == value)
-            {
-                return;
-            }
-
-            _appSettings.AgentTurn.PlanAutoContinueEnabled = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(CanStopAutoContinue));
-            // Best-effort persistence: the toggle is an app setting, not session state.
-            _ = OnAutoContinueSettingChangedAsync?.Invoke();
-        }
-    }
-
-    /// <summary>True when the stop button is worth showing: auto-continue is on and not already stopped.</summary>
-    public bool CanStopAutoContinue
-    {
-        get
-        {
-            if (_planContinuationTracker is null || string.IsNullOrWhiteSpace(_sessionId))
-            {
-                return false;
-            }
-
-            return IsAutoContinueEnabled
-                && !_planContinuationTracker.IsStopped(_sessionId)
-                && (_planContinuationTracker.GetCount(_sessionId) > 0
-                    || InProgressTaskCount > 0
-                    || PendingTaskCount > 0);
-        }
-    }
-
-    /// <summary>
-    /// Stops automatic continuation for the displayed session. The plan and tasks stay put; the
-    /// user can keep driving manually, and the next Build resets the budget.
-    /// </summary>
-    [RelayCommand]
-    private void StopAutoContinue()
-    {
-        if (string.IsNullOrWhiteSpace(_sessionId) || _planContinuationTracker is null)
-        {
-            return;
-        }
-
-        _planContinuationTracker.Stop(_sessionId);
-        OnPropertyChanged(nameof(CanStopAutoContinue));
-    }
-
     public Func<SessionAgentMode, SessionAgentMode, Task>? OnModeChangedAsync { get; set; }
 
     public Action? OnModePickerOpened { get; set; }
@@ -205,9 +145,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
     /// task list and plan artifact are gone, so their disappearance is not a surprise.
     /// </summary>
     public Action<string>? OnPlanAutoCleared { get; set; }
-
-    /// <summary>Persists the auto-continue toggle; the shell saves app settings on our behalf.</summary>
-    public Func<Task>? OnAutoContinueSettingChangedAsync { get; set; }
 
     public async Task LoadForSessionAsync(string sessionId)
     {
@@ -460,6 +397,20 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
             !string.Equals(item.Status, AgentTaskStatuses.InProgress, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(item.Status, AgentTaskStatuses.Completed, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Clears the displayed session's task list and plan artifacts (sidebar button).
+    /// </summary>
+    [RelayCommand]
+    private async Task DeleteTaskPlanAsync()
+    {
+        var sessionId = _sessionId;
+        await ClearTaskPlanAsync().ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            OnPlanAutoCleared?.Invoke(sessionId);
+        }
+    }
+
     public async Task ClearTaskPlanAsync()
     {
         if (string.IsNullOrWhiteSpace(_sessionId))
@@ -476,7 +427,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
             PendingTaskCount = 0;
             InProgressTaskCount = 0;
             NotifyTaskCollectionChanged();
-            OnPropertyChanged(nameof(CanStopAutoContinue));
             return;
         }
 
@@ -503,9 +453,6 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
         OnPropertyChanged(nameof(IsHarnessActive));
         OnPropertyChanged(nameof(IsPlanMode));
         OnPropertyChanged(nameof(IsDebugMode));
-        // The stop button's visibility depends on whether open work remains, so it follows the
-        // task list rather than the turn lifecycle.
-        OnPropertyChanged(nameof(CanStopAutoContinue));
     }
 
     private void NotifyHarnessStateChanged()

@@ -494,7 +494,6 @@ public sealed class ComposerHarnessViewModelTests
             Localization,
             settings,
             clearer,
-            new PlanContinuationTracker(),
             new NoOpAppLogger(),
             scheduler.Schedule);
 
@@ -519,7 +518,6 @@ public sealed class ComposerHarnessViewModelTests
             Localization,
             new AppSettings(),
             clearer,
-            new PlanContinuationTracker(),
             new NoOpAppLogger());
 
         await vm.LoadForSessionAsync("session-1");
@@ -532,87 +530,35 @@ public sealed class ComposerHarnessViewModelTests
     }
 
     [Fact]
-    public async Task StopAutoContinue_MarksTheSessionStopped_AndHidesTheStopButton()
+    public async Task DeleteTaskPlanCommand_ClearsArtifacts_AndNotifies()
     {
         var harness = new StubHarnessState(SessionAgentMode.Agent);
         var store = new MutableTaskListStore(
         [
-            new AgentTaskItem { Id = "1", Content = "open", Status = AgentTaskStatuses.Pending }
+            new AgentTaskItem { Id = "1", Content = "task", Status = AgentTaskStatuses.Pending }
         ]);
-        var tracker = new PlanContinuationTracker();
+        var clearer = new RecordingPlanArtifactsClearer();
+        string? notifiedSessionId = null;
         var vm = new ComposerHarnessViewModel(
             harness,
             store,
             new NoOpTaskPlanCompletionNotifier(),
             Localization,
             new AppSettings(),
-            new RecordingPlanArtifactsClearer(),
-            tracker,
-            new NoOpAppLogger());
-        await vm.LoadForSessionAsync("session-1");
-
-        Assert.True(vm.IsAutoContinueEnabled);
-        Assert.True(vm.CanStopAutoContinue);
-
-        vm.StopAutoContinueCommand.Execute(null);
-
-        Assert.True(tracker.IsStopped("session-1"));
-        Assert.False(vm.CanStopAutoContinue);
-    }
-
-    [Fact]
-    public void IsAutoContinueEnabled_IsOffWhenTheSettingIsOff()
-    {
-        var harness = new StubHarnessState(SessionAgentMode.Agent);
-        var store = new MutableTaskListStore();
-        var settings = new AppSettings();
-        settings.AgentTurn.PlanAutoContinueEnabled = false;
-        var vm = new ComposerHarnessViewModel(
-            harness,
-            store,
-            new NoOpTaskPlanCompletionNotifier(),
-            Localization,
-            settings,
-            new RecordingPlanArtifactsClearer(),
-            new PlanContinuationTracker(),
-            new NoOpAppLogger());
-
-        Assert.False(vm.IsAutoContinueEnabled);
-        Assert.False(vm.CanStopAutoContinue);
-    }
-
-    [Fact]
-    public async Task IsAutoContinueEnabled_Setter_TogglesTheSettingAndNotifiesTheShell()
-    {
-        var harness = new StubHarnessState(SessionAgentMode.Agent);
-        var store = new MutableTaskListStore();
-        var settings = new AppSettings();
-        var persisted = 0;
-        var vm = new ComposerHarnessViewModel(
-            harness,
-            store,
-            new NoOpTaskPlanCompletionNotifier(),
-            Localization,
-            settings,
-            new RecordingPlanArtifactsClearer(),
-            new PlanContinuationTracker(),
+            clearer,
             new NoOpAppLogger())
         {
-            OnAutoContinueSettingChangedAsync = () =>
-            {
-                persisted++;
-                return Task.CompletedTask;
-            }
+            OnPlanAutoCleared = id => notifiedSessionId = id
         };
 
-        vm.IsAutoContinueEnabled = false;
+        await vm.LoadForSessionAsync("session-1");
+        await vm.DeleteTaskPlanCommand.ExecuteAsync(null);
 
-        Assert.False(settings.AgentTurn.PlanAutoContinueEnabled);
-        Assert.Equal(1, persisted);
-
-        // Setting the same value again must not re-save.
-        vm.IsAutoContinueEnabled = false;
-        Assert.Equal(1, persisted);
+        Assert.Equal(1, clearer.CallCount);
+        Assert.Equal("session-1", clearer.LastSessionId);
+        Assert.Equal("session-1", notifiedSessionId);
+        Assert.Empty(vm.Tasks);
+        Assert.False(vm.ShowTaskPanel);
     }
 
     private static ComposerHarnessViewModel CreateAutoClearingViewModel(
@@ -627,7 +573,6 @@ public sealed class ComposerHarnessViewModelTests
             Localization,
             new AppSettings(),
             clearer,
-            new PlanContinuationTracker(),
             new NoOpAppLogger(),
             scheduler.Schedule);
 

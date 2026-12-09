@@ -81,22 +81,6 @@ public partial class MainShellViewModel
         Application.Current?.Dispatcher.InvokeAsync(() => _ = ComposerHarness.RefreshTasksAsync());
     }
 
-    /// <summary>
-    /// Persists the task panel's auto-continue toggle. It lives in app settings rather than the
-    /// session, so it saves with the rest of the settings and survives restarts.
-    /// </summary>
-    public async Task OnAutoContinueSettingChangedAsync()
-    {
-        try
-        {
-            await _storage.SaveSettingsAsync(_appSettings).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ShowShellToast(ex.Message, ShellToastKind.Error);
-        }
-    }
-
     private async Task OnComposerModeChangedAsync(SessionAgentMode from, SessionAgentMode to)
     {
         if (from == SessionAgentMode.Debug && to != SessionAgentMode.Debug)
@@ -117,7 +101,6 @@ public partial class MainShellViewModel
             && (IsSessionRunning(_displayedSessionId)
                 || _sessionTurns.TurnHost.HasQueuedTurns(_displayedSessionId)))
         {
-            ComposerHarness.StopAutoContinueCommand.Execute(null);
             StopSession(_displayedSessionId);
             ShowShellToast(_loc["Harness_ModeSwitchStoppedTurn"], ShellToastKind.Info);
         }
