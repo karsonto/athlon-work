@@ -390,9 +390,10 @@ html.replaying .message-row { animation: none; }
 .tool-result-html.md-root {
   white-space: normal;
 }
-/* Mixed CJK/Latin prose reads cramped at 1.5; match the user bubble's looser rhythm. */
-.message-row.assistant .message-content.md-root {
-  line-height: 1.72;
+/* Match athlon-web MarkdownContent: prose (16px / 1.75) + prose-p:leading-7. */
+.message-row.assistant .message-content {
+  font-size: 16px;
+  line-height: 1.75;
 }
 .message-row.assistant-row .message-stack { max-width: 100%; width: 100%; }
 .message-content.md-root strong { font-weight: 600; }
@@ -421,9 +422,10 @@ html.replaying .message-row { animation: none; }
   font-weight: 600;
   line-height: 1.35;
 }
+/* Match athlon-web prose-h1:text-2xl / h2:text-xl / h3:text-lg. */
 .message-content.md-root h1 { font-size: 1.5em; }
-.message-content.md-root h2 { font-size: 1.3em; }
-.message-content.md-root h3 { font-size: 1.15em; }
+.message-content.md-root h2 { font-size: 1.25em; }
+.message-content.md-root h3 { font-size: 1.125em; }
 .message-content.md-root a,
 .tool-result-html.md-root a {
   color: var(--md-link);
