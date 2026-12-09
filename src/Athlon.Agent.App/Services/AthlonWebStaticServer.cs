@@ -38,22 +38,28 @@ public sealed class AthlonWebStaticServer : IAsyncDisposable
     private readonly string _contentRoot;
     private readonly int _port;
     private readonly AthlonWebChatForwarder? _forwarder;
+    private readonly AthlonWebTrainingIngest? _trainingIngest;
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _listenTask;
     private int _started;
 
-    public AthlonWebStaticServer(AthlonWebChatForwarder forwarder)
-        : this(AthlonWebAssets.AssetsDirectory, FixedPort, forwarder)
+    public AthlonWebStaticServer(AthlonWebChatForwarder forwarder, AthlonWebTrainingIngest trainingIngest)
+        : this(AthlonWebAssets.AssetsDirectory, FixedPort, forwarder, trainingIngest)
     {
     }
 
-    internal AthlonWebStaticServer(string contentRoot, int port = FixedPort, AthlonWebChatForwarder? forwarder = null)
+    internal AthlonWebStaticServer(
+        string contentRoot,
+        int port = FixedPort,
+        AthlonWebChatForwarder? forwarder = null,
+        AthlonWebTrainingIngest? trainingIngest = null)
     {
         _contentRoot = Path.GetFullPath(contentRoot);
         _port = port;
         _forwarder = forwarder;
+        _trainingIngest = trainingIngest;
     }
 
     public string? BaseUrl { get; private set; }
@@ -230,6 +236,13 @@ public sealed class AthlonWebStaticServer : IAsyncDisposable
                 && AthlonWebChatForwarder.IsChatCompletionRequest(context.Request.HttpMethod, context.Request.Url))
             {
                 await ForwardChatAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            if (_trainingIngest is not null
+                && AthlonWebTrainingIngest.IsDpoIngestRequest(context.Request.HttpMethod, context.Request.Url))
+            {
+                await IngestTrainingDpoAsync(context).ConfigureAwait(false);
                 return;
             }
 
@@ -441,6 +454,44 @@ public sealed class AthlonWebStaticServer : IAsyncDisposable
             try
             {
                 await WriteResponseAsync(context.Response, HttpStatusCode.BadGateway, "text/plain; charset=utf-8", "Bad Gateway")
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best effort.
+            }
+        }
+    }
+
+    private async Task IngestTrainingDpoAsync(HttpListenerContext context)
+    {
+        try
+        {
+            var (status, contentType, body) = await _trainingIngest!
+                .HandleAsync(context.Request.InputStream, context.Request.HttpMethod)
+                .ConfigureAwait(false);
+            context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+            context.Response.Headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+            context.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type";
+            if (status == 204)
+            {
+                context.Response.StatusCode = 204;
+                context.Response.Close();
+                return;
+            }
+
+            await WriteResponseAsync(context.Response, (HttpStatusCode)status, contentType, body)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            try
+            {
+                await WriteResponseAsync(
+                        context.Response,
+                        HttpStatusCode.InternalServerError,
+                        "application/json; charset=utf-8",
+                        """{"ok":false,"error":"ingest failed"}""")
                     .ConfigureAwait(false);
             }
             catch

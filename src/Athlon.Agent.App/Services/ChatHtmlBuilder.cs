@@ -13,8 +13,7 @@ public sealed class ChatHtmlBuilder
     public string BuildShellHtml(
         string? ssoDisplayName = null,
         bool ttsEnabled = false,
-        bool atomicReplay = true,
-        bool feedbackEnabled = false)
+        bool atomicReplay = true)
     {
         var assets = ChatMarkdownAssets.VirtualBaseUrl;
         var cache = ChatMarkdownAssets.AssetCacheQuery;
@@ -36,7 +35,6 @@ public sealed class ChatHtmlBuilder
             "<script>" + BuildI18nBootstrapScript() + "</script>" +
             "<script>" + BuildAssetConfigScript(atomicReplay) + "</script>" +
             "<script>" + BuildTtsConfigScript(ttsEnabled) + "</script>" +
-            "<script>" + BuildFeedbackConfigScript(feedbackEnabled) + "</script>" +
             $"<script src=\"{assets}timeline-state.js{cache}\"></script>" +
             $"<script src=\"{assets}timeline-render.js{cache}\"></script>" +
             $"<script src=\"{assets}timeline-cards.js{cache}\"></script>" +
@@ -69,11 +67,10 @@ public sealed class ChatHtmlBuilder
         bool showToolCalls = false,
         string? ssoDisplayName = null,
         bool ttsEnabled = false,
-        bool atomicReplay = true,
-        bool feedbackEnabled = false)
+        bool atomicReplay = true)
     {
         const string footer = "</body></html>";
-        var shell = BuildShellHtml(ssoDisplayName, ttsEnabled, atomicReplay, feedbackEnabled);
+        var shell = BuildShellHtml(ssoDisplayName, ttsEnabled, atomicReplay);
         if (!shell.EndsWith(footer, StringComparison.Ordinal))
         {
             return shell;
@@ -135,12 +132,6 @@ public sealed class ChatHtmlBuilder
             ["enabled"] = enabled,
         }) + ";if(typeof applyChatTtsConfig==='function')applyChatTtsConfig();";
 
-    public static string BuildFeedbackConfigScript(bool enabled) =>
-        "window.__chatFeedback=" + JsonSerializer.Serialize(new Dictionary<string, bool>(StringComparer.Ordinal)
-        {
-            ["enabled"] = enabled,
-        }) + ";if(typeof applyChatFeedbackConfig==='function')applyChatFeedbackConfig();";
-
     private static IReadOnlyDictionary<string, string> BuildChatI18n() =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -154,8 +145,6 @@ public sealed class ChatHtmlBuilder
             ["stop"] = Strings.Get("Chat_Stop"),
             ["playing"] = Strings.Get("Chat_Playing"),
             ["ttsFailed"] = Strings.Get("Chat_TtsFailed"),
-            ["feedbackUp"] = Strings.Get("Chat_FeedbackUp"),
-            ["feedbackDown"] = Strings.Get("Chat_FeedbackDown"),
             ["preview"] = Strings.Get("Markdown_PreviewButton"),
             ["code"] = Strings.Get("Chat_Code"),
             ["thinking"] = Strings.Get("Chat_Thinking"),

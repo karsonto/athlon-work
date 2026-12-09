@@ -5,9 +5,11 @@ import { ChatPane } from "./components/ChatPane";
 import { Composer } from "./components/Composer";
 import { EmptyConversation } from "./components/EmptyConversation";
 import { Modal } from "./components/Modal";
+import { PairwiseCompare, pairwiseAlternateTemperature } from "./components/PairwiseCompare";
 import { Sidebar } from "./components/Sidebar";
 import { isAbortError, isAgentHostedPage, streamChatCompletion } from "./lib/chat";
 import { DEFAULT_SETTINGS } from "./lib/config";
+import { buildPairwiseDpoSample, submitPairwiseDpo } from "./lib/dpo";
 import {
   extractAttachments,
   isDocumentParseModeRelevantFileName,
@@ -31,6 +33,7 @@ import type {
   DocumentParseMode,
   FileAttachment,
   MessagePart,
+  PairwiseComparison,
   ViewMode,
 } from "./types";
 
@@ -274,6 +277,7 @@ export default function App() {
   );
   const [isSending, setIsSending] = useState(false);
   const [isReadingAttachments, setIsReadingAttachments] = useState(false);
+  const [pairwise, setPairwise] = useState<PairwiseComparison | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
@@ -281,6 +285,11 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const notificationTimerRef = useRef<number | null>(null);
   const activeRequestControllerRef = useRef<AbortController | null>(null);
+  const pairwiseRef = useRef<PairwiseComparison | null>(null);
+
+  useEffect(() => {
+    pairwiseRef.current = pairwise;
+  }, [pairwise]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDarkMode);
@@ -349,10 +358,18 @@ export default function App() {
   const canSend = useMemo(() => {
     return (
       !isSending &&
+      !pairwise &&
       !isReadingAttachments &&
       (draft.trim().length > 0 || attachments.length > 0 || pendingDocumentFiles.length > 0)
     );
-  }, [attachments.length, draft, isReadingAttachments, isSending, pendingDocumentFiles.length]);
+  }, [
+    attachments.length,
+    draft,
+    isReadingAttachments,
+    isSending,
+    pairwise,
+    pendingDocumentFiles.length,
+  ]);
   const hasUserMessage = useMemo(() => {
     return messages.some((message) => message.role === "user");
   }, [messages]);
@@ -395,6 +412,7 @@ export default function App() {
     setViewMode("chat");
     setCurrentHistoryId(null);
     setMessages([]);
+    setPairwise(null);
     setDraft(prefill ?? "");
     setAttachments([]);
     setPendingDocumentFiles([]);
@@ -495,6 +513,7 @@ export default function App() {
     setViewMode("chat");
     setCurrentHistoryId(conversation.id);
     setMessages(conversation.messages);
+    setPairwise(null);
     resetComposer();
   };
 
@@ -539,8 +558,58 @@ export default function App() {
     showNotification("已暂停当前回复");
   };
 
+  const finalizeChosenAssistant = (
+    baseMessages: ChatMessage[],
+    assistant: ChatMessage,
+  ) => {
+    const finalMessages = [...baseMessages, assistant];
+    setPairwise(null);
+    setMessages(finalMessages);
+    persistConversation(finalMessages, { keepCurrentId: true });
+  };
+
+  const handleChoosePairwise = async (choice: "A" | "B") => {
+    const current = pairwiseRef.current;
+    if (!current || isSending) {
+      return;
+    }
+
+    const chosen = choice === "A" ? current.optionA : current.optionB;
+    const rejected = choice === "A" ? current.optionB : current.optionA;
+    if (!chosen.content.trim() || !rejected.content.trim()) {
+      showNotification("两边回复都生成后才能选择");
+      return;
+    }
+
+    const elapsed = Math.round(performance.now() - current.startedAt);
+    const chosenFinal: ChatMessage = {
+      ...chosen,
+      responseTimeMs: elapsed,
+      reasoning: undefined,
+    };
+
+    finalizeChosenAssistant(current.baseMessages, chosenFinal);
+
+    const sink = await submitPairwiseDpo(
+      buildPairwiseDpoSample({
+        prompt: current.promptMessages,
+        chosenContent: chosen.content,
+        rejectedContent: rejected.content,
+        sessionId: currentHistoryId ?? current.id,
+        model: settings.model,
+      }),
+    );
+    if (sink === "server") {
+      showNotification("已记录偏好样本（写入 Athlon 训练数据）");
+    } else if (sink === "local") {
+      showNotification("已记录偏好样本（本地缓存；从 Agent 打开且开启训练采集可同步落盘）");
+    } else {
+      showNotification("偏好样本保存失败");
+    }
+  };
+
   const handleSend = async () => {
-    if (isSending || isReadingAttachments) {
+    if (isSending || isReadingAttachments || pairwise) {
       return;
     }
 
@@ -603,22 +672,145 @@ export default function App() {
       ),
     ];
 
-    const assistantMessage = createMessage("assistant", "");
     const requestMessages = [...messages, ...outgoingMessages];
+    const promptMessages = buildChatRequestMessages(requestMessages);
     const controller = new AbortController();
-
     activeRequestControllerRef.current = controller;
 
+    const usePairwise =
+      settings.pairwiseSampleRate > 0 && Math.random() < settings.pairwiseSampleRate;
+
     setViewMode("chat");
-    setMessages([...requestMessages, assistantMessage]);
     resetComposer();
     setIsSending(true);
 
     const enableThinkingSnapshot = deepThinkEnabled;
+    const responseStartedAt = performance.now();
+
+    if (usePairwise) {
+      const temperatureA = settings.temperature;
+      const temperatureB = pairwiseAlternateTemperature(settings.temperature);
+      const optionA = createMessage("assistant", "");
+      const optionB = createMessage("assistant", "");
+      const comparison: PairwiseComparison = {
+        id: createId(),
+        promptMessages,
+        optionA,
+        optionB,
+        baseMessages: requestMessages,
+        startedAt: responseStartedAt,
+        temperatureA,
+        temperatureB,
+      };
+      setPairwise(comparison);
+      // 对比模式下只保留到用户这句，双栏占主视觉（Gemini 布局）
+      setMessages(requestMessages);
+      pairwiseRef.current = comparison;
+
+      let contentA = "";
+      let contentB = "";
+      let reasoningA = "";
+      let reasoningB = "";
+      let pendingFrame = 0;
+
+      const flushPair = () => {
+        pendingFrame = 0;
+        setPairwise((prev) =>
+          prev
+            ? {
+                ...prev,
+                optionA: {
+                  ...prev.optionA,
+                  content: contentA,
+                  reasoning: reasoningA || undefined,
+                },
+                optionB: {
+                  ...prev.optionB,
+                  content: contentB,
+                  reasoning: reasoningB || undefined,
+                },
+              }
+            : prev,
+        );
+      };
+      const scheduleFlush = () => {
+        if (!pendingFrame) {
+          pendingFrame = window.requestAnimationFrame(flushPair);
+        }
+      };
+
+      try {
+        // 同一 messages：并行两路，仅 temperature 不同
+        await Promise.all([
+          streamChatCompletion(
+            settings,
+            promptMessages,
+            {
+              onChunk: (chunk) => {
+                contentA += chunk;
+                scheduleFlush();
+              },
+              onReasoningChunk: (chunk) => {
+                reasoningA += chunk;
+                scheduleFlush();
+              },
+            },
+            controller.signal,
+            enableThinkingSnapshot,
+            { temperature: temperatureA },
+          ),
+          streamChatCompletion(
+            settings,
+            promptMessages,
+            {
+              onChunk: (chunk) => {
+                contentB += chunk;
+                scheduleFlush();
+              },
+              onReasoningChunk: (chunk) => {
+                reasoningB += chunk;
+                scheduleFlush();
+              },
+            },
+            controller.signal,
+            enableThinkingSnapshot,
+            { temperature: temperatureB },
+          ),
+        ]);
+        if (pendingFrame) {
+          window.cancelAnimationFrame(pendingFrame);
+          pendingFrame = 0;
+        }
+        flushPair();
+      } catch (error) {
+        if (pendingFrame) {
+          window.cancelAnimationFrame(pendingFrame);
+        }
+        if (isAbortError(error)) {
+          setPairwise(null);
+          const stopped = createMessage("assistant", buildStoppedAssistantContent(contentA || contentB));
+          finalizeChosenAssistant(requestMessages, stopped);
+          return;
+        }
+        console.error("对比请求失败:", error);
+        const errorText = error instanceof Error ? error.message : "未知错误";
+        setPairwise(null);
+        finalizeChosenAssistant(requestMessages, createMessage("assistant", `请求失败: ${errorText}`));
+      } finally {
+        if (activeRequestControllerRef.current === controller) {
+          activeRequestControllerRef.current = null;
+        }
+        setIsSending(false);
+      }
+      return;
+    }
+
+    const assistantMessage = createMessage("assistant", "");
+    setMessages([...requestMessages, assistantMessage]);
+
     let assistantContent = "";
     let assistantReasoning = "";
     let pendingFrame = 0;
-    const responseStartedAt = performance.now();
 
     const flushStream = () => {
       pendingFrame = 0;
@@ -653,7 +845,7 @@ export default function App() {
     try {
       await streamChatCompletion(
         settings,
-        buildChatRequestMessages(requestMessages),
+        promptMessages,
         {
           onChunk: (chunk) => {
             assistantContent += chunk;
@@ -700,6 +892,7 @@ export default function App() {
   };
 
   const handleSaveSettings = () => {
+    const rate = Number(draftSettings.pairwiseSampleRate);
     const normalized: AppSettings = {
       apiUrl: draftSettings.apiUrl.trim() || DEFAULT_SETTINGS.apiUrl,
       apiKey: draftSettings.apiKey.trim(),
@@ -710,6 +903,9 @@ export default function App() {
       maxTokens: Number.isFinite(draftSettings.maxTokens)
         ? draftSettings.maxTokens
         : DEFAULT_SETTINGS.maxTokens,
+      pairwiseSampleRate: Number.isFinite(rate)
+        ? Math.min(1, Math.max(0, rate))
+        : DEFAULT_SETTINGS.pairwiseSampleRate,
     };
 
     setSettings(normalized);
@@ -793,7 +989,32 @@ export default function App() {
             <EmptyConversation {...composerProps} onUseExample={handleUseExample} />
           ) : (
             <>
-              <ChatPane messages={messages} isSending={isSending} onCopyNotice={showNotification} />
+              {pairwise ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pt-4">
+                    <ChatPane
+                      messages={messages.slice(-1)}
+                      isSending={false}
+                      onCopyNotice={showNotification}
+                    />
+                  </div>
+                  <PairwiseCompare
+                    optionA={pairwise.optionA}
+                    optionB={pairwise.optionB}
+                    isStreaming={isSending}
+                    temperatureA={pairwise.temperatureA}
+                    temperatureB={pairwise.temperatureB}
+                    onChoose={handleChoosePairwise}
+                    onCopyNotice={showNotification}
+                  />
+                </div>
+              ) : (
+                <ChatPane
+                  messages={messages}
+                  isSending={isSending}
+                  onCopyNotice={showNotification}
+                />
+              )}
               <div className="shrink-0 px-6 pb-3 pt-1">
                 <Composer {...composerProps} />
                 <div className="mx-auto mt-2 flex max-w-3xl items-center justify-center gap-1.5 text-[11px] text-fg-subtle">
@@ -835,6 +1056,12 @@ export default function App() {
           <section>
             <p><strong>DeepThink</strong></p>
             <p>输入区可开启 DeepThink：请求会携带 enable_thinking（关闭时为 false，开启时为 true）。开启且模型支持时，回复上方会出现可折叠的「思维链」区域展示流式 reasoning；回复结束后默认收起，可点击再次展开。</p>
+          </section>
+          <section>
+            <p><strong>双回答对比（偏好采集）</strong></p>
+            <p>
+              设置里可配置采样率。命中后会并排生成选项 A/B，点「此回答更实用」即留下完整 DPO 对；后续对话只保留你选中的那条。桌面主 Chat 不再使用赞踩。
+            </p>
           </section>
           <section>
             <p><strong>历史记录</strong></p>
@@ -940,6 +1167,28 @@ export default function App() {
               />
             </label>
           </div>
+
+          <label className="block">
+            <span className={LABEL_CLASS}>双回答对比采样率（0~1）</span>
+            <input
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              className={INPUT_CLASS}
+              value={draftSettings.pairwiseSampleRate}
+              onChange={(event) =>
+                setDraftSettings((prev) => ({
+                  ...prev,
+                  pairwiseSampleRate: Number(event.target.value),
+                }))
+              }
+            />
+            <p className="mt-1.5 text-xs text-fg-subtle">
+              默认 10%：对同一 messages 并行生成 A/B（B 使用更高 temperature），布局类似 Gemini。选「此回答更实用」写入完整
+              DPO。0 关闭；从 Agent 打开且开启训练采集时写入 ~/.athlon-agent/training-data/。
+            </p>
+          </label>
         </div>
       </Modal>
 

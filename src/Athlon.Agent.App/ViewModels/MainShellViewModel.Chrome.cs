@@ -935,7 +935,6 @@ public partial class MainShellViewModel
             _savedChatView.ExternalLinkRequested -= OnChatExternalLinkRequested;
             _savedChatView.TeamTraceLinkRequested -= OnTeamTraceLinkRequested;
             _savedChatView.ForkChatRequested -= OnForkChatRequested;
-            _savedChatView.MessageFeedbackRequested -= OnMessageFeedbackRequested;
             _savedChatView.ReportDownloadRequested -= OnReportDownloadRequested;
             _savedChatView.ToolDetailRequested -= OnToolDetailRequested;
             _planSurface.DetachChatView(_savedChatView);
@@ -943,12 +942,10 @@ public partial class MainShellViewModel
         }
 
         _savedChatView = chatView;
-        chatView.FeedbackEnabled = _appSettings.TrainingData.Enabled;
         chatView.TeamTraceLinkRequested += OnTeamTraceLinkRequested;
         chatView.OlderMessagesRequested += OnOlderMessagesRequested;
         chatView.ExternalLinkRequested += OnChatExternalLinkRequested;
         chatView.ForkChatRequested += OnForkChatRequested;
-        chatView.MessageFeedbackRequested += OnMessageFeedbackRequested;
         chatView.ReportDownloadRequested += OnReportDownloadRequested;
         chatView.ToolDetailRequested += OnToolDetailRequested;
         _planSurface.AttachChatView(chatView);
@@ -957,23 +954,6 @@ public partial class MainShellViewModel
         _activeUi.ChatView = chatView;
         _ = _activeUi.ReloadChatViewAsync();
         _ = chatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null);
-        _ = chatView.PushFeedbackConfigAsync();
-    }
-
-    private void OnMessageFeedbackRequested(object? sender, Controls.MessageFeedbackRequest request)
-    {
-        if (!_appSettings.TrainingData.Enabled || string.IsNullOrWhiteSpace(request.MessageId))
-            return;
-
-        _ = _agentRuntime.TryRecordTrainingFeedbackAsync(new Athlon.Agent.Core.TrainingData.TrainingFeedbackSample
-        {
-            SessionId = _displayedSessionId,
-            MessageId = request.MessageId,
-            Rating = request.Rating,
-            Reason = request.Reason,
-            CreatedAt = DateTime.UtcNow,
-            Model = _session.ModelName
-        });
     }
 
     private async void OnChatExternalLinkRequested(object? sender, string url)

@@ -11,7 +11,8 @@
 | `~/.athlon-agent/training-data/sft-traces-*.jsonl` | SFT（纠错 / 成功 turn / 全会话） |
 | `dpo-preference-*.jsonl` | DPO（参数修复 / tool-selection） |
 | `reward-trajectories-*.jsonl` | GRPO / 过滤用 reward |
-| `feedback-*.jsonl` | 消息赞踩 |
+| `dpo-preference-*.jsonl`（含 `athlon-web-pairwise`） | Athlon Web 双回答选优 |
+| `feedback-*.jsonl` | 遗留反馈行（桌面赞踩已移除） |
 | `~/.athlon-agent/sessions/<id>/attempts.jsonl` | attempt 级事件 |
 
 ## 2. 校验

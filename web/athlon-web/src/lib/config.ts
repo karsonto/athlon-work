@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   model: (import.meta.env.VITE_DEFAULT_MODEL as string | undefined)?.trim() || "athlon-coder",
   temperature: 0.3,
   maxTokens: buildDefaultMaxTokens(),
+  pairwiseSampleRate: 0.1,
 };
 
 /** 从聊天 API 完整地址推导 Prometheus 指标地址（与 API 同 host:port，路径固定为 /metrics） */

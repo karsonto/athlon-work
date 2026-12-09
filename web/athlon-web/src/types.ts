@@ -44,6 +44,8 @@ export interface AppSettings {
   model: string;
   temperature: number;
   maxTokens: number;
+  /** 偶发双回答对比采样率 0~1；0 关闭 */
+  pairwiseSampleRate: number;
 }
 
 export interface ImageUrlPart {
@@ -63,4 +65,16 @@ export type MessagePart = TextPart | ImageUrlPart;
 export interface ChatRequestMessage {
   role: Role;
   content: string | MessagePart[];
+}
+
+export interface PairwiseComparison {
+  id: string;
+  promptMessages: ChatRequestMessage[];
+  optionA: ChatMessage;
+  optionB: ChatMessage;
+  /** 用户消息加入后、助手写入前的会话快照 */
+  baseMessages: ChatMessage[];
+  startedAt: number;
+  temperatureA: number;
+  temperatureB: number;
 }

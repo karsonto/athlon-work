@@ -185,6 +185,7 @@ export function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const normalizedTemperature = Number(parsed.temperature);
     const normalizedMaxTokens = Number(parsed.maxTokens);
+    const normalizedPairwise = Number(parsed.pairwiseSampleRate);
 
     return {
       apiUrl: parsed.apiUrl || DEFAULT_SETTINGS.apiUrl,
@@ -196,6 +197,9 @@ export function loadSettings(): AppSettings {
       maxTokens: Number.isFinite(normalizedMaxTokens)
         ? normalizedMaxTokens
         : DEFAULT_SETTINGS.maxTokens,
+      pairwiseSampleRate: Number.isFinite(normalizedPairwise)
+        ? Math.min(1, Math.max(0, normalizedPairwise))
+        : DEFAULT_SETTINGS.pairwiseSampleRate,
     };
   } catch (error) {
     console.error("加载设置失败:", error);

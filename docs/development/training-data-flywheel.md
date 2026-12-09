@@ -55,7 +55,7 @@
 | `agent-success-turn` | 无 Error、含 tool_call 的成功 turn（独立采样率） | SFT |
 | full session | 会话切换/新建时 `RecordSessionAsync`（去重） | SFT |
 | `turn-reward` | Completed / Cancelled / Failed / MaxToolRounds | reward |
-| `human-feedback-dpo` | 导出时把同会话 👎/👍 拼对 | DPO（导出） |
+| `athlon-web-pairwise` | Athlon Web 双回答选优（同 prompt 的 A/B） | DPO（运行时完整正文） |
 
 `RewardLabeler` 写入可验证字段：`tool_success_rate`、`first_tool_success`、`error_then_recover`、
 `user_correction_needed`、`turn_outcome`、`heuristic_score`、`has_tools`；`errorClass` 分桶
@@ -84,7 +84,7 @@
 | Turn 完成/取消/max rounds | `AgentRuntime` → `RecordTurnAsync(session, outcome)` |
 | 会话切换 / 新会话 | `MainShellViewModel` → `AgentRuntime.TryRecordSessionTrainingDataAsync` |
 | Attempt 落盘 | `AttemptEventRecorder` → `attempts.jsonl` |
-| 消息赞踩 | Chat timeline → `WebChatView` → `TryRecordTrainingFeedbackAsync` |
+| Athlon Web 双回答选优 | `POST /v1/training/dpo` → `dpo-preference-*.jsonl`（需启用训练采集） |
 
 写入全程 try/catch；失败只打日志，不打断对话。
 

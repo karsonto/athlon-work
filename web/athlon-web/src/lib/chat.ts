@@ -65,8 +65,10 @@ export async function streamChatCompletion(
   handlers: StreamHandlers,
   signal: AbortSignal | undefined,
   enableThinking: boolean,
+  options?: { temperature?: number },
 ) {
   const { url, headers } = resolveChatTarget(settings);
+  const temperature = options?.temperature ?? settings.temperature;
 
   const response = await fetch(url, {
     method: "POST",
@@ -75,7 +77,7 @@ export async function streamChatCompletion(
     body: JSON.stringify({
       model: settings.model,
       messages,
-      temperature: settings.temperature,
+      temperature,
       max_tokens: settings.maxTokens,
       stream: true,
       chat_template_kwargs: {

@@ -1965,7 +1965,7 @@
     <value>连接失败：{0}</value>
   </data>
   <data name="Settings_TrainingDataDescription" xml:space="preserve">
-    <value>旁路采集可训离线数据（SFT / DPO / reward / 反馈），写入 ~/.athlon-agent/training-data/；会话 attempts.jsonl 写入 sessions/。默认关闭；开启后不改模型回复与工具逻辑，写入失败不影响对话。</value>
+    <value>旁路采集可训离线数据（SFT / DPO / reward），写入 ~/.athlon-agent/training-data/；会话 attempts.jsonl 写入 sessions/。Athlon Web 的双回答选优也会写入 DPO。默认关闭；开启后不改模型回复与工具逻辑，写入失败不影响对话。</value>
   </data>
   <data name="Settings_TrainingDataTitle" xml:space="preserve">
     <value>训练数据采集</value>
@@ -1987,12 +1987,6 @@
   </data>
   <data name="Settings_TrainingDataRedactSecrets" xml:space="preserve">
     <value>写入前脱敏密钥与家目录路径</value>
-  </data>
-  <data name="Chat_FeedbackUp" xml:space="preserve">
-    <value>有用</value>
-  </data>
-  <data name="Chat_FeedbackDown" xml:space="preserve">
-    <value>有问题</value>
   </data>
   <data name="Settings_ProfileTitle" xml:space="preserve">
     <value>习惯画像</value>

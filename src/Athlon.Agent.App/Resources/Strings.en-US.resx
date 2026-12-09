@@ -1956,7 +1956,7 @@ Save anyway?</value>
     <value>Connection failed: {0}</value>
   </data>
   <data name="Settings_TrainingDataDescription" xml:space="preserve">
-    <value>Side-channel offline collection (SFT / DPO / reward / feedback) into ~/.athlon-agent/training-data/; attempt events go to sessions/*/attempts.jsonl. Off by default; when on, model replies and tool logic are unchanged, and write failures never break chat.</value>
+    <value>Side-channel offline collection (SFT / DPO / reward) into ~/.athlon-agent/training-data/; attempt events go to sessions/*/attempts.jsonl. Athlon Web pairwise A/B choices also write DPO. Off by default; when on, model replies and tool logic are unchanged, and write failures never break chat.</value>
   </data>
   <data name="Settings_TrainingDataTitle" xml:space="preserve">
     <value>Training data collection</value>
@@ -1978,12 +1978,6 @@ Save anyway?</value>
   </data>
   <data name="Settings_TrainingDataRedactSecrets" xml:space="preserve">
     <value>Redact secrets and home paths before write</value>
-  </data>
-  <data name="Chat_FeedbackUp" xml:space="preserve">
-    <value>Helpful</value>
-  </data>
-  <data name="Chat_FeedbackDown" xml:space="preserve">
-    <value>Not helpful</value>
   </data>
   <data name="Settings_ProfileTitle" xml:space="preserve">
     <value>Habit profile</value>

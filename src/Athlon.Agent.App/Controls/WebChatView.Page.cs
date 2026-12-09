@@ -52,16 +52,6 @@ public partial class WebChatView
         return ExecuteScriptWhenReadyAsync(ChatHtmlBuilder.BuildTtsConfigScript(TtsController?.Enabled ?? false));
     }
 
-    public Task PushFeedbackConfigAsync()
-    {
-        if (!_initialized)
-        {
-            return Task.CompletedTask;
-        }
-
-        return ExecuteScriptWhenReadyAsync(ChatHtmlBuilder.BuildFeedbackConfigScript(FeedbackEnabled));
-    }
-
     private Task PostToPageAsync(string json)
     {
         var core = ChatWebView?.CoreWebView2;

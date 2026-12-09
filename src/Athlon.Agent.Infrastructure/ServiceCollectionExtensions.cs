@@ -99,6 +99,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IJsonFileStore>(jsonFileStore);
         services.AddSingleton<ICredentialStore, DpapiCredentialStore>();
         services.AddSingleton<AthlonWebChatForwarder>();
+        services.AddSingleton<AthlonWebTrainingIngest>();
         services.AddSingleton<IImpSsoSessionStore, ImpSsoSessionStore>();
         services.AddSingleton<ICurrentSsoUserContext, CurrentSsoUserContext>();
         services.AddHttpClient<IImpSsoAuthService, ImpSsoAuthService>(

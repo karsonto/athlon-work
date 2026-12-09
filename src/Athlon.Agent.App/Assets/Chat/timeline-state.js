@@ -553,56 +553,6 @@ function applyChatTtsConfig() {
   });
 }
 
-function feedbackEnabled() {
-  return !!(window.__chatFeedback && window.__chatFeedback.enabled);
-}
-
-function applyChatFeedbackConfig() {
-  document.querySelectorAll('.message-row.assistant-row').forEach(function (row) {
-    const existing = row.querySelector('.message-action-btn[data-feedback]');
-    const actions = row.querySelector('.message-actions');
-    if (!actions) return;
-    if (feedbackEnabled() && !existing && row.dataset.messageId) {
-      const buttons = createFeedbackButtons(row.dataset.messageId);
-      buttons.forEach(function (btn) { actions.appendChild(btn); });
-      return;
-    }
-    if (!feedbackEnabled() && existing) {
-      row.querySelectorAll('.message-action-btn[data-feedback]').forEach(function (btn) {
-        btn.remove();
-      });
-    }
-  });
-}
-
-function createFeedbackButtons(messageId) {
-  const i18n = window.__chatI18n || {};
-  return [
-    createFeedbackButton(messageId, 'up', i18n.feedbackUp || 'Helpful', '👍'),
-    createFeedbackButton(messageId, 'down', i18n.feedbackDown || 'Not helpful', '👎')
-  ];
-}
-
-function createFeedbackButton(messageId, rating, label, glyph) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'message-action-btn';
-  button.setAttribute('data-feedback', rating);
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.textContent = glyph;
-  button.addEventListener('click', function (event) {
-    event.preventDefault();
-    event.stopPropagation();
-    post({ type: 'messageFeedback', messageId: messageId, rating: rating });
-    button.classList.add('feedback-sent');
-    const sibling = button.parentElement
-      && button.parentElement.querySelector('.message-action-btn[data-feedback]:not([data-feedback="' + rating + '"])');
-    if (sibling) sibling.classList.remove('feedback-sent');
-  });
-  return button;
-}
-
 function createMessageActions(row) {
   const actions = document.createElement('div');
   actions.className = 'message-actions';
@@ -615,11 +565,6 @@ function createMessageActions(row) {
   // Read aloud is assistant-only; user messages have nothing to speak.
   if (ttsEnabled() && row.classList.contains('assistant-row')) {
     actions.appendChild(createPlayButton(row));
-  }
-  if (feedbackEnabled() && row.classList.contains('assistant-row') && row.dataset.messageId) {
-    createFeedbackButtons(row.dataset.messageId).forEach(function (btn) {
-      actions.appendChild(btn);
-    });
   }
   return actions;
 }

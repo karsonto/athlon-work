@@ -81,7 +81,6 @@ public partial class WebChatView : UserControl
     public event EventHandler<string>? ScriptExecutionFailed;
     public event EventHandler? OlderMessagesRequested;
     public event EventHandler<string>? ForkChatRequested;
-    public event EventHandler<MessageFeedbackRequest>? MessageFeedbackRequested;
     public event EventHandler<ReportDownloadRequest>? ReportDownloadRequested;
     public event EventHandler<string>? ExternalLinkRequested;
     /// <summary>Deep link from chat markdown, e.g. <c>athlon://team-trace?taskId=…</c>.</summary>
@@ -97,11 +96,6 @@ public partial class WebChatView : UserControl
     /// timeline's play button inert (the button is also hidden when TTS is disabled).
     /// </summary>
     public ChatTtsController? TtsController { get; set; }
-
-    /// <summary>
-    /// When true, assistant rows show thumbs feedback controls (training-data collection).
-    /// </summary>
-    public bool FeedbackEnabled { get; set; }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
@@ -336,5 +330,3 @@ public sealed record ToolDetailRequestEventArgs(
 public sealed record ReviewFilesRequestedEventArgs(string EntryId, string? Path);
 
 public sealed record ReportDownloadRequest(string MessageId, string Format);
-
-public sealed record MessageFeedbackRequest(string MessageId, string Rating, string? Reason);
