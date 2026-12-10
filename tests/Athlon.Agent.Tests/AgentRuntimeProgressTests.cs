@@ -171,10 +171,11 @@ public sealed class AgentRuntimeProgressTests
             new AgentModelResponse("done", Array.Empty<AgentToolCall>()));
 
         var registry = new FakeMcpRegistry();
+        var mcpSettings = new AppSettings { McpSearch = { Mode = "direct" } };
         var composite = new Athlon.Agent.Infrastructure.CompositeToolRouter(
             Array.Empty<IAgentTool>(),
             registry,
-            new AppSettings(),
+            mcpSettings,
             RouterTestDependencies.CreateSessionContext(),
             RouterTestDependencies.CreateSessionKnowledgeState(),
             RouterTestDependencies.CreateSessionHarnessState(),
@@ -184,7 +185,6 @@ public sealed class AgentRuntimeProgressTests
             RouterTestDependencies.CreateWorkspaceGuard(),
             RouterTestDependencies.CreateBrowserWorkspaceState(),
             RouterTestDependencies.CreateTerminalWorkspaceState());
-        var mcpSettings = new AppSettings();
         var logger = new NoOpLogger();
         var (pipeline, compaction) = AgentRuntimeTestFactory.CreateMiddleware(
             new NoOpPreCompletionPipeline(), storage, new TokenEstimatorCalibrator(mcpSettings), mcpSettings, logger);

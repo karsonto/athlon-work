@@ -16,7 +16,7 @@ public sealed class ChildAgentToolRouterTests
         var other = new StubNamedTool("file_list");
         var registry = new StubMcpRegistry([new ToolDefinition("mcp__srv__search", "mcp", ToolSchema.Object().Build())]);
 
-        var settings = new AppSettings();
+        var settings = new AppSettings { McpSearch = { Mode = "direct" } };
         var router = new ChildAgentToolRouter(
             [subAgent, other],
             registry,
@@ -97,7 +97,7 @@ public sealed class ChildAgentToolRouterTests
     {
         var registry = new StubMcpRegistry([]);
         registry.Definitions.Add(new ToolDefinition("mcp__srv__ping", "ping", ToolSchema.Object().Build()));
-        var settings = new AppSettings();
+        var settings = new AppSettings { McpSearch = { Mode = "direct" } };
         var router = new ChildAgentToolRouter(
             Array.Empty<IAgentTool>(),
             registry,
