@@ -497,6 +497,15 @@ Hold to talk</value>
   <data name="Common_Yes" xml:space="preserve">
     <value>Yes</value>
   </data>
+  <data name="Composer_ToolAccessApproval" xml:space="preserve">
+    <value>Approval</value>
+  </data>
+  <data name="Composer_ToolAccessFull" xml:space="preserve">
+    <value>Full Access</value>
+  </data>
+  <data name="Composer_ToolAccessTooltip" xml:space="preserve">
+    <value>Approval: confirm before sensitive tools run. Full Access: run without prompts.</value>
+  </data>
   <data name="ComposerKnowledge_ConfigRequired" xml:space="preserve">
     <value>Configure embedding endpoint and model in Settings first</value>
   </data>

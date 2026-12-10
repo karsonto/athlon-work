@@ -48,6 +48,7 @@ public partial class MainShellViewModel
         await RefreshMcpRuntimeAsync().ConfigureAwait(true);
         ApplySessionWorkspace();
         ComposerKnowledge.NotifyEmbeddingConfigurationChanged();
+        OnPropertyChanged(nameof(ToolAccessDisplayName));
         // Read-aloud may have been just enabled/disabled; stop any utterance and republish the flag.
         await PushTtsConfigAsync().ConfigureAwait(true);
         CurrentPage = AppPage.Chat;

@@ -497,6 +497,15 @@
   <data name="Common_Yes" xml:space="preserve">
     <value>是</value>
   </data>
+  <data name="Composer_ToolAccessApproval" xml:space="preserve">
+    <value>审批访问</value>
+  </data>
+  <data name="Composer_ToolAccessFull" xml:space="preserve">
+    <value>完全访问</value>
+  </data>
+  <data name="Composer_ToolAccessTooltip" xml:space="preserve">
+    <value>审批访问：敏感工具执行前需确认。完全访问：直接执行。</value>
+  </data>
   <data name="ComposerKnowledge_ConfigRequired" xml:space="preserve">
     <value>请先在设置页配置 Embedding Endpoint 和 Model</value>
   </data>

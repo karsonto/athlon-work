@@ -83,6 +83,19 @@ public partial class ChatPageView : UserControl, IChatLayoutSurface
         menu.IsOpen = true;
     }
 
+    private void ToolAccessButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainShellViewModel shell)
+        {
+            return;
+        }
+
+        var menu = shell.BuildToolAccessMenu();
+        menu.PlacementTarget = ToolAccessButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
     private void SendButton_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is not MainShellViewModel)

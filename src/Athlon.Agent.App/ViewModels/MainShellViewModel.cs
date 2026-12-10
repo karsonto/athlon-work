@@ -802,6 +802,10 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
 
     public string RunOnDisplayName => _sshWorkspace.GetRunOnDisplayName();
 
+    public string ToolAccessDisplayName => _appSettings.ToolPermissions.ApprovalEnabled
+        ? _loc["Composer_ToolAccessApproval"]
+        : _loc["Composer_ToolAccessFull"];
+
     public bool HasSessionWorkspace =>
         !string.IsNullOrWhiteSpace(_session.ActiveWorkspace);
 
