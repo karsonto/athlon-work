@@ -1,6 +1,7 @@
 using System.Text;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Prompt;
+using Athlon.Agent.Core.Sso;
 using Athlon.Agent.Infrastructure;
 
 namespace Athlon.Agent.Tests;
@@ -344,10 +345,72 @@ public sealed class ExecuteCommandToolTests
         return line[prefix.Length..].Trim();
     }
 
-    private static ExecuteCommandTool CreateTool(string? workspaceRoot = null, string? appDataRoot = null) =>
-        CreateHarness(workspaceRoot, appDataRoot).Execute;
+    [Fact]
+    public async Task InvokeAsync_InjectsConfiguredApiKeyIntoChildEnvironment()
+    {
+        var credentials = new DictionaryCredentialStore();
+        await credentials.SaveSecretAsync(ModelSettings.ApiKeySecretName, "sk-test-execute-command");
+        var settings = new AppSettings
+        {
+            Model =
+            {
+                Endpoint = "https://example.test/v1",
+                ModelName = "test-model"
+            }
+        };
+        var tool = CreateTool(settings: settings, credentials: credentials);
+        var result = await tool.InvokeAsync(new ToolInvocation(
+            "execute_command",
+            new Dictionary<string, string>
+            {
+                ["command"] = "echo KEY=%ATHLON_API_KEY%& echo OPENAI=%OPENAI_API_KEY%& echo EP=%ATHLON_ENDPOINT%& echo MODEL=%ATHLON_MODEL%"
+            }));
 
-    private static CommandHarness CreateHarness(string? workspaceRoot = null, string? appDataRoot = null)
+        Assert.True(result.Succeeded, result.Error ?? result.Summary);
+        Assert.Contains("KEY=sk-test-execute-command", result.Content, StringComparison.Ordinal);
+        Assert.Contains("OPENAI=sk-test-execute-command", result.Content, StringComparison.Ordinal);
+        Assert.Contains("EP=https://example.test/v1", result.Content, StringComparison.Ordinal);
+        Assert.Contains("MODEL=test-model", result.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_InjectsSsoUserIntoChildEnvironment()
+    {
+        var settings = new AppSettings { Sso = { Enabled = true } };
+        var sso = new FakeSsoSessionStore(new ImpSsoSession
+        {
+            UserId = "u-42",
+            DisplayName = "Karson",
+            LoggedInAt = DateTimeOffset.UtcNow.AddMinutes(-5),
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        });
+        var tool = CreateTool(settings: settings, ssoSessionStore: sso);
+        var result = await tool.InvokeAsync(new ToolInvocation(
+            "execute_command",
+            new Dictionary<string, string>
+            {
+                ["command"] = "echo UID=%ATHLON_USER_ID%& echo NAME=%ATHLON_USER_NAME%"
+            }));
+
+        Assert.True(result.Succeeded, result.Error ?? result.Summary);
+        Assert.Contains("UID=u-42", result.Content, StringComparison.Ordinal);
+        Assert.Contains("NAME=Karson", result.Content, StringComparison.Ordinal);
+    }
+
+    private static ExecuteCommandTool CreateTool(
+        string? workspaceRoot = null,
+        string? appDataRoot = null,
+        AppSettings? settings = null,
+        ICredentialStore? credentials = null,
+        IImpSsoSessionStore? ssoSessionStore = null) =>
+        CreateHarness(workspaceRoot, appDataRoot, settings, credentials, ssoSessionStore).Execute;
+
+    private static CommandHarness CreateHarness(
+        string? workspaceRoot = null,
+        string? appDataRoot = null,
+        AppSettings? settings = null,
+        ICredentialStore? credentials = null,
+        IImpSsoSessionStore? ssoSessionStore = null)
     {
         var root = appDataRoot
             ?? Path.Combine(Path.GetTempPath(), $".athlon-agent-exec-{Guid.NewGuid():N}");
@@ -361,14 +424,74 @@ public sealed class ExecuteCommandToolTests
             context.SetWorkspace(workspaceRoot);
         }
 
-        var guard = new WorkspaceGuard(context, new AgentRunContextAccessor(), new AppSettings(), paths);
+        settings ??= new AppSettings();
+        credentials ??= new EmptyCredentialStore();
+        ssoSessionStore ??= new FakeSsoSessionStore(session: null);
+        var guard = new WorkspaceGuard(context, new AgentRunContextAccessor(), settings, paths);
         var processes = new ExecuteCommandProcessRegistry();
         var registry = new BackgroundCommandRegistry(processes);
         var sessions = new ActiveAgentSessionContext();
         return new CommandHarness(
-            new ExecuteCommandTool(new AppSettings(), guard, audit, processes, registry, sessions),
+            new ExecuteCommandTool(
+                settings,
+                credentials,
+                ssoSessionStore,
+                guard,
+                audit,
+                processes,
+                registry,
+                sessions),
             registry,
             sessions);
+    }
+
+    private sealed class FakeSsoSessionStore(ImpSsoSession? session) : IImpSsoSessionStore
+    {
+        public ImpSsoSession? GetCachedSession() => session;
+
+        public void SaveSession(ImpSsoSession session) => throw new NotSupportedException();
+
+        public void Clear() => throw new NotSupportedException();
+
+        public bool IsExpired(ImpSsoSession session) => session.IsExpired(DateTimeOffset.UtcNow);
+    }
+
+    private sealed class EmptyCredentialStore : ICredentialStore
+    {
+        public Task SaveSecretAsync(string name, string secret, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<string?> GetSecretAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
+        public Task<bool> HasSecretAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task DeleteSecretAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class DictionaryCredentialStore : ICredentialStore
+    {
+        private readonly Dictionary<string, string> _secrets = new(StringComparer.Ordinal);
+
+        public Task SaveSecretAsync(string name, string secret, CancellationToken cancellationToken = default)
+        {
+            _secrets[name] = secret;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> GetSecretAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_secrets.TryGetValue(name, out var value) ? value : null);
+
+        public Task<bool> HasSecretAsync(string name, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_secrets.ContainsKey(name));
+
+        public Task DeleteSecretAsync(string name, CancellationToken cancellationToken = default)
+        {
+            _secrets.Remove(name);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed record CommandHarness(

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.Sso;
 
 namespace Athlon.Agent.Infrastructure;
 
@@ -10,6 +11,8 @@ public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
     public const int MaxCapturedOutputChars = 200_000;
 
     private readonly AppSettings _settings;
+    private readonly ICredentialStore _credentialStore;
+    private readonly IImpSsoSessionStore _ssoSessionStore;
     private readonly WorkspaceGuard _guard;
     private readonly AuditLogService _audit;
     private readonly ExecuteCommandProcessRegistry _processRegistry;
@@ -19,6 +22,8 @@ public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
 
     public ExecuteCommandTool(
         AppSettings settings,
+        ICredentialStore credentialStore,
+        IImpSsoSessionStore ssoSessionStore,
         WorkspaceGuard guard,
         AuditLogService audit,
         ExecuteCommandProcessRegistry processRegistry,
@@ -26,6 +31,8 @@ public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
         IActiveAgentSessionContext sessionContext)
     {
         _settings = settings;
+        _credentialStore = credentialStore;
+        _ssoSessionStore = ssoSessionStore;
         _guard = guard;
         _audit = audit;
         _processRegistry = processRegistry;
@@ -126,6 +133,9 @@ public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
             CreateNoWindow = true
         };
         WindowsCmdEncoding.ApplyTo(startInfo);
+        await ExecuteCommandEnvironment
+            .ApplyAsync(startInfo, _credentialStore, _settings, _ssoSessionStore, cancellationToken)
+            .ConfigureAwait(false);
 
         Process process;
         try
