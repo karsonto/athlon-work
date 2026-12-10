@@ -248,8 +248,12 @@ public sealed class McpSearchSettings
 {
     public bool Enabled { get; set; } = true;
 
-    /// <summary>direct | search | auto</summary>
-    public string Mode { get; set; } = "auto";
+    /// <summary>
+    /// direct | search | auto.
+    /// Default <c>search</c>: advertise mcp_search / mcp_describe / mcp_call / mcp_refresh_catalog
+    /// and load concrete MCP tools on demand instead of dumping the full catalog.
+    /// </summary>
+    public string Mode { get; set; } = "search";
 
     public int AutoThresholdToolCount { get; set; } = 12;
 

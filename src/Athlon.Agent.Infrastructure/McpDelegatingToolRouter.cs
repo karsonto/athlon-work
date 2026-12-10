@@ -126,6 +126,16 @@ internal sealed class McpDelegatingToolRouter : IToolRouter
         }
 
         var ordered = ToolOrderCanonicalizer.Apply(tools, _settings.Prompt.ToolOrder);
+
+        // Soft ≤20 guidance applies to the baseline local surface only.
+        // Browser/Terminal tab unlocks may exceed 20 and must not be hard-trimmed.
+        // Large MCP catalogs are NOT an exception: they should use the mcp_search
+        // gateway (preferSearch) instead of dumping every tool into the schema.
+        if (availability.BrowserTabOpen || availability.TerminalTabOpen)
+        {
+            return ordered;
+        }
+
         if (ordered.Count <= ToolAdvertisementLimits.MaxAdvertisedTools)
         {
             return ordered;

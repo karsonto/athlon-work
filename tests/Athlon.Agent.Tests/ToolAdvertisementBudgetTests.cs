@@ -51,4 +51,5 @@ public sealed class ToolAdvertisementBudgetTests
             definition,
             ToolCallArguments.Parse("""{"action":"kill","command_id":"x"}""")));
     }
+
 }

@@ -87,7 +87,7 @@ Logs use one JSON object per line, for example:
 ### Automation & Integration
 - **Scheduled tasks** — daily, interval, one-shot, or manual; per-task workspace & prompt; keep-awake support
 - **Skills** — YAML + Handlebars templates in `~/.athlon-agent/skills/`; XML prompt rendering
-- **MCP** — full Model Context Protocol support: server configuration UI, stdio & streamable HTTP transports, automatic tool search (direct/search/auto modes with configurable thresholds)
+- **MCP** — full Model Context Protocol support: server configuration UI, stdio & streamable HTTP transports; default **search** mode advertises `mcp_search` / `mcp_call` and loads tools on demand (also `direct` / `auto`)
 - **Behavior Reporting** — opt-in event telemetry (disabled by default); batched HTTP upload for usage analytics
 
 ### Safety & Ops
