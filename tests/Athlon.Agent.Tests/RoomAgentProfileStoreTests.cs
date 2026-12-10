@@ -53,7 +53,7 @@ public sealed class RoomAgentProfileStoreTests
     [Fact]
     public void CatalogTools_IsWithinAdvertisementBudget()
     {
-        Assert.True(RoomAgentProfileStore.CatalogTools.Length <= Athlon.Agent.Core.Tools.ToolAdvertisementLimits.MaxAdvertisedTools);
+        Assert.True(RoomAgentProfileStore.CatalogTools.Count <= Athlon.Agent.Core.Tools.ToolAdvertisementLimits.MaxAdvertisedTools);
         Assert.DoesNotContain("background_command", RoomAgentProfileStore.CatalogTools);
     }
 }

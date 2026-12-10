@@ -46,12 +46,7 @@ public sealed class TerminalToolsPromptContributorTests
             Session = AgentSession.Create("terminal"),
             WorkspaceRoot = root,
             WorkspaceKind = kind,
-            Tools =
-            [
-                new ToolDefinition("terminal_open", "open", ToolSchema.Object().Build()),
-                new ToolDefinition("terminal_send_input", "send", ToolSchema.Object().Build()),
-                new ToolDefinition("terminal_read", "read", ToolSchema.Object().Build()),
-            ],
+            Tools = PromptTestTools.WithTerminalSurface(),
             SkillsDirectory = @"C:\skills",
             Host = new PromptTestHelpers.FakeHostEnvironment(@"C:\skills", @"C:\app"),
             PromptSettings = new PromptSettings()

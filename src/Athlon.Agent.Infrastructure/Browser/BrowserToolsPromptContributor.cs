@@ -10,15 +10,7 @@ public sealed class BrowserToolsPromptContributor(IBrowserWorkspaceState browser
 
     public void Append(StringBuilder builder, EnvironmentPromptContext context)
     {
-        if (!PromptModeHelper.HasAny(
-                context,
-                "browser_navigate",
-                "browser_aria_query",
-                "browser_devtools",
-                "browser_screenshot",
-                "browser_get_page_info",
-                "browser_aria_interact",
-                "browser_wait_for_aria"))
+        if (!PromptModeHelper.HasBrowserTools(context))
         {
             return;
         }

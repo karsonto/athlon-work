@@ -14,14 +14,14 @@ public static class ToolFacetClassifier
 {
     private static readonly HashSet<string> WriteFileNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "file_write",
-        "file_edit",
-        "apply_patch"
+        ToolNames.FileWrite,
+        ToolNames.FileEdit,
+        ToolNames.ApplyPatch
     };
 
     private static readonly HashSet<string> ShellToolNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "execute_command"
+        ToolNames.ExecuteCommand
     };
 
     public static ToolFacet Classify(IAgentTool tool)
@@ -81,12 +81,12 @@ public static class ToolFacetClassifier
             facets |= ToolFacet.Knowledge;
         }
 
-        if (string.Equals(name, "browser_navigate", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, ToolNames.BrowserNavigate, StringComparison.OrdinalIgnoreCase))
         {
             facets |= ToolFacet.BrowserBootstrap;
         }
 
-        if (string.Equals(name, "terminal_open", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, ToolNames.TerminalOpen, StringComparison.OrdinalIgnoreCase))
         {
             facets |= ToolFacet.TerminalBootstrap;
         }
@@ -111,7 +111,7 @@ public static class ToolFacetClassifier
             facets |= ToolFacet.Room;
         }
 
-        if (string.Equals(name, "diagnose_logs", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, ToolNames.DiagnoseLogs, StringComparison.OrdinalIgnoreCase))
         {
             facets |= ToolFacet.DebugDiagnostic;
         }

@@ -2,46 +2,14 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using Athlon.Agent.Core.Teams;
+using Athlon.Agent.Core.Tools;
 using Athlon.Agent.Infrastructure;
 
 namespace Athlon.Agent.App.Services.Room;
 
 public sealed class RoomAgentProfileStore
 {
-    public static readonly string[] CatalogTools =
-    [
-        "file_list",
-        "file_read",
-        "file_write",
-        "file_edit",
-        "apply_patch",
-        "grep_files",
-        "glob_files",
-        "execute_command",
-        // Browser tab tools (same set as desktop IAgentTool registrations)
-        "browser_navigate",
-        "browser_screenshot",
-        "browser_get_page_info",
-        "browser_aria_query",
-        "browser_aria_interact",
-        "browser_wait_for_aria",
-        "browser_devtools",
-        "room_share_file"
-    ];
-
-    /// <summary>Legacy tool names remapped after Agent tool consolidations.</summary>
-    private static readonly Dictionary<string, string> LegacyToolMap = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["browser_read_aria_tree"] = "browser_aria_query",
-        ["browser_find_aria_nodes"] = "browser_aria_query",
-        ["browser_resolve_aria_ref"] = "browser_aria_query",
-        ["browser_aria_inspect"] = "browser_aria_query",
-        ["browser_network_list"] = "browser_devtools",
-        ["browser_network_get"] = "browser_devtools",
-        ["browser_console_read"] = "browser_devtools",
-        ["browser_get_cookies"] = "browser_devtools",
-        ["background_command"] = "execute_command"
-    };
+    public static readonly IReadOnlyList<string> CatalogTools = ToolSurfaceGroups.RoomCatalogTools;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -171,7 +139,7 @@ public sealed class RoomAgentProfileStore
                 "You are Athlon in a shared LAN team room. Reply concisely like a teammate. "
                 + "When the user asks you to create or edit a file and share it with the room, "
                 + "edit it in the workspace then call room_share_file with the file path.",
-            ToolAllowList = CatalogTools.Where(t => t != "room_share_file").Take(5).Append("room_share_file").ToList(),
+            ToolAllowList = CatalogTools.Where(t => t != ToolNames.RoomShareFile).Take(5).Append(ToolNames.RoomShareFile).ToList(),
             SkillNames = new List<string>(),
             McpServerNames = new List<string>()
         };
@@ -193,9 +161,9 @@ public sealed class RoomAgentProfileStore
         MigrateLegacyTools(profile.ToolAllowList);
         RetainCatalogOrImpliedTools(profile.ToolAllowList);
 
-        if (!profile.ToolAllowList.Any(t => string.Equals(t, "room_share_file", StringComparison.OrdinalIgnoreCase)))
+        if (!profile.ToolAllowList.Any(t => string.Equals(t, ToolNames.RoomShareFile, StringComparison.OrdinalIgnoreCase)))
         {
-            profile.ToolAllowList.Add("room_share_file");
+            profile.ToolAllowList.Add(ToolNames.RoomShareFile);
         }
 
         // Same as Teams workers: selecting Skills auto-attaches load_skill_through_path
@@ -219,17 +187,17 @@ public sealed class RoomAgentProfileStore
         tools.RemoveAll(t =>
             !string.IsNullOrWhiteSpace(t)
             && !catalog.Contains(t)
-            && !string.Equals(t, "load_skill_through_path", StringComparison.OrdinalIgnoreCase));
+            && !string.Equals(t, ToolNames.LoadSkillThroughPath, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
     /// Hard-cap the room allow-list so the model never sees more than
-    /// <see cref="Athlon.Agent.Core.Tools.ToolAdvertisementLimits.MaxAdvertisedTools"/> local tools
+    /// <see cref="ToolAdvertisementLimits.MaxAdvertisedTools"/> local tools
     /// from room settings (MCP may still add search-gateway tools on top, then the router caps).
     /// </summary>
     private static void CapAllowList(List<string> tools)
     {
-        const int max = Athlon.Agent.Core.Tools.ToolAdvertisementLimits.MaxAdvertisedTools;
+        const int max = ToolAdvertisementLimits.MaxAdvertisedTools;
         if (tools.Count <= max)
         {
             return;
@@ -238,8 +206,8 @@ public sealed class RoomAgentProfileStore
         // Prefer keeping room_share_file and load_skill_through_path when trimming.
         var preferred = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "room_share_file",
-            "load_skill_through_path"
+            ToolNames.RoomShareFile,
+            ToolNames.LoadSkillThroughPath
         };
         var keep = new List<string>(max);
         foreach (var tool in tools)
@@ -270,29 +238,8 @@ public sealed class RoomAgentProfileStore
     /// <summary>
     /// Maps pre-consolidation tool names onto merged tools so saved room profiles keep access.
     /// </summary>
-    private static void MigrateLegacyTools(List<string> tools)
-    {
-        var migrated = new List<string>(tools.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in tools)
-        {
-            if (string.IsNullOrWhiteSpace(entry))
-            {
-                continue;
-            }
-
-            var name = LegacyToolMap.TryGetValue(entry, out var replacement)
-                ? replacement
-                : entry;
-            if (seen.Add(name))
-            {
-                migrated.Add(name);
-            }
-        }
-
-        tools.Clear();
-        tools.AddRange(migrated);
-    }
+    private static void MigrateLegacyTools(List<string> tools) =>
+        ToolLegacyAliases.MigrateAllowList(tools);
 
     /// <summary>Effective tool allow-list for a room @agent turn (includes implied skill loader).</summary>
     public static string[] ResolveToolAllowList(AgentProfile profile)

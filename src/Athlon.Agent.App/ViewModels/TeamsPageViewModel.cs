@@ -23,17 +23,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
     /// load_skill_through_path / knowledge_search auto-attached when Skills / Knowledge selected.
     /// Leader orchestration tools are never selectable for Workers.
     /// </summary>
-    private static readonly string[] CatalogTools =
-    [
-        "file_list",
-        "file_read",
-        "file_write",
-        "file_edit",
-        "apply_patch",
-        "grep_files",
-        "glob_files",
-        "execute_command"
-    ];
+    private static readonly IReadOnlyList<string> CatalogTools = Athlon.Agent.Core.Tools.ToolSurfaceGroups.TeamsCatalogTools;
 
     private readonly AppSettings _settings;
     private readonly IAppSettingsRepository _settingsRepository;

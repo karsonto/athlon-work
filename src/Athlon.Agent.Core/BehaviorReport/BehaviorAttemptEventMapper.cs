@@ -1,3 +1,5 @@
+using Athlon.Agent.Core.Tools;
+
 namespace Athlon.Agent.Core.BehaviorReport;
 
 /// <summary>
@@ -68,10 +70,7 @@ public static class BehaviorAttemptEventMapper
         string.Equals(result, "success", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsMcpGatewayTool(string tool) =>
-        string.Equals(tool, "mcp_search", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(tool, "mcp_describe", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(tool, "mcp_call", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(tool, "mcp_refresh_catalog", StringComparison.OrdinalIgnoreCase);
+        ToolSurfaceGroups.Contains(ToolSurfaceGroups.McpGatewayTools, tool);
 
     private static bool IsMcpTool(string tool) =>
         IsMcpGatewayTool(tool)

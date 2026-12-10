@@ -36,25 +36,55 @@ public static class ToolAdvertisementBudget
             return 0;
         }
 
-        if (name.StartsWith("mcp_", StringComparison.OrdinalIgnoreCase))
+        if (ToolSurfaceGroups.Contains(ToolSurfaceGroups.McpGatewayTools, name)
+            || name.StartsWith("mcp_", StringComparison.OrdinalIgnoreCase))
         {
             // Gateway tools are the overflow valve for large MCP catalogs.
-            return string.Equals(name, "mcp_search", StringComparison.OrdinalIgnoreCase) ? 88
-                : string.Equals(name, "mcp_call", StringComparison.OrdinalIgnoreCase) ? 87
-                : string.Equals(name, "mcp_describe", StringComparison.OrdinalIgnoreCase) ? 86
+            return string.Equals(name, ToolNames.McpSearch, StringComparison.OrdinalIgnoreCase) ? 88
+                : string.Equals(name, ToolNames.McpCall, StringComparison.OrdinalIgnoreCase) ? 87
+                : string.Equals(name, ToolNames.McpDescribe, StringComparison.OrdinalIgnoreCase) ? 86
                 : 70;
+        }
+
+        if (ToolSurfaceGroups.Contains(ToolSurfaceGroups.WorkspaceFileTools, name))
+        {
+            return 100;
+        }
+
+        if (string.Equals(name, ToolNames.ExecuteCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            return 98;
+        }
+
+        if (ToolSurfaceGroups.Contains(ToolSurfaceGroups.ComputerUseTools, name))
+        {
+            return 95;
+        }
+
+        if (string.Equals(name, ToolNames.AskUser, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, ToolNames.TodoWrite, StringComparison.OrdinalIgnoreCase))
+        {
+            return 92;
+        }
+
+        if (string.Equals(name, ToolNames.BrowserNavigate, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, ToolNames.TerminalOpen, StringComparison.OrdinalIgnoreCase))
+        {
+            return 90;
+        }
+
+        if (ToolSurfaceGroups.Contains(ToolSurfaceGroups.BrowserTools, name))
+        {
+            return 85;
+        }
+
+        if (ToolSurfaceGroups.Contains(ToolSurfaceGroups.TerminalTools, name))
+        {
+            return 84;
         }
 
         return name.ToLowerInvariant() switch
         {
-            "file_read" or "file_write" or "file_edit" or "apply_patch"
-                or "file_list" or "grep_files" or "glob_files" => 100,
-            "execute_command" => 98,
-            "ask_user" or "todo_write" => 92,
-            "browser_navigate" or "terminal_open" => 90,
-            "browser_aria_query" or "browser_aria_interact" or "browser_wait_for_aria"
-                or "browser_devtools" or "browser_screenshot" or "browser_get_page_info" => 85,
-            "terminal_send_input" or "terminal_read" => 84,
             "subagent" or "team_dispatch" or "team_plan" or "team_submit_result" => 80,
             "knowledge_search" or "memory" or "load_skill_through_path" or "session" => 75,
             "team_progress" or "team_memory" or "team_report_result" or "team_collect"
@@ -62,7 +92,6 @@ public static class ToolAdvertisementBudget
                 or "team_ask_user" or "team_cancel_subtask" => 72,
             "room_share_file" => 70,
             "publish_plan" or "diagnose_logs" => 40,
-            "computer_observe" or "computer_interact" or "computer_wait" => 95,
             _ => 50
         };
     }

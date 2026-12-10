@@ -1,3 +1,5 @@
+using Athlon.Agent.Core.Tools;
+
 namespace Athlon.Agent.Core.Teams;
 
 public static class TeamToolDefaults
@@ -13,21 +15,13 @@ public static class TeamToolDefaults
     public const string ReportResultTool = "team_report_result";
 
     /// <summary>Auto-attached when a Worker has any Skill selected (not user-configurable).</summary>
-    public const string LoadSkillThroughPathTool = "load_skill_through_path";
+    public const string LoadSkillThroughPathTool = ToolNames.LoadSkillThroughPath;
 
     /// <summary>Auto-attached when a Worker has any Knowledge module selected (not user-configurable).</summary>
-    public const string KnowledgeSearchTool = "knowledge_search";
+    public const string KnowledgeSearchTool = ToolNames.KnowledgeSearch;
 
-    public static readonly IReadOnlyList<string> WorkerSafeTools =
-    [
-        "file_list",
-        "file_read",
-        "file_write",
-        "file_edit",
-        "apply_patch",
-        "grep_files",
-        "glob_files"
-    ];
+    /// <summary>Default Worker allow-list base (file tools only; shell is opt-in via Teams catalog).</summary>
+    public static readonly IReadOnlyList<string> WorkerSafeTools = ToolSurfaceGroups.WorkerSafeTools;
 
     /// <summary>Leader-only orchestration tools (excludes shared progress/memory).</summary>
     public static readonly IReadOnlyList<string> LeaderExtraTools =

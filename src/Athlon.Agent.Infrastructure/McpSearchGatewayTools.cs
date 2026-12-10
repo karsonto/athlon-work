@@ -1,15 +1,16 @@
 using System.Text.Json;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Teams;
+using Athlon.Agent.Core.Tools;
 
 namespace Athlon.Agent.Infrastructure;
 
 internal static class McpSearchGatewayTools
 {
-    public const string SearchToolName = "mcp_search";
-    public const string DescribeToolName = "mcp_describe";
-    public const string CallToolName = "mcp_call";
-    public const string RefreshCatalogToolName = "mcp_refresh_catalog";
+    public const string SearchToolName = ToolNames.McpSearch;
+    public const string DescribeToolName = ToolNames.McpDescribe;
+    public const string CallToolName = ToolNames.McpCall;
+    public const string RefreshCatalogToolName = ToolNames.McpRefreshCatalog;
 
     public static IReadOnlyList<IAgentTool> Create(IMcpRegistry registry, AppSettings settings, Func<Task> refreshCatalogAsync)
     {

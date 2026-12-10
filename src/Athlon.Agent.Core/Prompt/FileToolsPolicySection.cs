@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
-
-
+using Athlon.Agent.Core.Tools;
 
 namespace Athlon.Agent.Core.Prompt;
 
@@ -43,17 +42,17 @@ public sealed class FileToolsPolicySection : IEnvironmentPromptSection
 
         builder.AppendLine("File tools:");
 
-        if (PromptModeHelper.HasAny(context, "grep_files", "glob_files"))
+        if (PromptModeHelper.HasAny(context, ToolNames.GrepFiles, ToolNames.GlobFiles))
         {
             var parts = new List<string>();
-            if (PromptModeHelper.HasTool(context, "grep_files"))
+            if (PromptModeHelper.HasTool(context, ToolNames.GrepFiles))
             {
-                parts.Add("grep_files");
+                parts.Add(ToolNames.GrepFiles);
             }
 
-            if (PromptModeHelper.HasTool(context, "glob_files"))
+            if (PromptModeHelper.HasTool(context, ToolNames.GlobFiles))
             {
-                parts.Add("glob_files");
+                parts.Add(ToolNames.GlobFiles);
             }
 
             builder.AppendLine(
