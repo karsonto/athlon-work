@@ -506,7 +506,8 @@ public static class ToolInvocationValidator
         }
 
         var normalizedInput = NormalizeIdentifier(input);
-        var scored = new List<(string Candidate, int Distance)>();
+        var inputTokens = SplitIdentifierTokens(input);
+        var scored = new List<(string Candidate, int Score)>();
         foreach (var candidate in candidates)
         {
             if (string.IsNullOrWhiteSpace(candidate))
@@ -517,20 +518,65 @@ public static class ToolInvocationValidator
             var normalizedCandidate = NormalizeIdentifier(candidate);
             var distance = LevenshteinDistance(normalizedInput, normalizedCandidate);
             var maxAllowed = Math.Max(2, Math.Max(normalizedInput.Length, normalizedCandidate.Length) / 2);
+            var candidateTokens = SplitIdentifierTokens(candidate);
+            var sharedTokens = inputTokens.Count > 0 && candidateTokens.Count > 0
+                ? inputTokens.Intersect(candidateTokens, StringComparer.Ordinal).Count()
+                : 0;
+            var hasStrongTokenOverlap = sharedTokens > 0
+                && sharedTokens * 2 >= Math.Max(inputTokens.Count, candidateTokens.Count);
+
             if (distance <= maxAllowed
                 || normalizedCandidate.Contains(normalizedInput, StringComparison.Ordinal)
-                || normalizedInput.Contains(normalizedCandidate, StringComparison.Ordinal))
+                || normalizedInput.Contains(normalizedCandidate, StringComparison.Ordinal)
+                || hasStrongTokenOverlap)
             {
-                scored.Add((candidate, distance));
+                var score = hasStrongTokenOverlap ? Math.Min(distance, Math.Max(inputTokens.Count, candidateTokens.Count) - sharedTokens) : distance;
+                scored.Add((candidate, score));
             }
         }
 
         return scored
-            .OrderBy(static item => item.Distance)
+            .OrderBy(static item => item.Score)
             .ThenBy(static item => item.Candidate, StringComparer.OrdinalIgnoreCase)
             .Take(maxSuggestions)
             .Select(static item => item.Candidate)
             .ToArray();
+    }
+
+    private static HashSet<string> SplitIdentifierTokens(string value)
+    {
+        var tokens = new HashSet<string>(StringComparer.Ordinal);
+        var start = -1;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (!char.IsLetterOrDigit(ch))
+            {
+                if (start >= 0)
+                {
+                    tokens.Add(value[start..i].ToLowerInvariant());
+                    start = -1;
+                }
+                continue;
+            }
+
+            if (start < 0)
+            {
+                start = i;
+            }
+            else if (char.IsUpper(ch) && i > start && char.IsLower(value[i - 1]))
+            {
+                tokens.Add(value[start..i].ToLowerInvariant());
+                start = i;
+            }
+        }
+
+        if (start >= 0)
+        {
+            tokens.Add(value[start..].ToLowerInvariant());
+        }
+
+        return tokens;
     }
 
     private static string NormalizeIdentifier(string value)

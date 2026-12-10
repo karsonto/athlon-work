@@ -391,6 +391,6 @@ public sealed class BuildModelMessagesTests
 
         var stripped = ModelMessageBuilder.StripToolCallIdAndMetadata(formatted);
 
-        Assert.Equal("namespace Demo;\npublic class Foo {}", stripped);
+        Assert.Equal($"namespace Demo;{Environment.NewLine}public class Foo {{}}", stripped);
     }
 }
