@@ -353,7 +353,12 @@ public sealed class SkillHubTests
             var manifest = SkillManifest.Canonical("doc-skills", 3, SkillIntegrity.ListFiles(local));
             Assert.Equal(SkillInstallClassifier.Installed, SkillInstallClassifier.Classify(local, manifest, 3));
 
+            // User-added files outside the manifest do not force an update.
             File.WriteAllText(Path.Combine(local, "extra.txt"), "changed");
+            Assert.Equal(SkillInstallClassifier.Installed, SkillInstallClassifier.Classify(local, manifest, 3));
+
+            // Tampering with a listed file still offers update.
+            File.WriteAllText(Path.Combine(local, "SKILL.md"), "---\nname: doc-skills\ndescription: docs\n---\n\ntampered\n");
             Assert.Equal(SkillInstallClassifier.Update, SkillInstallClassifier.Classify(local, manifest, 3));
             Assert.Equal(SkillInstallClassifier.Installed, SkillInstallClassifier.Classify(local, manifest, 4));
 
