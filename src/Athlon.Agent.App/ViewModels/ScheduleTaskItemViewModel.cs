@@ -159,7 +159,7 @@ public sealed partial class ScheduleTaskItemViewModel : ObservableObject
             };
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task Run()
     {
         try
@@ -181,7 +181,7 @@ public sealed partial class ScheduleTaskItemViewModel : ObservableObject
         _scheduler.CancelTask(_task.Id);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenSession()
     {
         if (_openSession is null || string.IsNullOrWhiteSpace(_task.LastThreadId))

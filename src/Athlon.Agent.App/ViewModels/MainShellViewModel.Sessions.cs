@@ -315,7 +315,7 @@ public partial class MainShellViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task LoadSessionAsync(SessionHistoryItemViewModel? item)
     {
         if (item is null || string.Equals(item.Id, _displayedSessionId, StringComparison.Ordinal))
@@ -351,7 +351,7 @@ public partial class MainShellViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteSessionAsync(SessionHistoryItemViewModel? item)
     {
         if (item is null)

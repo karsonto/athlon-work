@@ -191,7 +191,7 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SelectModeAsync(SessionAgentMode mode)
     {
         if (string.IsNullOrWhiteSpace(_sessionId) || SelectedMode == mode)
@@ -400,7 +400,7 @@ public sealed partial class ComposerHarnessViewModel : ObservableObject, IDispos
     /// <summary>
     /// Clears the displayed session's task list and plan artifacts (sidebar button).
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteTaskPlanAsync()
     {
         var sessionId = _sessionId;

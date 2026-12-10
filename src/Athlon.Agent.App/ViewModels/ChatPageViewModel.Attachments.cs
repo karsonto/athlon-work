@@ -40,10 +40,10 @@ public sealed partial class ChatPageViewModel
         SendCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SelectImagesAsync() => await SelectAttachmentsAsync().ConfigureAwait(true);
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SelectAttachmentsAsync()
     {
         var dialog = new OpenFileDialog

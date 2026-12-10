@@ -119,7 +119,7 @@ public partial class MainShellViewModel
         return Path.GetFullPath(Path.Combine(_session.ActiveWorkspace, normalized));
     }
 
-    [RelayCommand(CanExecute = nameof(CanOpenWorkspaceTreeNodeInEditor))]
+    [RelayCommand(CanExecute = nameof(CanOpenWorkspaceTreeNodeInEditor), FlowExceptionsToTaskScheduler = true)]
     private async Task OpenWorkspaceTreeNodeInEditorAsync(WorkspaceTreeNodeViewModel? node)
     {
         if (!CanOpenWorkspaceTreeNodeInEditor(node) || node is null || string.IsNullOrWhiteSpace(node.FullPath))
@@ -173,7 +173,7 @@ public partial class MainShellViewModel
         && !node.IsExpanderPlaceholder
         && !string.IsNullOrWhiteSpace(node.FullPath);
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SaveActiveEditorAsync()
     {
         if (FileEditor.ActiveDocument is null)
@@ -184,7 +184,7 @@ public partial class MainShellViewModel
         await FileEditor.SaveDocumentAsync(FileEditor.ActiveDocument).ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task CloseEditorTab(EditorDocumentViewModel? document) =>
         await FileEditor.CloseTabAsync(document).ConfigureAwait(true);
 

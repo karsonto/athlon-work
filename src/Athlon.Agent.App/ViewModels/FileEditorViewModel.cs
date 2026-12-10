@@ -110,7 +110,7 @@ public sealed partial class FileEditorViewModel : ObservableObject
         ActiveDocument.ViewMode = mode;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SaveActiveAsync()
     {
         if (ActiveDocument is null)
@@ -121,7 +121,7 @@ public sealed partial class FileEditorViewModel : ObservableObject
         await SaveDocumentAsync(ActiveDocument).ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task CloseTab(EditorDocumentViewModel? document)
     {
         await CloseTabAsync(document).ConfigureAwait(true);

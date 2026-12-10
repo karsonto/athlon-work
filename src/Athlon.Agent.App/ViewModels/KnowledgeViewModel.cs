@@ -279,7 +279,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task AddModuleAsync()
     {
         var index = Modules.Count + 1;
@@ -299,7 +299,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         KnowledgeDataChanged?.Invoke();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SaveSelectedModuleAsync()
     {
         if (string.IsNullOrWhiteSpace(ModuleName))
@@ -326,7 +326,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteSelectedModuleAsync()
     {
         if (SelectedModule is null)
@@ -337,7 +337,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         await DeleteModuleAsync(SelectedModule);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task UploadDocumentsAsync()
     {
         if (SelectedModule is null)
@@ -409,7 +409,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         KnowledgeDataChanged?.Invoke();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteSelectedDocumentAsync()
     {
         if (SelectedDocument is null)
@@ -420,7 +420,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         await DeleteDocumentAsync(SelectedDocument);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteTreeNodeAsync(KnowledgeTreeNodeViewModel? node)
     {
         if (node is null)
@@ -478,7 +478,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         KnowledgeDataChanged?.Invoke();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ReindexSelectedDocumentAsync()
     {
         if (SelectedDocument is null)
@@ -512,7 +512,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task TestSearchAsync()
     {
         if (string.IsNullOrWhiteSpace(SearchQuery))
@@ -611,7 +611,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         RebuildGraphCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand(CanExecute = nameof(CanViewGraph))]
+    [RelayCommand(CanExecute = nameof(CanViewGraph), FlowExceptionsToTaskScheduler = true)]
     private async Task ViewGraphAsync()
     {
         if (SelectedModule is null)
@@ -631,7 +631,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanRebuildGraph))]
+    [RelayCommand(CanExecute = nameof(CanRebuildGraph), FlowExceptionsToTaskScheduler = true)]
     private async Task RebuildGraphAsync()
     {
         if (SelectedModule is null)

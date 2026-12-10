@@ -156,7 +156,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
     public bool IsComposerEmpty => string.IsNullOrWhiteSpace(ComposerText);
 
 
-    [RelayCommand(CanExecute = nameof(CanSend))]
+    [RelayCommand(CanExecute = nameof(CanSend), FlowExceptionsToTaskScheduler = true)]
     private async Task SendAsync()
     {
         CloseAtCompletion();

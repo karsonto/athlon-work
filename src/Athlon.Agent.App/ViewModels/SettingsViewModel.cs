@@ -157,7 +157,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         EmbeddingApiKeyAvailabilityChanged?.Invoke(this, HasStoredKnowledgeEmbeddingApiKey);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleApiKeyRevealAsync()
     {
         if (IsApiKeyRevealed)
@@ -180,7 +180,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         IsApiKeyRevealed = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleKnowledgeEmbeddingApiKeyRevealAsync()
     {
         if (IsKnowledgeEmbeddingApiKeyRevealed)
@@ -203,7 +203,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         IsKnowledgeEmbeddingApiKeyRevealed = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleTtsApiKeyRevealAsync()
     {
         if (IsTtsApiKeyRevealed)
@@ -230,7 +230,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// Probes <c>{Endpoint}/health</c> and surfaces readiness plus the voice list, so the user can
     /// pick a valid voice instead of typing one blind.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task TestTtsConnectionAsync()
     {
         SyncPendingSecrets?.Invoke();
@@ -260,7 +260,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SaveSettingsAsync()
     {
         SyncPendingSecrets?.Invoke();

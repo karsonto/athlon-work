@@ -62,7 +62,7 @@ public sealed partial class ChatPageViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task AddImagesToQueuedTurnAsync(QueuedTurnViewModel? item)
     {
         if (item is null || !item.IsEditing)

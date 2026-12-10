@@ -232,6 +232,73 @@ public partial class MainShellViewModel
             }
 
             NotifyCommandStatesChanged();
+            PresentTurnFailureBanner(e);
         });
+    }
+
+    private void PresentTurnFailureBanner(SessionTurnCompletedEventArgs e)
+    {
+        if (e.Cancelled
+            || e.IsAutoContinue
+            || !string.Equals(e.SessionId, _displayedSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string? message = null;
+        if (e.Error is not null && RecoverableException.IsModelConnectivityFailure(e.Error))
+        {
+            message = TurnFailureMessages.FormatModelCallFailure(e.Error);
+        }
+        else if (e.TimedOut)
+        {
+            message = _loc.Format("Shell_TurnTimedOut", _appSettings.AgentTurn.ResolveTurnTimeoutMinutes());
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        var sessionId = e.SessionId;
+        var input = e.UserInput;
+        var images = e.ImageAttachments.ToArray();
+        var computerUse = e.ComputerUseActive;
+        ErrorBanner.Show(message, () => RetryFailedTurnAsync(sessionId, input, images, computerUse));
+    }
+
+    private Task RetryFailedTurnAsync(
+        string sessionId,
+        string input,
+        IReadOnlyList<ImageAttachment> imageAttachments,
+        bool computerUseActive)
+    {
+        if (!string.Equals(sessionId, _displayedSessionId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(_loc["Shell_ErrorResumeWrongSession"]);
+        }
+
+        if (_sessionTurns.IsRunning(sessionId))
+        {
+            throw new InvalidOperationException(_loc["Shell_ErrorResumeBusy"]);
+        }
+
+        var ui = _sessionTurns.GetOrCreateUi(sessionId, RequestScrollToBottom, RequestScrollToBottomImmediate);
+        var error = _sessionTurns.TryStartTurn(
+            sessionId,
+            _session,
+            input,
+            imageAttachments.ToArray(),
+            ui,
+            computerUseActive: computerUseActive,
+            appendUserMessage: false);
+        if (error is not null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        UpdateDisplayedBusyState();
+        NotifyCommandStatesChanged();
+        return Task.CompletedTask;
     }
 }

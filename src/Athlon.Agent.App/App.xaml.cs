@@ -210,7 +210,26 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
         UnhandledExceptionObserver.Report("Dispatcher", e.Exception);
-        // Do not set Handled = true: a half-updated UI is worse than a crash report.
+        if (_services?.GetService<IShellErrorPresenter>() is { } presenter
+            && RecoverableException.IsRecoverable(e.Exception))
+        {
+            // Recoverable command/network faults: keep the process alive and offer Dismiss.
+            // Resume is attached when AsyncCommandFaultWatcher or turn-failure paths report
+            // with an explicit retry callback.
+            e.Handled = true;
+            try
+            {
+                presenter.Show(e.Exception);
+            }
+            catch (Exception showError)
+            {
+                StartupTrace($"Recoverable error banner failed: {showError.Message}");
+            }
+
+            return;
+        }
+
+        // Fatal / unknown: do not set Handled — a half-updated UI is worse than a crash report.
     }
 
     private static void StartCliIpc(ServiceProvider services)

@@ -2505,6 +2505,24 @@
   <data name="Shell_ShuttingDown" xml:space="preserve">
     <value>正在关闭…</value>
   </data>
+  <data name="Shell_ErrorDismiss" xml:space="preserve">
+    <value>Dismiss</value>
+  </data>
+  <data name="Shell_ErrorResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="Shell_ErrorResumeBusy" xml:space="preserve">
+    <value>当前对话仍在生成，请稍后再试。</value>
+  </data>
+  <data name="Shell_ErrorResumeWrongSession" xml:space="preserve">
+    <value>会话已切换，无法重试该操作。</value>
+  </data>
+  <data name="Shell_ErrorResuming" xml:space="preserve">
+    <value>重试中…</value>
+  </data>
+  <data name="Shell_TurnTimedOut" xml:space="preserve">
+    <value>本回合已超过 {0} 分钟，已自动停止。</value>
+  </data>
   <data name="Shell_StatusBarLogs" xml:space="preserve">
     <value>Logs: {0}</value>
   </data>

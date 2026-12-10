@@ -10,7 +10,7 @@ namespace Athlon.Agent.App.ViewModels;
 /// <summary>Thin delegates to <see cref="SshWorkspaceCoordinator"/> for XAML-facing workspace APIs.</summary>
 public partial class MainShellViewModel
 {
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task WorkspacePanelActionAsync() =>
         await _sshWorkspace.ConfigureLocalWorkspaceAsync().ConfigureAwait(true);
 
@@ -117,7 +117,7 @@ public partial class MainShellViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ConfigureWorkspaceAsync() =>
         await _sshWorkspace.ConfigureLocalWorkspaceAsync().ConfigureAwait(true);
 

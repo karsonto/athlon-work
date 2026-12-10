@@ -46,6 +46,9 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ILocalizationService, LocalizationService>();
         services.AddSingleton<IUserNotifier, UserNotifier>();
+        services.AddSingleton<ShellErrorBannerViewModel>();
+        services.AddSingleton<IShellErrorPresenter>(sp => sp.GetRequiredService<ShellErrorBannerViewModel>());
+        services.AddSingleton<AsyncCommandFaultWatcher>();
         services.AddSingleton<ITaskPlanCompletionNotifier, TaskPlanCompletionNotifier>();
         services.AddSingleton<IChatScrollService, ChatScrollService>();
         services.AddSingleton<ISpeechToTextService, SystemSpeechToTextService>();

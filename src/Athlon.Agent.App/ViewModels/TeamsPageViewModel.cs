@@ -386,14 +386,14 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         SelectedMember = member;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task SaveAllAsync()
     {
         await PersistSelectedTeamEditsAsync().ConfigureAwait(true);
         StatusMessage = "已保存 Team 与成员配置。";
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedTeam))]
+    [RelayCommand(CanExecute = nameof(HasSelectedTeam), FlowExceptionsToTaskScheduler = true)]
     private async Task ExportSelectedTeamAsync()
     {
         if (SelectedTeam is null)
@@ -440,7 +440,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ImportTeamAsync()
     {
         try
@@ -548,7 +548,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         return cleaned.Length > 80 ? cleaned[..80] : cleaned;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task CreateTeamAsync()
     {
         ApplyCapabilityOptionsToProfile();
@@ -584,7 +584,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         StatusMessage = "已创建新 Team。";
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task AddWorkerAsync()
     {
         if (SelectedTeam is null)
@@ -619,7 +619,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         StatusMessage = "已添加 Worker。";
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteTeamAsync()
     {
         if (SelectedTeam is null || SelectedTeamItem is null)
@@ -676,7 +676,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         StatusMessage = $"已删除 Team「{name}」。";
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteWorkerAsync(TeamMemberItemViewModel? member)
     {
         member ??= SelectedMember;
@@ -749,7 +749,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
         return false;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task CreateSampleTeamAsync()
     {
         var readTools = new[] { "file_list", "file_read", "grep_files", "glob_files" };

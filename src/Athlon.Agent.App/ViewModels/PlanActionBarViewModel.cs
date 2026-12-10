@@ -279,7 +279,7 @@ public sealed partial class PlanActionBarViewModel : ObservableObject
         return true;
     }
 
-    [RelayCommand(CanExecute = nameof(CanBuild))]
+    [RelayCommand(CanExecute = nameof(CanBuild), FlowExceptionsToTaskScheduler = true)]
     private async Task BuildAsync()
     {
         if (_getDisplayedSessionId is null || _getSession is null)

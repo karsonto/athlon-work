@@ -91,7 +91,7 @@ public sealed partial class AppUpdateBannerViewModel : ObservableObject, IDispos
         IsUpdateBannerVisible = false;
     }
 
-    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate), FlowExceptionsToTaskScheduler = true)]
     private async Task InstallUpdateAsync()
     {
         if (_pending is null || IsInstallingUpdate)
@@ -114,7 +114,7 @@ public sealed partial class AppUpdateBannerViewModel : ObservableObject, IDispos
     }
 
     /// <summary>Help menu: check for updates and install when available (Cursor-style manual entry).</summary>
-    [RelayCommand(CanExecute = nameof(CanInstallUpdateFromMenu))]
+    [RelayCommand(CanExecute = nameof(CanInstallUpdateFromMenu), FlowExceptionsToTaskScheduler = true)]
     private async Task InstallUpdateFromMenuAsync()
     {
         if (IsInstallingUpdate)

@@ -39,7 +39,7 @@ public sealed partial class SkillSidebarItemViewModel : ObservableObject
 
     public void SetEnabled(bool enabled) => IsEnabled = enabled;
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleAsync()
     {
         if (_onToggle is null)

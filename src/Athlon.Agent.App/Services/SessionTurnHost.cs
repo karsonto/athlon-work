@@ -32,7 +32,10 @@ public sealed class SessionTurnCompletedEventArgs(
     bool cancelled,
     bool timedOut,
     bool isAutoContinue,
-    Exception? error)
+    Exception? error,
+    string userInput = "",
+    IReadOnlyList<ImageAttachment>? imageAttachments = null,
+    bool computerUseActive = false)
 {
     public string SessionId { get; } = sessionId;
     public AgentSession Session { get; } = session;
@@ -40,6 +43,10 @@ public sealed class SessionTurnCompletedEventArgs(
     public bool TimedOut { get; } = timedOut;
     public bool IsAutoContinue { get; } = isAutoContinue;
     public Exception? Error { get; } = error;
+    public string UserInput { get; } = userInput ?? string.Empty;
+    public IReadOnlyList<ImageAttachment> ImageAttachments { get; } =
+        imageAttachments ?? Array.Empty<ImageAttachment>();
+    public bool ComputerUseActive { get; } = computerUseActive;
 }
 
 public sealed class SessionTurnHost
@@ -392,7 +399,10 @@ public sealed class SessionTurnHost
                 cancelled,
                 timedOut,
                 runner.IsAutoContinue,
-                error));
+                error,
+                runner.UserInput,
+                runner.ImageAttachments,
+                runner.ComputerUseActive));
     }
 
     private sealed class SessionTurnRunner
@@ -419,6 +429,12 @@ public sealed class SessionTurnHost
         public string SessionId => _request.SessionId;
 
         public bool IsAutoContinue => _request.IsAutoContinue;
+
+        public string UserInput => _request.UserInput;
+
+        public IReadOnlyList<ImageAttachment> ImageAttachments => _request.ImageAttachments;
+
+        public bool ComputerUseActive => _request.ComputerUseActive;
 
         public Task Completion => _runTask ?? Task.CompletedTask;
 

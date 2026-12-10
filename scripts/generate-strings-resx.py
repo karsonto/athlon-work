@@ -140,6 +140,12 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "Shell_ContextSidebarOpen": ("打开右侧栏 (Ctrl+Alt+B)", "Open right sidebar (Ctrl+Alt+B)"),
     "Shell_ContextSidebarClose": ("关闭右侧栏 (Ctrl+Alt+B)", "Close right sidebar (Ctrl+Alt+B)"),
     "Shell_ShuttingDown": ("正在关闭…", "Shutting down…"),
+    "Shell_ErrorResume": ("Resume", "Resume"),
+    "Shell_ErrorResuming": ("重试中…", "Resuming…"),
+    "Shell_ErrorDismiss": ("Dismiss", "Dismiss"),
+    "Shell_ErrorResumeWrongSession": ("会话已切换，无法重试该操作。", "Session changed; cannot resume that action."),
+    "Shell_ErrorResumeBusy": ("当前对话仍在生成，请稍后再试。", "This conversation is still generating. Try again shortly."),
+    "Shell_TurnTimedOut": ("本回合已超过 {0} 分钟，已自动停止。", "This turn ran longer than {0} minutes and was stopped."),
     "Shell_ClearContextTitle": ("清空上下文", "Clear context"),
     "Shell_ClearContextMessage": (
         "将清空当前对话在模型中的全部可见历史（用户、助手、工具与压缩记录），并清空 Coding 任务计划。\n\n会话 ID、工作区与标题会保留；磁盘上的 transcript 归档不会删除。\n\n下次发送消息时会重新构建系统提示（工作区、工具、技能等）。",

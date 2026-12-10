@@ -2496,6 +2496,24 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
   <data name="Shell_ShuttingDown" xml:space="preserve">
     <value>Shutting down…</value>
   </data>
+  <data name="Shell_ErrorDismiss" xml:space="preserve">
+    <value>Dismiss</value>
+  </data>
+  <data name="Shell_ErrorResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="Shell_ErrorResumeBusy" xml:space="preserve">
+    <value>This conversation is still generating. Try again shortly.</value>
+  </data>
+  <data name="Shell_ErrorResumeWrongSession" xml:space="preserve">
+    <value>Session changed; cannot resume that action.</value>
+  </data>
+  <data name="Shell_ErrorResuming" xml:space="preserve">
+    <value>Resuming…</value>
+  </data>
+  <data name="Shell_TurnTimedOut" xml:space="preserve">
+    <value>This turn ran longer than {0} minutes and was stopped.</value>
+  </data>
   <data name="Shell_StatusBarLogs" xml:space="preserve">
     <value>Logs: {0}</value>
   </data>

@@ -64,7 +64,7 @@ public partial class MainShellViewModel
     void INavigationService.Navigate(AppPage page) => CurrentPage = page;
 
     /// <summary>Chat / shell entry: open Trace popup for the latest Team task of the active session.</summary>
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenLatestTeamTraceAsync()
     {
         await TeamsPageVm.OpenLatestTraceAsync(_displayedSessionId).ConfigureAwait(true);
@@ -602,7 +602,7 @@ public partial class MainShellViewModel
         IsSsoUserVisible = isVisible;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleThemeAsync()
     {
         var next = AppThemeManager.CurrentKind == AppThemeKind.Light
@@ -613,14 +613,14 @@ public partial class MainShellViewModel
         await _layout.PersistNowAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleContextSidebarAsync()
     {
         SetContextSidebarVisible(!_appSettings.Ui.ContextSidebarVisible, animate: true);
         await _layout.PersistNowAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleToolsNavExpandedAsync()
     {
         _appSettings.Ui.ToolsNavExpanded = !_appSettings.Ui.ToolsNavExpanded;
@@ -737,7 +737,7 @@ public partial class MainShellViewModel
         WorkspacePane.ShowChanges(review.Files, null, review.EntryId);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenBrowserWorkspaceTabAsync()
     {
         if (!_appSettings.Ui.ContextSidebarVisible)
@@ -749,7 +749,7 @@ public partial class MainShellViewModel
         WorkspacePane.AddBrowserTabCommand.Execute(null);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenAthlonWebAsync()
     {
         try
@@ -767,7 +767,7 @@ public partial class MainShellViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenChatRoomAsync()
     {
         try
@@ -827,7 +827,7 @@ public partial class MainShellViewModel
         WorkspacePane.OpenUrlInBrowserTab(normalized);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ToggleNavigationSidebarAsync()
     {
         SetNavigationSidebarVisible(!_appSettings.Ui.NavigationSidebarVisible, animate: true);

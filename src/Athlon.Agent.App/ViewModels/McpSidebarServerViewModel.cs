@@ -58,7 +58,7 @@ public sealed partial class McpSidebarServerViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ActivateAsync()
     {
         if (_onActivate is null || string.IsNullOrWhiteSpace(Name))

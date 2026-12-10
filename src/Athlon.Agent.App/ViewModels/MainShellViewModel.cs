@@ -148,6 +148,8 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         AthlonWebStaticServer athlonWebServer,
         AthlonRoomServer athlonRoomServer,
         RoomAgentBridge roomAgentBridge,
+        ShellErrorBannerViewModel errorBanner,
+        AsyncCommandFaultWatcher commandFaultWatcher,
         IAppLogger logger)
     {
         _storage = storage;
@@ -301,6 +303,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _layout.ClampInitialLayout();
 
         UpdateBanner = new AppUpdateBannerViewModel(updateService, localization, ShowShellToast);
+        ErrorBanner = errorBanner;
 
         LogsPath = paths.LogsPath;
         KnowledgePageVm.SetSession(_displayedSessionId);
@@ -331,7 +334,28 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         AppCultureManager.CultureChanged += OnCultureChanged;
         RefreshLocalizedStrings();
         CurrentPageView = _pageViewFactory.GetOrCreate(CurrentPage);
+        AttachCommandFaultWatchers(commandFaultWatcher);
         _ = InitializeAsync();
+    }
+
+    private void AttachCommandFaultWatchers(AsyncCommandFaultWatcher watcher)
+    {
+        watcher.Attach(this);
+        watcher.Attach(ChatPage);
+        watcher.Attach(KnowledgePageVm);
+        watcher.Attach(Settings);
+        watcher.Attach(SchedulePageVm);
+        watcher.Attach(TeamsPageVm);
+        watcher.Attach(SkillHubVm);
+        watcher.Attach(UpdateBanner);
+        watcher.Attach(DebugBar);
+        watcher.Attach(PlanBar);
+        watcher.Attach(QuestionBar);
+        watcher.Attach(ComposerHarness);
+        watcher.Attach(ComposerKnowledge);
+        watcher.Attach(FileEditor);
+        watcher.Attach(WorkspacePane);
+        watcher.Attach(Sidebar);
     }
 
     private void OnChatPagePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -752,6 +776,8 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
 
     public AppUpdateBannerViewModel UpdateBanner { get; }
 
+    public ShellErrorBannerViewModel ErrorBanner { get; }
+
     private CancellationTokenSource? _compactionCts;
 
     [ObservableProperty]
@@ -907,7 +933,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task PlusSelectImagesAsync()
     {
         IsPlusMenuOpen = false;
@@ -1155,6 +1181,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         catch (Exception ex)
         {
             App.StartupTrace($"{operation} failed: {ex.Message}");
+            ErrorBanner.Show(ex, () => action());
         }
     }
 
