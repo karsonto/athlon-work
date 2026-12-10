@@ -372,6 +372,104 @@ function formatResponseDuration(durationMs) {
   return (t('responseDuration') || 'Took {0}').replace('{0}', secondsLabel);
 }
 
+var CLARIFICATION_ANSWER_PREFIX = 'Clarification answers:';
+var CLARIFICATION_NOTES_PREFIX = 'Additional notes:';
+var CLARIFICATION_UNANSWERED = '(no option selected)';
+
+/** Parses UserQuestion.FormatUserAnswer wire text into structured Q&A for display. */
+function tryParseClarificationAnswers(content) {
+  var text = String(content || '').replace(/\r\n/g, '\n').trim();
+  if (!text.startsWith(CLARIFICATION_ANSWER_PREFIX)) return null;
+
+  var body = text.slice(CLARIFICATION_ANSWER_PREFIX.length).replace(/^\n+/, '');
+  var items = [];
+  var notes = '';
+  if (!body) return { items: items, notes: notes };
+
+  body.split('\n').forEach(function (line) {
+    var trimmed = line.trim();
+    if (!trimmed.startsWith('- ')) return;
+    var rest = trimmed.slice(2);
+    if (rest.indexOf(CLARIFICATION_NOTES_PREFIX) === 0) {
+      notes = rest.slice(CLARIFICATION_NOTES_PREFIX.length).trim();
+      return;
+    }
+    var sep = rest.indexOf(': ');
+    if (sep < 0) {
+      items.push({ prompt: rest, answer: '' });
+      return;
+    }
+    items.push({
+      prompt: rest.slice(0, sep),
+      answer: rest.slice(sep + 2)
+    });
+  });
+  return { items: items, notes: notes };
+}
+
+function createClarificationAnswerContent(parsed) {
+  var root = document.createElement('div');
+  root.className = 'message-content clarify-answer';
+
+  var header = document.createElement('div');
+  header.className = 'clarify-answer-header';
+  var icon = document.createElement('span');
+  icon.className = 'clarify-answer-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  header.appendChild(icon);
+  var title = document.createElement('span');
+  title.className = 'clarify-answer-title';
+  title.dataset.i18n = 'clarifyAnswerTitle';
+  title.textContent = t('clarifyAnswerTitle') || 'Clarification answers';
+  header.appendChild(title);
+  root.appendChild(header);
+
+  (parsed.items || []).forEach(function (item) {
+    var block = document.createElement('div');
+    block.className = 'clarify-answer-item';
+
+    var prompt = document.createElement('div');
+    prompt.className = 'clarify-answer-prompt';
+    prompt.textContent = item.prompt || '';
+    block.appendChild(prompt);
+
+    var values = document.createElement('div');
+    values.className = 'clarify-answer-values';
+    var unanswered = !item.answer || item.answer === CLARIFICATION_UNANSWERED;
+    if (unanswered) {
+      values.classList.add('unanswered');
+      values.textContent = t('clarifyAnswerUnanswered') || CLARIFICATION_UNANSWERED;
+    } else {
+      String(item.answer).split(', ').forEach(function (label) {
+        if (!label) return;
+        var chip = document.createElement('span');
+        chip.className = 'clarify-answer-chip';
+        chip.textContent = label;
+        values.appendChild(chip);
+      });
+    }
+    block.appendChild(values);
+    root.appendChild(block);
+  });
+
+  if (parsed.notes) {
+    var notes = document.createElement('div');
+    notes.className = 'clarify-answer-notes';
+    var notesLabel = document.createElement('div');
+    notesLabel.className = 'clarify-answer-notes-label';
+    notesLabel.dataset.i18n = 'clarifyAnswerNotes';
+    notesLabel.textContent = t('clarifyAnswerNotes') || 'Additional notes';
+    var notesBody = document.createElement('div');
+    notesBody.className = 'clarify-answer-notes-body';
+    notesBody.textContent = parsed.notes;
+    notes.appendChild(notesLabel);
+    notes.appendChild(notesBody);
+    root.appendChild(notes);
+  }
+
+  return root;
+}
+
 function createUserRow(content, images, startedAt, mentions, messageId) {
   const row = document.createElement('div');
   row.className = 'message-row user';
@@ -401,7 +499,12 @@ function createUserRow(content, images, startedAt, mentions, messageId) {
     if (gallery.childNodes.length) bubble.appendChild(gallery);
   }
 
-  if (content) {
+  var clarification = tryParseClarificationAnswers(content);
+  if (clarification) {
+    row.classList.add('clarify-answer-row');
+    bubble.classList.add('clarify-answer-bubble');
+    bubble.appendChild(createClarificationAnswerContent(clarification));
+  } else if (content) {
     const text = document.createElement('div');
     text.className = 'message-content user-text';
     fillUserText(text, content, mentions);

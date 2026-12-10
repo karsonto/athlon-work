@@ -893,17 +893,35 @@ function submitPlanClarify(card) {
 function applyPlanClarifyResolved(card, summary) {
   if (!card) return;
   card.dataset.resolved = '1';
+  card.classList.add('is-resolved');
   card.querySelectorAll('button, textarea').forEach(function (el) {
     el.disabled = true;
   });
+  var interactive = card.querySelectorAll(
+    '.plan-clarify-question, .plan-clarify-notes, .plan-card-actions');
+  interactive.forEach(function (el) {
+    el.style.display = 'none';
+  });
+
   var result = card.querySelector('.plan-clarify-result');
   if (!result) {
     result = document.createElement('div');
     result.className = 'plan-clarify-result';
     card.appendChild(result);
   }
-  result.textContent = summary || t('planClarifyAnswered');
-  result.dataset.i18n = summary ? '' : 'planClarifyAnswered';
+
+  var parsed = typeof tryParseClarificationAnswers === 'function'
+    ? tryParseClarificationAnswers(summary)
+    : null;
+  if (parsed && typeof createClarificationAnswerContent === 'function') {
+    result.className = 'plan-clarify-result plan-clarify-result-rich';
+    result.replaceChildren(createClarificationAnswerContent(parsed));
+    result.dataset.i18n = '';
+  } else {
+    result.className = 'plan-clarify-result';
+    result.textContent = summary || t('planClarifyAnswered');
+    result.dataset.i18n = summary ? '' : 'planClarifyAnswered';
+  }
 }
 
 function resolvePlanClarify(event) {

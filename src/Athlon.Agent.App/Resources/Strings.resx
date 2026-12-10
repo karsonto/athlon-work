@@ -848,6 +848,15 @@
   <data name="AskUser_BusyCannotSubmit" xml:space="preserve">
     <value>请等待当前回复结束后再提交回答</value>
   </data>
+  <data name="Chat_ClarifyAnswerTitle" xml:space="preserve">
+    <value>澄清回答</value>
+  </data>
+  <data name="Chat_ClarifyAnswerNotes" xml:space="preserve">
+    <value>补充说明</value>
+  </data>
+  <data name="Chat_ClarifyAnswerUnanswered" xml:space="preserve">
+    <value>未选择</value>
+  </data>
   <data name="Plan_ReadyCardTitle" xml:space="preserve">
     <value>计划</value>
   </data>

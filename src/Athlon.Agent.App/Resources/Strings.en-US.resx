@@ -854,6 +854,15 @@ Hold to talk</value>
   <data name="AskUser_BusyCannotSubmit" xml:space="preserve">
     <value>Wait for the current reply to finish before submitting</value>
   </data>
+  <data name="Chat_ClarifyAnswerTitle" xml:space="preserve">
+    <value>Clarification answers</value>
+  </data>
+  <data name="Chat_ClarifyAnswerNotes" xml:space="preserve">
+    <value>Additional notes</value>
+  </data>
+  <data name="Chat_ClarifyAnswerUnanswered" xml:space="preserve">
+    <value>No option selected</value>
+  </data>
   <data name="Plan_ReadyCardTitle" xml:space="preserve">
     <value>Plan</value>
   </data>
