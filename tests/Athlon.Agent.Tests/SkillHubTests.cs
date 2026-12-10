@@ -173,7 +173,7 @@ public sealed class SkillHubTests
     }
 
     [Fact]
-    public void Materialize_reuses_local_bytes_and_verify_rejects_extra_or_rollback()
+    public void Materialize_reuses_local_bytes_and_verify_allows_extra_rejects_tamper_or_rollback()
     {
         var body = Encoding.UTF8.GetBytes("hello");
         var sha = SkillManifest.Sha256Hex(body);
@@ -191,7 +191,11 @@ public sealed class SkillHubTests
                 new Dictionary<string, byte[]>());
             Assert.True(SkillIntegrity.TryVerify(dest, manifestText, 0, "demo", out var error), error);
             Assert.False(SkillIntegrity.TryVerify(dest, manifestText, 2, "demo", out _));
+            // User-added files outside the manifest must not fail admission.
             File.WriteAllText(Path.Combine(dest, "extra.txt"), "x");
+            Assert.True(SkillIntegrity.TryVerify(dest, manifestText, 0, "demo", out error), error);
+            // Tampering with a listed file still fails.
+            File.WriteAllText(Path.Combine(dest, "SKILL.md"), "tampered");
             Assert.False(SkillIntegrity.TryVerify(dest, manifestText, 0, "demo", out _));
         }
         finally
@@ -230,6 +234,37 @@ public sealed class SkillHubTests
             Assert.DoesNotContain(
                 SkillIntegrity.ListFiles(dest),
                 static entry => entry.Path is ".env" or ".env.local");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TryVerify_ignores_pycache_directories()
+    {
+        var body = Encoding.UTF8.GetBytes("hello");
+        var sha = SkillManifest.Sha256Hex(body);
+        var manifestText = SkillManifest.Canonical(
+            "demo",
+            1,
+            [new SkillManifest.FileEntry("SKILL.md", body.Length, sha)]);
+        var root = Path.Combine(Path.GetTempPath(), "athlon-skill-pycache", Guid.NewGuid().ToString("N"));
+        var dest = Path.Combine(root, "skill");
+        var cache = Path.Combine(dest, "scripts", "__pycache__");
+        Directory.CreateDirectory(cache);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dest, "SKILL.md"), body);
+            File.WriteAllText(Path.Combine(cache, "helper.cpython-312.pyc"), "bytecode");
+            Assert.True(SkillIntegrity.TryVerify(dest, manifestText, 0, "demo", out var error), error);
+            Assert.DoesNotContain(
+                SkillIntegrity.ListFiles(dest),
+                static entry => entry.Path.Contains("__pycache__", StringComparison.Ordinal));
         }
         finally
         {

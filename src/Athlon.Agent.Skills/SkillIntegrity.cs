@@ -8,8 +8,8 @@ namespace Athlon.Agent.Skills;
 public static class SkillIntegrity
 {
     /// <summary>
-    /// Local secrets such as <c>.env</c> / <c>.env.*</c> are ignored during admission and signing
-    /// so machine-local credentials do not break catalog integrity checks.
+    /// Local-only paths ignored during admission and signing so they do not break catalog
+    /// integrity checks: <c>.env</c> / <c>.env.*</c>, and anything under <c>__pycache__</c>.
     /// </summary>
     public static bool IsAdmissionIgnoredPath(string relativePath)
     {
@@ -18,9 +18,23 @@ public static class SkillIntegrity
             return false;
         }
 
-        var name = Path.GetFileName(relativePath.Replace('\\', '/'));
-        return string.Equals(name, ".env", StringComparison.Ordinal)
-               || name.StartsWith(".env.", StringComparison.Ordinal);
+        var normalized = relativePath.Replace('\\', '/');
+        var name = Path.GetFileName(normalized);
+        if (string.Equals(name, ".env", StringComparison.Ordinal)
+            || name.StartsWith(".env.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var segment in normalized.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(segment, "__pycache__", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static IReadOnlyList<SkillManifest.FileEntry> FilterAdmissionFiles(
@@ -50,9 +64,15 @@ public static class SkillIntegrity
 
         try
         {
-            var onDisk = ListFiles(skillDirectory);
             var expected = FilterAdmissionFiles(manifest.Files);
-            var canonicalDisk = SkillManifest.Canonical(manifest.SkillId, manifest.CommitSeq, onDisk);
+            // User-added local files are allowed; only paths listed in the manifest must match.
+            var expectedPaths = new HashSet<string>(
+                expected.Select(static file => file.Path),
+                StringComparer.Ordinal);
+            var onDiskListed = ListFiles(skillDirectory)
+                .Where(file => expectedPaths.Contains(file.Path))
+                .ToArray();
+            var canonicalDisk = SkillManifest.Canonical(manifest.SkillId, manifest.CommitSeq, onDiskListed);
             var canonicalExpected = SkillManifest.Canonical(manifest.SkillId, manifest.CommitSeq, expected);
             if (!string.Equals(canonicalDisk, canonicalExpected, StringComparison.Ordinal))
             {
