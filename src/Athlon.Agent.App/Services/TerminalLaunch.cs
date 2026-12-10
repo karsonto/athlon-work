@@ -9,8 +9,6 @@ internal sealed class TerminalLaunch
 
     public string? WorkingDirectory { get; init; }
 
-    public bool UseWin32Input { get; init; } = true;
-
     public string? Caption { get; init; }
 
     public bool IsRemote { get; init; }

@@ -1,12 +1,11 @@
 using System.IO;
 using System.Windows.Media;
 using Athlon.Agent.App.Services.Terminal;
+using Athlon.Agent.App.Services.Terminal.Pty;
 using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Infrastructure.Ssh;
-using EasyWindowsTerminalControl;
-using Microsoft.Terminal.Wpf;
 
 namespace Athlon.Agent.App.Services;
 
@@ -19,7 +18,7 @@ internal static class WorkspaceTerminalBootstrap
     public const string BridgeFileName = "Athlon.Agent.SshPtyBridge.exe";
 
     // Campbell palette (COLORREF / BGR byte order), matching Windows Terminal defaults.
-    private static readonly uint[] CampbellColorTable =
+    public static readonly uint[] CampbellColorTable =
     [
         0x0C0C0C, 0xC50F1F, 0x13A10E, 0xC19C00,
         0x0037DA, 0x881391, 0x3A96DD, 0xCCCCCC,
@@ -104,7 +103,6 @@ internal static class WorkspaceTerminalBootstrap
             return new TerminalLaunch
             {
                 IsRemote = true,
-                UseWin32Input = false,
                 WorkingDirectory = workspace.RootPath,
                 RemoteHost = string.IsNullOrWhiteSpace(workspace.DisplayName) ? null : workspace.DisplayName,
                 StartupError = ex.Message
@@ -125,7 +123,6 @@ internal static class WorkspaceTerminalBootstrap
 
         tab.StartupCommandLine = launch.StartupCommandLine;
         tab.WorkingDirectory = launch.WorkingDirectory;
-        tab.UseWin32Input = launch.UseWin32Input;
         tab.Caption = launch.Caption;
         tab.IsRemote = launch.IsRemote;
         tab.StartupError = launch.StartupError;
@@ -139,7 +136,6 @@ internal static class WorkspaceTerminalBootstrap
         {
             StartupCommandLine = command,
             WorkingDirectory = cwd,
-            UseWin32Input = true,
             IsRemote = false
         };
     }
@@ -165,7 +161,6 @@ internal static class WorkspaceTerminalBootstrap
         {
             StartupCommandLine = SshPtyHandshake.BuildCommandLine(bridge, handshake.PipeName),
             WorkingDirectory = root,
-            UseWin32Input = false,
             Caption = $"{request.Username}@{request.Host} · {root}",
             IsRemote = true,
             RemoteHost = request.Host,
@@ -196,45 +191,32 @@ internal static class WorkspaceTerminalBootstrap
             && string.Equals(RemotePathNormalizer.NormalizeRoot(item.RootPath), root, StringComparison.Ordinal));
     }
 
-    public static TerminalTheme CreateTheme()
+    public static TerminalThemeColors CreateThemeColors()
     {
         var chrome = AppThemeManager.Current.Chrome;
-        return new TerminalTheme
-        {
-            DefaultBackground = EasyTerminalControl.ColorToVal(chrome.Panel),
-            DefaultForeground = EasyTerminalControl.ColorToVal(chrome.Text),
-            DefaultSelectionBackground = EasyTerminalControl.ColorToVal(chrome.Accent),
-            CursorStyle = CursorStyle.BlinkingBar,
-            ColorTable = CampbellColorTable
-        };
+        return new TerminalThemeColors(
+            Background: ToCss(chrome.Panel),
+            Foreground: ToCss(chrome.Text),
+            Cursor: ToCss(chrome.Accent),
+            SelectionBackground: ToCss(chrome.Accent),
+            Ansi: CampbellColorTable.Select(ToCssBgr).ToArray());
     }
 
-    public static EasyTerminalControl CreateControl(
-        string startupCommandLine,
+    public static ITerminalPtySession StartSession(
+        string commandLine,
         string? workingDirectory,
-        bool useWin32Input = true)
+        short columns = 120,
+        short rows = 30)
     {
-        var control = new EasyTerminalControl
-        {
-            StartupCommandLine = startupCommandLine,
-            // Match Codex / Windows Terminal density (~12pt Consolas), not the larger IDE editor sizes.
-            FontSizeWhenSettingTheme = 12,
-            FontFamilyWhenSettingTheme = new FontFamily("Consolas, Cascadia Mono, Cascadia Code"),
-            Win32InputMode = useWin32Input,
-            InputCapture = EasyTerminalControl.INPUT_CAPTURE.TabKey
-                | EasyTerminalControl.INPUT_CAPTURE.DirectionKeys
-        };
-        // Remote cwd is a Unix path. Only hand a directory to ConPTY when it exists on this machine.
-        if (!string.IsNullOrWhiteSpace(workingDirectory) && Directory.Exists(workingDirectory))
-        {
-            control.WorkingDirectory = workingDirectory;
-        }
-
-        control.Theme = CreateTheme();
-        return control;
+        var session = new WindowsPseudoConsoleSession();
+        var cwd = !string.IsNullOrWhiteSpace(workingDirectory) && Directory.Exists(workingDirectory)
+            ? workingDirectory
+            : null;
+        session.Start(commandLine, cwd, columns, rows);
+        return session;
     }
 
-    public static void DisposeSession(TermPTY? session)
+    public static void DisposeSession(ITerminalPtySession? session)
     {
         if (session is null)
         {
@@ -243,21 +225,23 @@ internal static class WorkspaceTerminalBootstrap
 
         try
         {
-            session.CloseStdinToApp();
+            session.Dispose();
         }
         catch
         {
             // Best-effort teardown.
         }
+    }
 
-        try
-        {
-            session.StopExternalTermOnly();
-        }
-        catch
-        {
-            // Best-effort teardown.
-        }
+    private static string ToCss(Color color) =>
+        $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    private static string ToCssBgr(uint bgr)
+    {
+        var r = (bgr >> 0) & 0xFF;
+        var g = (bgr >> 8) & 0xFF;
+        var b = (bgr >> 16) & 0xFF;
+        return $"#{r:X2}{g:X2}{b:X2}";
     }
 
     private static bool ExecutableExists(string fileName)
@@ -300,3 +284,10 @@ internal static class WorkspaceTerminalBootstrap
         return false;
     }
 }
+
+internal sealed record TerminalThemeColors(
+    string Background,
+    string Foreground,
+    string Cursor,
+    string SelectionBackground,
+    IReadOnlyList<string> Ansi);

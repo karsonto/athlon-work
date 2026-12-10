@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Athlon Terminal</title>
+  <link rel="stylesheet" href="./xterm.css" />
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+    }
+    #wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #searchBar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      background: rgba(0, 0, 0, 0.35);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      font: 12px Consolas, "Cascadia Mono", monospace;
+      color: #ddd;
+    }
+    #searchBar.visible { display: flex; }
+    #searchInput {
+      flex: 1;
+      min-width: 0;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: inherit;
+      padding: 3px 6px;
+      border-radius: 4px;
+      outline: none;
+    }
+    #searchBar button {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: inherit;
+      border-radius: 4px;
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+    #term {
+      flex: 1;
+      min-height: 0;
+      padding: 4px;
+    }
+    .xterm, .xterm-viewport, .xterm-screen {
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="searchBar">
+      <input id="searchInput" type="search" placeholder="Find" />
+      <button type="button" id="searchPrev" title="Previous">↑</button>
+      <button type="button" id="searchNext" title="Next">↓</button>
+      <button type="button" id="searchClose" title="Close">✕</button>
+    </div>
+    <div id="term"></div>
+  </div>
+  <script src="./xterm.js"></script>
+  <script src="./xterm-addon-fit.js"></script>
+  <script src="./xterm-addon-search.js"></script>
+  <script src="./terminal-host.js"></script>
+</body>
+</html>

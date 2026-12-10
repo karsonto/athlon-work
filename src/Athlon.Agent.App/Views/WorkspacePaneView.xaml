@@ -17,9 +17,7 @@
         <DataTemplate DataType="{x:Type vm:BrowserWorkspaceTabViewModel}">
             <controls:BrowserWorkspaceView />
         </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:TerminalWorkspaceTabViewModel}">
-            <controls:TerminalWorkspaceView />
-        </DataTemplate>
+        <!-- Terminal tabs are hosted by TerminalViewsHost (persistent per tabId); no DataTemplate. -->
         <DataTemplate DataType="{x:Type vm:ChangesWorkspaceTabViewModel}">
             <controls:ChangesReviewView />
         </DataTemplate>
@@ -482,7 +480,7 @@
             </Grid>
         </Grid>
 
-        <!-- Active tab content -->
+        <!-- Non-terminal active tab content (Files / Browser / Skills / Changes). -->
         <ContentControl Grid.Row="1"
                         Content="{Binding WorkspacePane.ActiveTab}">
             <ContentControl.Style>
@@ -492,10 +490,17 @@
                         <DataTrigger Binding="{Binding WorkspacePane.IsEmpty}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding WorkspacePane.IsTerminalActive}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </ContentControl.Style>
         </ContentControl>
+
+        <!-- Terminal views stay mounted (sized to zero when inactive) so ConPTY/xterm survive tab switches. -->
+        <controls:TerminalViewsHost Grid.Row="1"
+                                    DataContext="{Binding}" />
 
     </Grid>
 </UserControl>

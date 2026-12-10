@@ -47,8 +47,10 @@ Right-side Workspace tabs are **session-scoped**, not a single app-global strip:
   saved tab on `DispatcherPriority.Loaded` so Terminal/Browser content is not wiped on switch-back.
 - `IWorkspacePaneResolver` lets automation hosts resolve the bag for the **run** `SessionId`
   (`IAgentRunContextAccessor`), not blindly the displayed session.
-- **Terminal**: off-screen ConPTY is preserved on the tab VM and kept in `TerminalSessionRegistry`
-  so background turns can still `terminal_send_input` / read output.
+- **Terminal**: ConPTY (`ITerminalPtySession`) + WebView2/xterm stay alive per tab via
+  `TerminalViewsHost` (inactive views sized to zero). Sessions remain in `TerminalSessionRegistry`
+  so background turns can still `terminal_send_input` / read the ring buffer without the Terminal
+  page being foreground.
 - **Browser**: WebView2 only mounts for the displayed session's active tab. Browser tools on a
   non-displayed session fail fast with an explicit error (no silent cross-session writes).
 - Files / Skills templates still bind `MainShellViewModel` workspace data for the displayed session;

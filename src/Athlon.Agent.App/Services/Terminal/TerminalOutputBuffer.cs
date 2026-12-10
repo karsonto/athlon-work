@@ -1,24 +1,20 @@
+using Athlon.Agent.App.Services.Terminal.Pty;
 using Athlon.Agent.Core.Terminal;
-using EasyWindowsTerminalControl;
 
 namespace Athlon.Agent.App.Services.Terminal;
 
-/// <summary>Ring buffer fed by TermPTY output interception for agent readback.</summary>
+/// <summary>Ring buffer fed by ConPTY output for agent readback.</summary>
 public sealed class TerminalOutputBuffer
 {
     private const int MaxStoredChars = 256 * 1024;
 
     private readonly object _gate = new();
     private readonly System.Text.StringBuilder _buffer = new();
-    private TermPTY? _attachedSession;
-    private TermPTY.InterceptDelegate? _handler;
+    private ITerminalPtySession? _attachedSession;
 
-    public void Attach(TermPTY session)
+    public void Attach(ITerminalPtySession session)
     {
-        if (session is null)
-        {
-            throw new ArgumentNullException(nameof(session));
-        }
+        ArgumentNullException.ThrowIfNull(session);
 
         lock (_gate)
         {
@@ -29,8 +25,7 @@ public sealed class TerminalOutputBuffer
 
             DetachCore();
             _attachedSession = session;
-            _handler = OnOutput;
-            session.InterceptOutputToUITerminal = _handler;
+            session.OutputReceived += OnOutput;
         }
     }
 
@@ -39,6 +34,20 @@ public sealed class TerminalOutputBuffer
         lock (_gate)
         {
             DetachCore();
+        }
+    }
+
+    public void Append(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _buffer.Append(text);
+            TrimToMax();
         }
     }
 
@@ -70,19 +79,15 @@ public sealed class TerminalOutputBuffer
         }
     }
 
-    private void OnOutput(ref Span<char> str)
+    public void Clear()
     {
-        if (str.IsEmpty)
-        {
-            return;
-        }
-
         lock (_gate)
         {
-            _buffer.Append(str);
-            TrimToMax();
+            _buffer.Clear();
         }
     }
+
+    private void OnOutput(string text) => Append(text);
 
     private void TrimToMax()
     {
@@ -101,7 +106,7 @@ public sealed class TerminalOutputBuffer
         {
             try
             {
-                _attachedSession.InterceptOutputToUITerminal = null;
+                _attachedSession.OutputReceived -= OnOutput;
             }
             catch
             {
@@ -110,6 +115,5 @@ public sealed class TerminalOutputBuffer
         }
 
         _attachedSession = null;
-        _handler = null;
     }
 }

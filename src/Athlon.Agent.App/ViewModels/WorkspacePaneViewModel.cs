@@ -67,6 +67,9 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     public bool CanMaximizeActiveTab =>
         ActiveTab?.Kind is WorkspaceTabKind.Browser or WorkspaceTabKind.Terminal;
 
+    /// <summary>True when the active workspace tab is a Terminal (hosted by <c>TerminalViewsHost</c>).</summary>
+    public bool IsTerminalActive => ActiveTab is TerminalWorkspaceTabViewModel;
+
     partial void OnActiveTabChanged(WorkspaceTabViewModel? value)
     {
         IsAddMenuOpen = false;
@@ -78,6 +81,7 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
         }
 
         OnPropertyChanged(nameof(CanMaximizeActiveTab));
+        OnPropertyChanged(nameof(IsTerminalActive));
     }
 
     public SessionWorkspacePaneBag GetOrCreateBag(string sessionId) =>
@@ -438,7 +442,7 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
         Tabs.RemoveAt(index);
         if (wasActive)
         {
-            // Switch content first so the terminal view can disconnect and hand back its ConPTY session.
+            // Switch selection first; TerminalViewsHost tears down the view when the tab leaves Tabs.
             ActiveTab = Tabs.Count == 0
                 ? null
                 : Tabs[Math.Clamp(index, 0, Tabs.Count - 1)];
@@ -508,5 +512,6 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
         OnPropertyChanged(nameof(HasTabs));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanMaximizeActiveTab));
+        OnPropertyChanged(nameof(IsTerminalActive));
     }
 }

@@ -83,17 +83,9 @@ public sealed class SshPtyHandshakeTests
 public sealed class TerminalEnterEncodingTests
 {
     [Fact]
-    public void EnterSequence_LocalUsesWin32KeyEvents()
+    public void EnterSequence_IsCarriageReturn_ForLocalAndRemote()
     {
-        var sequence = TerminalEnterEncoding.EnterSequence(useWin32Enter: true);
-        Assert.Contains(TerminalEnterEncoding.Win32EnterKeyDown, sequence, StringComparison.Ordinal);
-        Assert.Contains(TerminalEnterEncoding.Win32EnterKeyUp, sequence, StringComparison.Ordinal);
-        Assert.DoesNotContain("\r", sequence, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void EnterSequence_RemoteIsCarriageReturn()
-    {
-        Assert.Equal("\r", TerminalEnterEncoding.EnterSequence(useWin32Enter: false));
+        Assert.Equal("\r", TerminalEnterEncoding.EnterSequence());
+        Assert.Equal(TerminalEnterEncoding.CarriageReturn, TerminalEnterEncoding.RemoteCarriageReturn);
     }
 }

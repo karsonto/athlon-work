@@ -21,8 +21,7 @@
     <PackageReference Include="AvalonEdit" Version="6.3.0.90" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
-    <PackageReference Include="EasyWindowsTerminalControl" Version="1.0.38" />
-    <!-- Direct ref so ConPTY build targets copy OpenConsole.exe (transitive assets are skipped). -->
+    <!-- Direct ref so ConPTY build targets copy OpenConsole.exe for WindowsPseudoConsoleSession. -->
     <PackageReference Include="Microsoft.Windows.Console.ConPTY" Version="1.24.260710001" />
     <PackageReference Include="MdXaml" Version="1.27.0" />
     <PackageReference Include="Markdig" Version="0.40.0" />
@@ -74,6 +73,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Assets\Browser\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\Terminal\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Assets\AthlonWeb\**\*">

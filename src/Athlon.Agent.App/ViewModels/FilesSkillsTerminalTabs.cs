@@ -1,6 +1,6 @@
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.Terminal;
-using EasyWindowsTerminalControl;
+using Athlon.Agent.App.Services.Terminal.Pty;
 
 namespace Athlon.Agent.App.ViewModels;
 
@@ -32,8 +32,6 @@ public sealed class TerminalWorkspaceTabViewModel : WorkspaceTabViewModel, IDisp
 
     public string? WorkingDirectory { get; set; }
 
-    public bool UseWin32Input { get; set; } = true;
-
     public bool IsRemote { get; set; }
 
     public string? Caption { get; set; }
@@ -42,7 +40,7 @@ public sealed class TerminalWorkspaceTabViewModel : WorkspaceTabViewModel, IDisp
 
     internal SshPtyHandshakeServer? Handshake { get; set; }
 
-    internal TermPTY? Session { get; set; }
+    internal ITerminalPtySession? Session { get; set; }
 
     internal TerminalOutputBuffer OutputBuffer { get; } = new();
 

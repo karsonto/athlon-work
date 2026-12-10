@@ -51,7 +51,7 @@ public sealed class TerminalAutomationHost : ITerminalAutomationHost
             var tab = await EnsureTerminalTabCoreAsync(cancellationToken).ConfigureAwait(true);
             EnsureReady(tab);
             var entry = await WaitForSessionAsync(tab, cancellationToken).ConfigureAwait(true);
-            TerminalInputWriter.Write(entry.Session, text, appendNewline, tab.UseWin32Input);
+            TerminalInputWriter.Write(entry.Session, text, appendNewline);
         }, cancellationToken);
 
     public Task<TerminalOutputSnapshot> ReadOutputAsync(int maxChars = 8000, CancellationToken cancellationToken = default) =>

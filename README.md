@@ -235,7 +235,6 @@ tests/
 | UglyToad.PdfPig | 1.7.0-custom-5 |
 | YamlDotNet | 18.0.0 |
 | SSH.NET | 2026.0.0 |
-| EasyWindowsTerminalControl | 1.0.38 |
 | Microsoft.Windows.Console.ConPTY | 1.24.260710001 |
 | SkiaSharp | 3.119.0 |
 
