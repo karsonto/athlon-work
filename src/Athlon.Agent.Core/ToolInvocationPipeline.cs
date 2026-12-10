@@ -131,6 +131,14 @@ public sealed class ToolInvocationPipeline(
     {
         if (!string.IsNullOrWhiteSpace(toolCall.ArgumentsParseError))
         {
+            var isFileWriteTool = string.Equals(toolCall.Name, "file_write", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(toolCall.Name, "file_edit", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(toolCall.Name, "apply_patch", StringComparison.OrdinalIgnoreCase);
+            var remediation = isFileWriteTool
+                ? "Regenerate the tool call with complete, valid JSON arguments. "
+                  + "Put `path` before `content` for file_write; keep content small or use file_edit/apply_patch "
+                  + "for large files; ensure the arguments object closes with `}`."
+                : $"Regenerate the `{toolCall.Name}` tool call with a complete, valid JSON object matching its schema, ensuring all strings are properly escaped and the object closes with `}}`.";
             return ToolInvocationErrors.Failure(
                 "Invalid tool arguments",
                 new ToolInvocationError(
@@ -138,9 +146,7 @@ public sealed class ToolInvocationPipeline(
                     "$",
                     "JSON object with tool parameters",
                     DescribeInvalidArgumentsActual(toolCall),
-                    "Regenerate the tool call with complete, valid JSON arguments. "
-                    + "Put `path` before `content` for file_write; keep content small or use file_edit/apply_patch "
-                    + "for large files; ensure the arguments object closes with `}`."));
+                    remediation));
         }
 
         var router = resolveToolRouter();
@@ -152,7 +158,8 @@ public sealed class ToolInvocationPipeline(
                 .ConfigureAwait(false);
         }
 
-        var validationError = ToolInvocationValidator.Validate(definition.ParametersSchema, toolCall.Arguments);
+        var normalizedArguments = ToolInvocationValidator.Normalize(definition.ParametersSchema, toolCall.Arguments);
+        var validationError = ToolInvocationValidator.Validate(definition.ParametersSchema, normalizedArguments);
         if (validationError is not null)
         {
             return ToolInvocationErrors.Failure("Invalid tool arguments", validationError);
@@ -234,7 +241,7 @@ public sealed class ToolInvocationPipeline(
             .InvokeAsync(
                 new ToolInvocation(
                     toolCall.Name,
-                    toolCall.Arguments,
+                    normalizedArguments,
                     ApprovalDecision: approvalDecision,
                     SkipValidation: true),
                 cancellationToken)

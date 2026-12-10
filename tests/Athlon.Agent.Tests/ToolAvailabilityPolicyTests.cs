@@ -133,6 +133,22 @@ public sealed class ToolAvailabilityPolicyTests
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("file_write")).HasFlag(ToolFacet.WriteFileOrShell));
         Assert.False(ToolFacetClassifier.Classify(new StubNamed("file_read")).HasFlag(ToolFacet.WriteFileOrShell));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("execute_command")).HasFlag(ToolFacet.Shell));
+        Assert.True(ToolFacetClassifier.Classify(new StubNamed("team_progress")).HasFlag(ToolFacet.Team));
+        Assert.True(ToolFacetClassifier.Classify(new StubNamed("room_share_file")).HasFlag(ToolFacet.Room));
+        Assert.True(ToolFacetClassifier.Classify(new StubNamed("diagnose_logs")).HasFlag(ToolFacet.DebugDiagnostic));
+    }
+
+    [Fact]
+    public void TeamRoomAndDebugDiagnosticTools_RequireMatchingContext()
+    {
+        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("team_progress"), AgentLocal));
+        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("team_report_result"), AgentLocal));
+        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("room_share_file"), AgentLocal));
+        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("diagnose_logs"), AgentLocal));
+
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("team_progress"), AgentLocal with { TeamTurnActive = true }));
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("room_share_file"), AgentLocal with { RoomTurnActive = true }));
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("diagnose_logs"), AgentLocal with { Mode = SessionAgentMode.Debug }));
     }
 
     private sealed class StubNamed(string name) : IAgentTool

@@ -4,6 +4,7 @@ using Athlon.Agent.Core.Debug;
 using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Core.Knowledge;
 using Athlon.Agent.Core.Plan;
+using Athlon.Agent.Core.Teams;
 using Athlon.Agent.Core.Terminal;
 using Athlon.Agent.Core.Tools;
 
@@ -31,6 +32,8 @@ public sealed class ToolAvailabilityContextFactory(
         var planPhase = mode == SessionAgentMode.Plan
             ? planPhaseAccessor?.GetPhase(sessionId)
             : null;
+        var teamTurnActive = TeamTaskExecutionScope.Current?.Task is not null
+            || !string.IsNullOrWhiteSpace(AgentProfileTurnScope.Current?.Options.TeamTaskId);
         return new ToolAvailabilityContext(
             ComputerUseActive: runContextAccessor.Current?.ComputerUseActive == true,
             HasWorkspace: workspaceGuard.HasConfiguredWorkspace,
@@ -40,7 +43,9 @@ public sealed class ToolAvailabilityContextFactory(
             TerminalTabOpen: terminalWorkspaceState.HasOpenTerminalTab,
             KnowledgeEnabled: sessionKnowledgeState.ShouldExposeKnowledgeTool(sessionId),
             ActiveDebugPhase: debugPhase,
-            ActivePlanPhase: planPhase);
+            ActivePlanPhase: planPhase,
+            TeamTurnActive: teamTurnActive,
+            RoomTurnActive: RoomTurnAmbientState.IsActive);
     }
 
     public string ComputeLocalStamp()
@@ -58,7 +63,9 @@ public sealed class ToolAvailabilityContextFactory(
             ctx.ActiveDebugPhase?.ToString() ?? "off",
             ctx.BrowserTabOpen,
             ctx.TerminalTabOpen,
-            ctx.ComputerUseActive);
+            ctx.ComputerUseActive,
+            ctx.TeamTurnActive,
+            ctx.RoomTurnActive);
     }
 
     private SessionAgentMode ResolveSessionAgentMode()

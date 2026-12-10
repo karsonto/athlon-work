@@ -125,6 +125,78 @@ public sealed class ToolInvocationValidationTests
         Assert.Contains("policy.denied", result.Error, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ToolRouter_NormalizesOptionalNullAndStringifiedScalars()
+    {
+        ToolCallArguments? received = null;
+        var tool = new CapturingTool(
+            "file_read",
+            ToolSchema.Object()
+                .String("path", "Path", required: true)
+                .Integer("start_line", "Start", minimum: 1)
+                .Integer("end_line", "End", minimum: 1)
+                .Boolean("raw", "Raw")
+                .Build(),
+            args => received = args);
+        var router = new ToolRouter([tool]);
+        var args = ToolCallArguments.Parse("""{"path":"a.cs","start_line":"10","end_line":null,"raw":"true"}""");
+
+        var result = await router.InvokeAsync(new ToolInvocation("file_read", args));
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(received);
+        Assert.Equal(JsonValueKind.Number, received!["start_line"].ValueKind);
+        Assert.Equal(10, received["start_line"].GetInt32());
+        Assert.False(received.ContainsKey("end_line"));
+        Assert.Equal(JsonValueKind.True, received["raw"].ValueKind);
+    }
+
+    [Fact]
+    public void Validate_AdditionalProperty_SuggestsClosestAllowedName()
+    {
+        var schema = ToolSchema.Object()
+            .String("query", "Query", required: true)
+            .Integer("topK", "Top K")
+            .Build();
+        var args = ToolCallArguments.Parse("""{"query":"test","top_k":5}""");
+
+        var error = ToolInvocationValidator.Validate(schema, args);
+
+        Assert.NotNull(error);
+        Assert.Equal("schema.additional_property", error!.Code);
+        Assert.Contains("Did you mean `topK`?", error.Remediation, StringComparison.Ordinal);
+        Assert.Contains("query, topK", error.Remediation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ToolRouter_UnknownTool_SuggestsClosestRegisteredTool()
+    {
+        var router = new ToolRouter([
+            new CapturingTool("file_read", ToolSchema.Object().Build(), _ => { }),
+            new CapturingTool("file_write", ToolSchema.Object().Build(), _ => { })
+        ]);
+
+        var result = await router.InvokeAsync(new ToolInvocation("read_file", ToolCallArguments.Empty));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("Did you mean:", result.Error, StringComparison.Ordinal);
+        Assert.Contains("file_read", result.Error, StringComparison.Ordinal);
+    }
+
+    private sealed class CapturingTool(
+        string name,
+        ToolJsonSchema schema,
+        Action<ToolCallArguments> onInvoke) : IAgentTool
+    {
+        public ToolDefinition Definition { get; } = new(name, name, schema);
+
+        public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            onInvoke(invocation.Arguments);
+            return Task.FromResult(ToolResult.Success("ok"));
+        }
+    }
+
     private sealed class CountingTool(
         ToolJsonSchema schema,
         ToolInvocationPolicy policy = ToolInvocationPolicy.Allow) : IAgentTool

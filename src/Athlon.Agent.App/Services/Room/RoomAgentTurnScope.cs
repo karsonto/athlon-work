@@ -1,3 +1,5 @@
+using Athlon.Agent.Core.Tools;
+
 namespace Athlon.Agent.App.Services.Room;
 
 public sealed record RoomAgentTurnOptions(
@@ -14,12 +16,14 @@ public sealed class RoomAgentTurnScope : IDisposable
 {
     private static readonly AsyncLocal<RoomAgentTurnScope?> Ambient = new();
     private readonly RoomAgentTurnScope? _previous;
+    private readonly IDisposable _ambientRoomTurn;
 
     private RoomAgentTurnScope(RoomAgentTurnOptions options)
     {
         _previous = Ambient.Value;
         Options = options;
         Ambient.Value = this;
+        _ambientRoomTurn = RoomTurnAmbientState.Enter();
     }
 
     public RoomAgentTurnOptions Options { get; }
@@ -28,5 +32,9 @@ public sealed class RoomAgentTurnScope : IDisposable
 
     public static IDisposable Enter(RoomAgentTurnOptions options) => new RoomAgentTurnScope(options);
 
-    public void Dispose() => Ambient.Value = _previous;
+    public void Dispose()
+    {
+        _ambientRoomTurn.Dispose();
+        Ambient.Value = _previous;
+    }
 }

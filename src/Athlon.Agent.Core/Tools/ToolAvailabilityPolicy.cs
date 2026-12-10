@@ -69,8 +69,25 @@ public static class ToolAvailabilityPolicy
                     return true;
                 }
 
+                if (facets.HasFlag(ToolFacet.Room) && ctx.RoomTurnActive)
+                {
+                    return true;
+                }
+
                 return false;
             }),
+        new Rule(
+            "team-requires-team-turn",
+            static ctx => !ctx.TeamTurnActive,
+            static (_, facets) => facets.HasFlag(ToolFacet.Team) ? false : null),
+        new Rule(
+            "room-requires-room-turn",
+            static ctx => !ctx.RoomTurnActive,
+            static (_, facets) => facets.HasFlag(ToolFacet.Room) ? false : null),
+        new Rule(
+            "debug-diagnostic-debug-mode-only",
+            static ctx => ctx.Mode != SessionAgentMode.Debug,
+            static (_, facets) => facets.HasFlag(ToolFacet.DebugDiagnostic) ? false : null),
         new Rule(
             "local-tools-on-ssh",
             static ctx => ctx.WorkspaceKind == WorkspaceKind.Ssh,

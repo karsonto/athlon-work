@@ -81,12 +81,23 @@ public sealed class ToolRouter(IEnumerable<IAgentTool> tools) : IToolRouter
     {
         if (!_tools.TryGetValue(invocation.ToolName, out var tool))
         {
-            return Task.FromResult(ToolResult.Failure("Tool not found", $"No tool named '{invocation.ToolName}' is registered."));
+            var suggestions = ToolInvocationValidator.SuggestClosestNames(invocation.ToolName, _tools.Keys, maxSuggestions: 3);
+            var message = suggestions.Count > 0
+                ? $"No tool named '{invocation.ToolName}' is registered. Did you mean: {string.Join(", ", suggestions)}?"
+                : $"No tool named '{invocation.ToolName}' is registered.";
+            return Task.FromResult(ToolResult.Failure("Tool not found", message));
         }
 
+        var normalizedInvocation = invocation;
         if (!invocation.SkipValidation)
         {
-            var validationError = ToolInvocationValidator.Validate(tool.Definition.ParametersSchema, invocation.Arguments);
+            var normalizedArgs = ToolInvocationValidator.Normalize(tool.Definition.ParametersSchema, invocation.Arguments);
+            if (!ReferenceEquals(normalizedArgs, invocation.Arguments))
+            {
+                normalizedInvocation = invocation with { Arguments = normalizedArgs };
+            }
+
+            var validationError = ToolInvocationValidator.Validate(tool.Definition.ParametersSchema, normalizedInvocation.Arguments);
             if (validationError is not null)
             {
                 return Task.FromResult(ToolInvocationErrors.Failure("Invalid tool arguments", validationError));
@@ -94,13 +105,13 @@ public sealed class ToolRouter(IEnumerable<IAgentTool> tools) : IToolRouter
 
             var blocked = ToolInvocationPolicyEnforcer.TryBlockInvocation(
                 tool.Definition,
-                invocation.ApprovalDecision);
+                normalizedInvocation.ApprovalDecision);
             if (blocked is not null)
             {
                 return Task.FromResult(blocked);
             }
         }
 
-        return tool.InvokeAsync(invocation, cancellationToken);
+        return tool.InvokeAsync(normalizedInvocation, cancellationToken);
     }
 }

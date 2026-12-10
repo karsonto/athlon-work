@@ -77,3 +77,39 @@ public sealed class BrowserConsoleReadTool(IBrowserAutomationHost host) : IAgent
                 content);
         }, cancellationToken);
 }
+
+public sealed class BrowserDevToolsTool(IBrowserAutomationHost host) : IAgentTool, IBrowserTool, IParallelizableAgentTool
+{
+    private readonly BrowserNetworkListTool _networkList = new(host);
+    private readonly BrowserNetworkGetTool _networkGet = new(host);
+    private readonly BrowserConsoleReadTool _consoleRead = new(host);
+    private readonly BrowserGetCookiesTool _cookies = new(host);
+
+    public ToolDefinition Definition { get; } = new(
+        "browser_devtools",
+        "Read-only DevTools diagnostics for the open Browser tab. "
+        + "action=network_list: list recent network requests (optional limit 1-50, urlContains); "
+        + "action=network_get: get full headers and bodies for one request (requires requestId); "
+        + "action=console_read: read recent console logs and uncaught exceptions (optional limit 1-100); "
+        + "action=cookies: read cookies for the current page or optional url.",
+        ToolSchema.Object()
+            .String("action", "DevTools query action.", required: true, enumValues: ["network_list", "network_get", "console_read", "cookies"])
+            .Integer("limit", "Max entries to return (1-50 for network_list, 1-100 for console_read).", minimum: 1, maximum: 100)
+            .String("urlContains", "Optional URL substring filter for action=network_list.")
+            .String("requestId", "Request id from action=network_list (required for action=network_get).", minLength: 1)
+            .String("url", "Optional URL filter for action=cookies.")
+            .Build());
+
+    public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        var action = invocation.Arguments.GetString("action")?.Trim();
+        return action switch
+        {
+            "network_list" => _networkList.InvokeAsync(invocation, cancellationToken),
+            "network_get" => _networkGet.InvokeAsync(invocation, cancellationToken),
+            "console_read" => _consoleRead.InvokeAsync(invocation, cancellationToken),
+            "cookies" => _cookies.InvokeAsync(invocation, cancellationToken),
+            _ => Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: network_list, network_get, console_read, cookies."))
+        };
+    }
+}

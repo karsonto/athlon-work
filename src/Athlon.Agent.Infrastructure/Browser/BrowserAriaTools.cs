@@ -139,3 +139,45 @@ public sealed class BrowserWaitForAriaTool(IBrowserAutomationHost host) : IAgent
             return BrowserToolHelper.FromAriaJson(json, "ARIA wait completed");
         }, cancellationToken);
 }
+
+public sealed class BrowserAriaQueryTool(IBrowserAutomationHost host) : IAgentTool, IBrowserTool, IParallelizableAgentTool
+{
+    private readonly BrowserReadAriaTreeTool _tree = new(host);
+    private readonly BrowserFindAriaNodesTool _find = new(host);
+    private readonly BrowserResolveAriaRefTool _resolve = new(host);
+    private readonly BrowserAriaInspectTool _inspect = new(host);
+
+    public ToolDefinition Definition { get; } = new(
+        "browser_aria_query",
+        "Read-only ARIA queries on the open Browser tab. "
+        + "action=tree: read the ARIA semantic tree (optional depth, ref, filter=interactive); "
+        + "action=find: locate ARIA nodes (requires at least one of name, role, text; optional scopeRef, limit, interactiveOnly, intent); "
+        + "action=resolve: validate an aria ref and return a short summary (requires ref); "
+        + "action=inspect: inspect full role, name, states, value, nearby text, and actions of an aria ref (requires ref).",
+        ToolSchema.Object()
+            .String("action", "ARIA query action.", required: true, enumValues: ["tree", "find", "resolve", "inspect"])
+            .String("ref", "ARIA ref (e.g. aria_1). Required for resolve/inspect; optional root for tree.", minLength: 1)
+            .Integer("depth", "Optional max tree depth for action=tree.", minimum: 1)
+            .String("filter", "Optional filter for action=tree.", enumValues: ["interactive", "all"])
+            .String("name", "Accessible name substring or exact match for action=find.")
+            .String("role", "ARIA role name (e.g. button, textbox, link, field) for action=find.")
+            .String("text", "Visible text substring for action=find.")
+            .String("scopeRef", "Optional aria ref to search under for action=find.")
+            .Integer("limit", "Max candidates (1-10) for action=find.", minimum: 1, maximum: 10)
+            .Boolean("interactiveOnly", "Only interactive roles for action=find.")
+            .String("intent", "Optional action intent hint for action=find.", enumValues: ["click", "type", "select"])
+            .Build());
+
+    public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        var action = invocation.Arguments.GetString("action")?.Trim();
+        return action switch
+        {
+            "tree" => _tree.InvokeAsync(invocation, cancellationToken),
+            "find" => _find.InvokeAsync(invocation, cancellationToken),
+            "resolve" => _resolve.InvokeAsync(invocation, cancellationToken),
+            "inspect" => _inspect.InvokeAsync(invocation, cancellationToken),
+            _ => Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: tree, find, resolve, inspect."))
+        };
+    }
+}

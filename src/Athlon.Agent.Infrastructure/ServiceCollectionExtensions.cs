@@ -187,12 +187,8 @@ public static class ServiceCollectionExtensions
             new Lazy<ISubAgentSessionManager>(() => sp.GetRequiredService<ISubAgentSessionManager>()));
         if (settings.SubAgent.Enabled)
         {
-            services.AddSingleton<IAgentTool, SessionsSpawnTool>();
-            services.AddSingleton<IAgentTool, SessionsSendTool>();
-            services.AddSingleton<IAgentTool, SessionsListTool>();
-            services.AddSingleton<IAgentTool, SessionsHistoryTool>();
-            services.AddSingleton<IAgentTool, SessionsPendingCompletionsTool>();
-            services.AddSingleton<IAgentTool, SubAgentTaskOutputTool>();
+            services.AddSingleton<IAgentTool, SubAgentRunTool>();
+            services.AddSingleton<IAgentTool, SubAgentInspectTool>();
             services.AddSingleton<IRuntimeContextContributor, SubAgentCompletionPromptContributor>();
         }
 
@@ -298,16 +294,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserNavigateTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserScreenshotTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserGetPageInfoTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserReadAriaTreeTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserFindAriaNodesTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserResolveAriaRefTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserAriaInspectTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserAriaQueryTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserAriaInteractTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserWaitForAriaTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserNetworkListTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserNetworkGetTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserConsoleReadTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserGetCookiesTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserDevToolsTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Browser.BrowserToolsPromptContributor>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalOpenTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalSendInputTool>();
@@ -387,13 +377,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, MemorySearchTool>();
         services.AddSingleton<IAgentTool, MemoryGetTool>();
         services.AddSingleton<IAgentTool, ProfileGetTool>();
-        services.AddSingleton<IAgentTool, HistoryListTranscriptsTool>();
-        services.AddSingleton<IAgentTool, HistoryReadTranscriptTool>();
-        services.AddSingleton<IAgentTool, HistorySearchTranscriptsTool>();
-        services.AddSingleton<IAgentTool, HistoryReadEvictedTool>();
-        services.AddSingleton<IAgentTool, SessionNoteAppendTool>();
-        services.AddSingleton<IAgentTool, SessionNoteReadTool>();
-        services.AddSingleton<IAgentTool, RequestContextCompactTool>();
+        services.AddSingleton<IAgentTool, SessionHistoryTool>();
+        services.AddSingleton<IAgentTool, SessionContextTool>();
         services.AddSingleton<IAgentTool, TodoWriteTool>();
         services.AddSingleton<IRuntimeContextContributor, BackgroundCommandPromptContributor>();
         services.AddSingleton<IRuntimeContextContributor, HostWorkspaceRuntimeContributor>();

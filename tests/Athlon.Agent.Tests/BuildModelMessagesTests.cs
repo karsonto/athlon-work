@@ -377,4 +377,20 @@ public sealed class BuildModelMessagesTests
 
         return urls;
     }
+
+    [Fact]
+    public void StripToolCallIdAndMetadata_StripsMultiLineArgumentsBlock()
+    {
+        var call = new AgentToolCall(
+            "call_multi_1",
+            "file_read",
+            ToolCallArguments.Parse("""{"path":"src/Foo.cs","start_line":1,"end_line":20}"""));
+        var formatted = ModelMessageBuilder.FormatToolResult(
+            call,
+            ToolResult.Success("Foo.cs (lines 1-20)", "namespace Demo;\npublic class Foo {}"));
+
+        var stripped = ModelMessageBuilder.StripToolCallIdAndMetadata(formatted);
+
+        Assert.Equal("namespace Demo;\npublic class Foo {}", stripped);
+    }
 }

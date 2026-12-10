@@ -4,6 +4,7 @@ using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Core.Knowledge;
 using Athlon.Agent.Core.Memory;
 using Athlon.Agent.Core.SubAgents;
+using Athlon.Agent.Core.Teams;
 using Athlon.Agent.Core.Terminal;
 
 namespace Athlon.Agent.Core.Tools;
@@ -100,6 +101,21 @@ public static class ToolFacetClassifier
         if (ShellToolNames.Contains(name))
         {
             facets |= ToolFacet.Shell;
+        }
+
+        if (tool is ITeamLeaderTool || name.StartsWith("team_", StringComparison.OrdinalIgnoreCase))
+        {
+            facets |= ToolFacet.Team;
+        }
+
+        if (name.StartsWith("room_", StringComparison.OrdinalIgnoreCase))
+        {
+            facets |= ToolFacet.Room;
+        }
+
+        if (string.Equals(name, "diagnose_logs", StringComparison.OrdinalIgnoreCase))
+        {
+            facets |= ToolFacet.DebugDiagnostic;
         }
 
         return facets;

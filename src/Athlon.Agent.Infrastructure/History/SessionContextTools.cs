@@ -273,3 +273,79 @@ public sealed class RequestContextCompactTool(
             "The next model round will compact this session without clearing the environment."));
     }
 }
+
+public sealed class SessionHistoryTool(
+    IFileStorageService storage,
+    IActiveAgentSessionContext sessions) : IAgentTool, IParallelizableAgentTool
+{
+    private readonly HistoryListTranscriptsTool _list = new(storage, sessions);
+    private readonly HistoryReadTranscriptTool _read = new(storage, sessions);
+    private readonly HistorySearchTranscriptsTool _search = new(storage, sessions);
+    private readonly HistoryReadEvictedTool _readEvicted = new(storage, sessions);
+
+    public ToolDefinition Definition => new(
+        Name: "session_history",
+        Description:
+            "Inspect archived conversation transcripts and evicted tool results for this session. "
+            + "action=list: list archived transcripts; "
+            + "action=read: read a character range from one transcript (requires file_name, optional offset_chars/limit_chars); "
+            + "action=search: case-sensitive literal search across archived transcripts (requires query, optional limit/preview_chars); "
+            + "action=read_evicted: read full body of an evicted tool result (requires tool_call_id).",
+        ToolSchema.Object()
+            .String("action", "History operation to perform.", required: true, enumValues: ["list", "read", "search", "read_evicted"])
+            .String("file_name", "Transcript file name for action=read (from action=list).", minLength: 1)
+            .Integer("offset_chars", "Zero-based character offset for action=read.", minimum: 0)
+            .Integer("limit_chars", "Maximum characters to return for action=read.", minimum: 1)
+            .String("query", "Case-sensitive literal substring for action=search.", minLength: 1)
+            .Integer("limit", "Maximum matches for action=search (default 8).", minimum: 1, maximum: 20)
+            .Integer("preview_chars", "Preview characters around each match for action=search (default 240).", minimum: 40, maximum: 500)
+            .String("tool_call_id", "Tool call id of the evicted result for action=read_evicted.", minLength: 1)
+            .Build());
+
+    public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        var action = invocation.Arguments.GetString("action")?.Trim();
+        return action switch
+        {
+            "list" => _list.InvokeAsync(invocation, cancellationToken),
+            "read" => _read.InvokeAsync(invocation, cancellationToken),
+            "search" => _search.InvokeAsync(invocation, cancellationToken),
+            "read_evicted" => _readEvicted.InvokeAsync(invocation, cancellationToken),
+            _ => Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: list, read, search, read_evicted."))
+        };
+    }
+}
+
+public sealed class SessionContextTool(
+    IFileStorageService storage,
+    IContextCompactRequestStore compactRequests,
+    IActiveAgentSessionContext sessions) : IAgentTool
+{
+    private readonly SessionNoteReadTool _readNote = new(storage, sessions);
+    private readonly SessionNoteAppendTool _appendNote = new(storage, sessions);
+    private readonly RequestContextCompactTool _compact = new(compactRequests, sessions);
+
+    public ToolDefinition Definition => new(
+        Name: "session_context",
+        Description:
+            "Manage this session's compaction handoff note and context compaction. "
+            + "action=read_note: read the current session handoff note; "
+            + "action=append_note: append a short handoff note (goal, decisions, failed paths, next step; requires text); "
+            + "action=compact: ask the runtime to compact this session on the next model round (call append_note first).",
+        ToolSchema.Object()
+            .String("action", "Session context operation to perform.", required: true, enumValues: ["read_note", "append_note", "compact"])
+            .String("text", "Text appended verbatim for action=append_note.", minLength: 1)
+            .Build());
+
+    public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        var action = invocation.Arguments.GetString("action")?.Trim();
+        return action switch
+        {
+            "read_note" => _readNote.InvokeAsync(invocation, cancellationToken),
+            "append_note" => _appendNote.InvokeAsync(invocation, cancellationToken),
+            "compact" => _compact.InvokeAsync(invocation, cancellationToken),
+            _ => Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: read_note, append_note, compact."))
+        };
+    }
+}

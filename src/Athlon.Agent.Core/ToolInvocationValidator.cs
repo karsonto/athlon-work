@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -18,11 +19,165 @@ public static class ToolInvocationErrors
 
 public static class ToolInvocationValidator
 {
+    public static ToolCallArguments Normalize(ToolJsonSchema schema, ToolCallArguments arguments)
+    {
+        if (arguments.Count == 0)
+        {
+            return arguments;
+        }
+
+        var value = JsonSerializer.SerializeToElement(arguments);
+        var normalized = NormalizeNode(schema.ToJsonElement(), value, out var changed);
+        return changed && normalized.ValueKind == JsonValueKind.Object
+            ? ToolCallArguments.FromJsonElement(normalized)
+            : arguments;
+    }
+
     public static ToolInvocationError? Validate(ToolJsonSchema schema, ToolCallArguments arguments)
     {
         var value = JsonSerializer.SerializeToElement(arguments);
         return ValidateNode(schema.ToJsonElement(), value, "$");
     }
+
+    private static JsonElement NormalizeNode(JsonElement schema, JsonElement value, out bool changed)
+    {
+        changed = false;
+
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            return NormalizeObject(schema, value, out changed);
+        }
+
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            return NormalizeArray(schema, value, out changed);
+        }
+
+        if (value.ValueKind == JsonValueKind.String
+            && schema.TryGetProperty("type", out var typeElement)
+            && typeElement.ValueKind == JsonValueKind.String)
+        {
+            var raw = value.GetString();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var trimmed = raw.Trim();
+                switch (typeElement.GetString())
+                {
+                    case "integer":
+                        if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
+                        {
+                            changed = true;
+                            return JsonSerializer.SerializeToElement(intVal);
+                        }
+                        break;
+                    case "number":
+                        if (decimal.TryParse(trimmed, NumberStyles.Number, CultureInfo.InvariantCulture, out var numVal))
+                        {
+                            changed = true;
+                            return JsonSerializer.SerializeToElement(numVal);
+                        }
+                        break;
+                    case "boolean":
+                        if (bool.TryParse(trimmed, out var boolVal))
+                        {
+                            changed = true;
+                            return JsonSerializer.SerializeToElement(boolVal);
+                        }
+                        break;
+                }
+            }
+        }
+
+        return value;
+    }
+
+    private static JsonElement NormalizeObject(JsonElement schema, JsonElement value, out bool changed)
+    {
+        changed = false;
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        if (schema.TryGetProperty("required", out var reqElement) && reqElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in reqElement.EnumerateArray())
+            {
+                var name = item.GetString();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    required.Add(name);
+                }
+            }
+        }
+
+        var hasProperties = schema.TryGetProperty("properties", out var properties)
+                            && properties.ValueKind == JsonValueKind.Object;
+
+        var entries = new List<KeyValuePair<string, JsonElement>>();
+        foreach (var property in value.EnumerateObject())
+        {
+            if (hasProperties && properties.TryGetProperty(property.Name, out var propertySchema))
+            {
+                if (property.Value.ValueKind == JsonValueKind.Null
+                    && !required.Contains(property.Name)
+                    && !DeclaresNullType(propertySchema))
+                {
+                    changed = true;
+                    continue;
+                }
+
+                var normalizedProp = NormalizeNode(propertySchema, property.Value, out var propChanged);
+                if (propChanged)
+                {
+                    changed = true;
+                }
+
+                entries.Add(new KeyValuePair<string, JsonElement>(property.Name, normalizedProp));
+            }
+            else
+            {
+                entries.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
+            }
+        }
+
+        if (!changed)
+        {
+            return value;
+        }
+
+        var dict = new Dictionary<string, JsonElement>(entries.Count, StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            dict[entry.Key] = entry.Value;
+        }
+
+        return JsonSerializer.SerializeToElement(dict);
+    }
+
+    private static JsonElement NormalizeArray(JsonElement schema, JsonElement value, out bool changed)
+    {
+        changed = false;
+        if (!schema.TryGetProperty("items", out var itemSchema) || itemSchema.ValueKind != JsonValueKind.Object)
+        {
+            return value;
+        }
+
+        var list = new List<JsonElement>(value.GetArrayLength());
+        foreach (var item in value.EnumerateArray())
+        {
+            var normalizedItem = NormalizeNode(itemSchema, item, out var itemChanged);
+            if (itemChanged)
+            {
+                changed = true;
+            }
+
+            list.Add(normalizedItem);
+        }
+
+        return changed ? JsonSerializer.SerializeToElement(list) : value;
+    }
+
+    private static bool DeclaresNullType(JsonElement propertySchema) =>
+        propertySchema.TryGetProperty("type", out var typeElement)
+        && typeElement.ValueKind == JsonValueKind.String
+        && string.Equals(typeElement.GetString(), "null", StringComparison.Ordinal);
 
     private static ToolInvocationError? ValidateNode(JsonElement schema, JsonElement value, string path)
     {
@@ -123,12 +278,17 @@ public static class ToolInvocationValidator
             }
             else if (!allowsAdditional)
             {
+                var allowedNames = hasProperties
+                    ? properties.EnumerateObject().Select(static p => p.Name).ToArray()
+                    : Array.Empty<string>();
                 return Error(
                     "schema.additional_property",
                     PropertyPath(path, property.Name),
-                    "no additional properties",
+                    allowedNames.Length == 0
+                        ? "no additional properties"
+                        : $"one of: {string.Join(", ", allowedNames)}",
                     property.Value.GetRawText(),
-                    $"Remove the unsupported `{property.Name}` argument.");
+                    AdditionalPropertyRemediation(property.Name, allowedNames));
             }
         }
 
@@ -319,6 +479,99 @@ public static class ToolInvocationValidator
         }
 
         return string.IsNullOrWhiteSpace(leaf) ? "argument" : leaf;
+    }
+
+    private static string AdditionalPropertyRemediation(string unknownName, string[] allowedNames)
+    {
+        if (allowedNames.Length == 0)
+        {
+            return $"Remove the unsupported `{unknownName}` argument; this tool takes no arguments.";
+        }
+
+        var suggestions = SuggestClosestNames(unknownName, allowedNames, maxSuggestions: 1);
+        var listed = string.Join(", ", allowedNames);
+        return suggestions.Count > 0
+            ? $"Remove the unsupported `{unknownName}` argument. Did you mean `{suggestions[0]}`? Allowed arguments: {listed}."
+            : $"Remove the unsupported `{unknownName}` argument. Allowed arguments: {listed}.";
+    }
+
+    internal static IReadOnlyList<string> SuggestClosestNames(
+        string input,
+        IEnumerable<string> candidates,
+        int maxSuggestions = 3)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return Array.Empty<string>();
+        }
+
+        var normalizedInput = NormalizeIdentifier(input);
+        var scored = new List<(string Candidate, int Distance)>();
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            var normalizedCandidate = NormalizeIdentifier(candidate);
+            var distance = LevenshteinDistance(normalizedInput, normalizedCandidate);
+            var maxAllowed = Math.Max(2, Math.Max(normalizedInput.Length, normalizedCandidate.Length) / 2);
+            if (distance <= maxAllowed
+                || normalizedCandidate.Contains(normalizedInput, StringComparison.Ordinal)
+                || normalizedInput.Contains(normalizedCandidate, StringComparison.Ordinal))
+            {
+                scored.Add((candidate, distance));
+            }
+        }
+
+        return scored
+            .OrderBy(static item => item.Distance)
+            .ThenBy(static item => item.Candidate, StringComparer.OrdinalIgnoreCase)
+            .Take(maxSuggestions)
+            .Select(static item => item.Candidate)
+            .ToArray();
+    }
+
+    private static string NormalizeIdentifier(string value)
+    {
+        var chars = new char[value.Length];
+        var len = 0;
+        foreach (var ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                chars[len++] = char.ToLowerInvariant(ch);
+            }
+        }
+
+        return new string(chars, 0, len);
+    }
+
+    private static int LevenshteinDistance(string a, string b)
+    {
+        if (a.Length == 0) return b.Length;
+        if (b.Length == 0) return a.Length;
+
+        var prev = new int[b.Length + 1];
+        var curr = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++) prev[j] = j;
+
+        for (var i = 1; i <= a.Length; i++)
+        {
+            curr[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                curr[j] = Math.Min(
+                    Math.Min(curr[j - 1] + 1, prev[j] + 1),
+                    prev[j - 1] + cost);
+            }
+
+            (prev, curr) = (curr, prev);
+        }
+
+        return prev[b.Length];
     }
 
     private static string Describe(JsonElement value) => value.ValueKind switch

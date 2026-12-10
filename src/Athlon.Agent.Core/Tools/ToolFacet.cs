@@ -22,5 +22,11 @@ public enum ToolFacet
     /// <summary>file_write / file_edit / apply_patch / execute_command.</summary>
     WriteFileOrShell = 1 << 12,
     /// <summary>execute_command.</summary>
-    Shell = 1 << 14
+    Shell = 1 << 14,
+    /// <summary>team_* tools — only active during a Team turn.</summary>
+    Team = 1 << 15,
+    /// <summary>room_* tools — only active during a LAN room @agent turn.</summary>
+    Room = 1 << 16,
+    /// <summary>diagnose_logs — only active in Debug mode.</summary>
+    DebugDiagnostic = 1 << 17
 }

@@ -189,9 +189,25 @@ internal static class ModelMessageBuilder
         // Skip empty line after status
         if (lines.Length > startIndex && lines[startIndex].Length == 0)
             startIndex++;
-        // Skip Arguments line
+        // Skip Arguments block (may span multiple lines when a tool has >= 2 arguments)
         if (lines.Length > startIndex && lines[startIndex].StartsWith("Arguments:", StringComparison.OrdinalIgnoreCase))
+        {
             startIndex++;
+            var summaryIndex = -1;
+            for (var scan = startIndex; scan < lines.Length; scan++)
+            {
+                if (lines[scan].StartsWith("Summary:", StringComparison.OrdinalIgnoreCase))
+                {
+                    summaryIndex = scan;
+                    break;
+                }
+            }
+
+            if (summaryIndex >= 0)
+            {
+                startIndex = summaryIndex;
+            }
+        }
         // Skip Summary line
         if (lines.Length > startIndex && lines[startIndex].StartsWith("Summary:", StringComparison.OrdinalIgnoreCase))
             startIndex++;

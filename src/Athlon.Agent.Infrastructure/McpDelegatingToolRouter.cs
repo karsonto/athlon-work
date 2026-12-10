@@ -242,12 +242,19 @@ internal sealed class McpDelegatingToolRouter : IToolRouter
             return _mcpCatalog.InvokeAsync(invocation, cancellationToken);
         }
 
+        var normalizedInvocation = invocation;
         if (!invocation.SkipValidation)
         {
             var localDefinition = _local.FindDefinition(invocation.ToolName, availability);
             if (localDefinition is not null)
             {
-                var validationError = ToolInvocationValidator.Validate(localDefinition.ParametersSchema, invocation.Arguments);
+                var normalizedArgs = ToolInvocationValidator.Normalize(localDefinition.ParametersSchema, invocation.Arguments);
+                if (!ReferenceEquals(normalizedArgs, invocation.Arguments))
+                {
+                    normalizedInvocation = invocation with { Arguments = normalizedArgs };
+                }
+
+                var validationError = ToolInvocationValidator.Validate(localDefinition.ParametersSchema, normalizedInvocation.Arguments);
                 if (validationError is not null)
                 {
                     return Task.FromResult(ToolInvocationErrors.Failure("Invalid tool arguments", validationError));
@@ -255,7 +262,7 @@ internal sealed class McpDelegatingToolRouter : IToolRouter
 
                 var blocked = ToolInvocationPolicyEnforcer.TryBlockInvocation(
                     localDefinition,
-                    invocation.ApprovalDecision);
+                    normalizedInvocation.ApprovalDecision);
                 if (blocked is not null)
                 {
                     return Task.FromResult(blocked);
@@ -263,7 +270,7 @@ internal sealed class McpDelegatingToolRouter : IToolRouter
             }
         }
 
-        return _local.InvokeAsync(invocation, cancellationToken);
+        return _local.InvokeAsync(normalizedInvocation, cancellationToken);
     }
 
     private sealed class NullAppLogger : IAppLogger
