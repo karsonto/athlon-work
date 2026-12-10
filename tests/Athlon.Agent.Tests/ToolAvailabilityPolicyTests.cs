@@ -92,7 +92,7 @@ public sealed class ToolAvailabilityPolicyTests
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubSubAgent("sessions_spawn"), ctx));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("terminal_open"), ctx));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_send_input"), ctx));
-        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_read_output"), ctx));
+        Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_read"), ctx));
         Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubLocal("file_read"), ctx));
     }
 

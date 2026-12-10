@@ -19,8 +19,7 @@ public static class RoomDockerToolFactory
         "grep_files",
         "glob_files",
         "execute_command",
-        "command_await",
-        "command_kill",
+        "background_command",
         "load_skill_through_path",
         "browser_navigate"
     };

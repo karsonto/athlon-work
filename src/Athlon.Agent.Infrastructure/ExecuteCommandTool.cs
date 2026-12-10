@@ -75,7 +75,7 @@ public sealed class ExecuteCommandTool(
         {
             return ToolResult.Failure(
                 "Too many background commands",
-                $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call command_kill before starting another.");
+                $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call background_command (action=kill) before starting another.");
         }
 
         var startInfo = new ProcessStartInfo("cmd.exe", "/c " + WindowsCmdEncoding.WrapCommandForUtf8(command))
@@ -185,7 +185,7 @@ public sealed class ExecuteCommandTool(
                 ProcessKillHelper.KillProcessTree(process);
                 return ToolResult.Failure(
                     "Too many background commands",
-                    $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call command_kill before starting another.");
+                    $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call background_command (action=kill) before starting another.");
             }
 
             var output = SharedOutputBuffer.Combine(stdout.ToString(), stderr.ToString());
@@ -194,7 +194,7 @@ public sealed class ExecuteCommandTool(
                 $"pid: {process.Id}\n" +
                 "status: running\n" +
                 "The process is still running. The exit code is not known yet.\n" +
-                "Call command_await to wait or read output, or command_kill to stop it.\n" +
+                "Call background_command with action=await to wait or read output, or action=kill to stop it.\n" +
                 (string.IsNullOrWhiteSpace(output) ? "(no output yet)" : output);
             await audit.WriteAsync(
                 "execute_command",

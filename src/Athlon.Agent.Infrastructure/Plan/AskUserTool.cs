@@ -6,7 +6,7 @@ using Athlon.Agent.Core.SubAgents;
 namespace Athlon.Agent.Infrastructure.Plan;
 
 /// <summary>
-/// Pauses the agent and asks the user one to three multiple-choice questions,
+/// Pauses the agent and asks the user one to five multiple-choice questions,
 /// shown in the composer QuestionBar. Works in every agent mode; when an active
 /// Plan run is in Explore/Draft the run is parked in AwaitClarify so the next
 /// user turn resumes it.
@@ -27,10 +27,10 @@ public sealed class AskUserTool(
         ParametersSchema: ToolSchema.Object()
             .Array(
                 "questions",
-                "1–3 questions with at least two concrete options each.",
+                "1–5 questions with at least two concrete options each.",
                 required: true,
                 minItems: 1,
-                maxItems: 3,
+                maxItems: 5,
                 items: ToolSchema.Object()
                     .String("id", "Stable kebab-case id.", required: true, minLength: 1)
                     .String("prompt", "The question shown to the user.", required: true, minLength: 1)
@@ -142,9 +142,9 @@ public sealed class AskUserTool(
                 questions.Add(parsed);
             }
 
-            if (questions.Count is < 1 or > 3)
+            if (questions.Count is < 1 or > 5)
             {
-                error = "Provide 1–3 questions.";
+                error = "Provide 1–5 questions.";
                 return false;
             }
 

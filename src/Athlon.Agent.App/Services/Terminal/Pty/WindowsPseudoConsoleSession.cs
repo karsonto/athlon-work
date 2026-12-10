@@ -2,13 +2,18 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using static Athlon.Agent.App.Services.Terminal.Pty.PseudoConsoleNative;
-// CreateProcessW requires a mutable command-line buffer.
 
 namespace Athlon.Agent.App.Services.Terminal.Pty;
 
 /// <summary>Windows ConPTY session with a UTF-8 read loop that feeds agent buffer and UI.</summary>
 public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
 {
+    // ClosePseudoConsole can block forever on older Windows if the output pipe is not drained
+    // (or closed) on another thread. Never call it on the UI thread without a timeout.
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan KillWait = TimeSpan.FromMilliseconds(500);
+
     private readonly object _gate = new();
     private readonly CancellationTokenSource _cts = new();
     private IntPtr _pseudoConsole = IntPtr.Zero;
@@ -19,6 +24,7 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
     private Task? _readTask;
     private Task? _waitTask;
     private bool _disposed;
+    private volatile bool _suppressOutput;
     private readonly Decoder _utf8 = Encoding.UTF8.GetDecoder();
 
     public bool IsRunning
@@ -83,7 +89,7 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             CloseHandle(outputWrite);
             if (hr != 0)
             {
-                CleanupHandlesNoLock();
+                CleanupFailedStartNoLock();
                 throw new InvalidOperationException($"CreatePseudoConsole failed: 0x{hr:X8}");
             }
 
@@ -93,11 +99,11 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             }
             catch
             {
-                CleanupHandlesNoLock();
+                CleanupFailedStartNoLock();
                 throw;
             }
 
-            _readTask = Task.Run(() => ReadLoop(_cts.Token));
+            _readTask = Task.Run(() => ReadLoop());
             _waitTask = Task.Run(() => WaitLoop(_cts.Token));
         }
     }
@@ -161,6 +167,14 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
 
     public void Dispose()
     {
+        IntPtr inputWrite;
+        IntPtr outputRead;
+        IntPtr pseudoConsole;
+        IntPtr process;
+        IntPtr thread;
+        Task? readTask;
+        Task? waitTask;
+
         lock (_gate)
         {
             if (_disposed)
@@ -169,6 +183,100 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             }
 
             _disposed = true;
+            _suppressOutput = true;
+            inputWrite = _inputWrite;
+            _inputWrite = IntPtr.Zero;
+            outputRead = _outputRead;
+            // Keep _outputRead visible to ReadLoop until we close it below.
+            pseudoConsole = _pseudoConsole;
+            _pseudoConsole = IntPtr.Zero;
+            process = _process;
+            thread = _thread;
+            readTask = _readTask;
+            waitTask = _waitTask;
+        }
+
+        // Stop stdin first so the child sees EOF / CTRL_CLOSE from ClosePseudoConsole next.
+        SafeClose(ref inputWrite);
+
+        // ClosePseudoConsole must run off the reader thread and must not block the UI forever.
+        // Keep the output pipe open so the existing ReadLoop can drain the final frame.
+        var closeTask = pseudoConsole == IntPtr.Zero
+            ? Task.CompletedTask
+            : Task.Run(() =>
+            {
+                try
+                {
+                    ClosePseudoConsole(pseudoConsole);
+                }
+                catch
+                {
+                    // Best-effort.
+                }
+            });
+
+        try
+        {
+            readTask?.Wait(DrainTimeout);
+        }
+        catch
+        {
+            // ignore
+        }
+
+        if (!closeTask.Wait(CloseTimeout))
+        {
+            // Force the reader / ClosePseudoConsole waiters to unblock.
+            try
+            {
+                if (outputRead != IntPtr.Zero)
+                {
+                    CancelIoEx(outputRead, IntPtr.Zero);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            SafeClose(ref outputRead);
+            lock (_gate)
+            {
+                _outputRead = IntPtr.Zero;
+            }
+
+            try
+            {
+                closeTask.Wait(KillWait);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+        else
+        {
+            SafeClose(ref outputRead);
+            lock (_gate)
+            {
+                _outputRead = IntPtr.Zero;
+            }
+        }
+
+        if (process != IntPtr.Zero)
+        {
+            try
+            {
+                if (GetExitCodeProcess(process, out var code) && code == STILL_ACTIVE)
+                {
+                    TerminateProcess(process, 1);
+                    WaitForSingleObject(process, (uint)KillWait.TotalMilliseconds);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
         }
 
         try
@@ -180,8 +288,32 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             // ignore
         }
 
-        CleanupHandlesNoLock();
-        _cts.Dispose();
+        try
+        {
+            waitTask?.Wait(KillWait);
+        }
+        catch
+        {
+            // ignore
+        }
+
+        SafeClose(ref thread);
+        SafeClose(ref process);
+
+        lock (_gate)
+        {
+            _thread = IntPtr.Zero;
+            _process = IntPtr.Zero;
+        }
+
+        try
+        {
+            _cts.Dispose();
+        }
+        catch
+        {
+            // ignore
+        }
     }
 
     private void StartProcess(string commandLine, string? workingDirectory)
@@ -221,7 +353,6 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
                 ? workingDirectory
                 : null;
 
-            // CreateProcess requires a mutable command-line buffer.
             var cmd = new StringBuilder(commandLine);
             if (!CreateProcessW(
                     null,
@@ -248,11 +379,13 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
         }
     }
 
-    private void ReadLoop(CancellationToken cancellationToken)
+    private void ReadLoop()
     {
         var buffer = new byte[4096];
         var charBuffer = new char[4096];
-        while (!cancellationToken.IsCancellationRequested)
+        // Do not exit on CTS — Dispose needs this loop to keep draining until EOF / broken pipe
+        // while ClosePseudoConsole runs on another thread.
+        while (true)
         {
             IntPtr handle;
             lock (_gate)
@@ -268,6 +401,11 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             if (!ReadFile(handle, buffer, (uint)buffer.Length, out var read, IntPtr.Zero) || read == 0)
             {
                 break;
+            }
+
+            if (_suppressOutput)
+            {
+                continue;
             }
 
             var byteCount = (int)read;
@@ -313,13 +451,16 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
                     code = unchecked((int)exit);
                 }
 
-                try
+                if (!_suppressOutput)
                 {
-                    Exited?.Invoke(code);
-                }
-                catch
-                {
-                    // ignore
+                    try
+                    {
+                        Exited?.Invoke(code);
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
                 }
 
                 return;
@@ -327,7 +468,8 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
         }
     }
 
-    private void CleanupHandlesNoLock()
+    /// <summary>Startup failure path — no reader thread is draining yet.</summary>
+    private void CleanupFailedStartNoLock()
     {
         if (_inputWrite != IntPtr.Zero)
         {
@@ -366,6 +508,25 @@ public sealed class WindowsPseudoConsoleSession : ITerminalPtySession
             CloseHandle(_process);
             _process = IntPtr.Zero;
         }
+    }
+
+    private static void SafeClose(ref IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            CloseHandle(handle);
+        }
+        catch
+        {
+            // ignore
+        }
+
+        handle = IntPtr.Zero;
     }
 
     private static short Clamp(short value, short min, short max) =>

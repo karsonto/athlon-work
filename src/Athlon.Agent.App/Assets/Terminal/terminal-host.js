@@ -145,6 +145,9 @@
     if (theme.background) {
       document.body.style.background = theme.background;
     }
+    if (theme.scrollThumb) {
+      document.documentElement.style.setProperty("--scroll-thumb", theme.scrollThumb);
+    }
   }
 
   function handleHostMessage(raw) {

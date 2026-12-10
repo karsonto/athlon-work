@@ -130,7 +130,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
         builder.AppendLine("- When execute_command is advertised and skills have <files-root>, run skill scripts via absolute paths (see Code Execution).");
 
-        builder.AppendLine("- Interactive CLI agents in the workspace Terminal tab: when terminal_open, terminal_send_input, or terminal_read_output are advertised, see runtime context for terminal_* rules; use execute_command only for one-off non-interactive shell commands.");
+        builder.AppendLine("- Interactive CLI agents in the workspace Terminal tab: when terminal_open, terminal_send_input, or terminal_read are advertised, see runtime context for terminal_* rules; use execute_command only for one-off non-interactive shell commands.");
 
         builder.AppendLine("- Browser tab tools: when browser_navigate, browser_aria_query, or browser_devtools are advertised, see runtime context for ARIA find → act → verify rules and DevTools network/console/cookie tools.");
 

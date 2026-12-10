@@ -8,7 +8,7 @@ public sealed class TerminalOpenTool(ITerminalAutomationHost host) : IAgentTool
     public ToolDefinition Definition { get; } = new(
         "terminal_open",
         "Open or activate the workspace Terminal tab. Optionally pass command to start an interactive CLI "
-            + "(for example claude). After success, terminal_send_input and terminal_read_output unlock on the next model step.",
+            + "(for example claude). After success, terminal_send_input and terminal_read unlock on the next model step.",
         ToolSchema.Object()
             .String(
                 "command",
@@ -34,7 +34,7 @@ public sealed class TerminalOpenTool(ITerminalAutomationHost host) : IAgentTool
                 : $"Terminal tab is ready; sent command: {command}";
             var content =
                 $"title={info.Title}\ncwd={info.WorkingDirectory ?? "(none)"}\nattached={info.IsAttached}\n" +
-                "terminal_send_input and terminal_read_output are now available for the next model step.";
+                "terminal_send_input and terminal_read are now available for the next model step.";
             return ToolResult.Success(summary, content);
         }, cancellationToken);
 }

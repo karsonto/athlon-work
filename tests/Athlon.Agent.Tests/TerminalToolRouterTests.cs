@@ -15,6 +15,7 @@ public sealed class TerminalToolRouterTests
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("terminal_open", names);
         Assert.DoesNotContain("terminal_send_input", names);
+        Assert.DoesNotContain("terminal_read", names);
         Assert.DoesNotContain("terminal_read_output", names);
         Assert.DoesNotContain("terminal_get_session_info", names);
     }
@@ -26,8 +27,9 @@ public sealed class TerminalToolRouterTests
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("terminal_open", names);
         Assert.Contains("terminal_send_input", names);
-        Assert.Contains("terminal_read_output", names);
-        Assert.Contains("terminal_get_session_info", names);
+        Assert.Contains("terminal_read", names);
+        Assert.DoesNotContain("terminal_read_output", names);
+        Assert.DoesNotContain("terminal_get_session_info", names);
     }
 
     [Fact]
@@ -46,7 +48,7 @@ public sealed class TerminalToolRouterTests
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("terminal_open", names);
         Assert.Contains("terminal_send_input", names);
-        Assert.Contains("terminal_read_output", names);
+        Assert.Contains("terminal_read", names);
     }
 
     [Fact]
@@ -59,6 +61,7 @@ public sealed class TerminalToolRouterTests
 
         terminalState.HasOpenTerminalTab = true;
         Assert.Contains("terminal_send_input", router.ListTools().Select(t => t.Name));
+        Assert.Contains("terminal_read", router.ListTools().Select(t => t.Name));
     }
 
     [Fact]
@@ -88,14 +91,29 @@ public sealed class TerminalToolRouterTests
     }
 
     [Fact]
+    public async Task ReadTool_InvalidAction_ReturnsFailure()
+    {
+        var tool = new TerminalReadTool(NullTerminalAutomationHost.Instance);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation(
+                "terminal_read",
+                ToolCallArguments.FromStrings(new Dictionary<string, string>
+                {
+                    ["action"] = "nope"
+                })));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("action must be one of", result.Error ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ListTools_AskMode_ExcludesAllTerminalTools_EvenWithOpenTab()
     {
         var router = CreateRouter(hasTerminalTab: true, mode: SessionAgentMode.Ask);
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.DoesNotContain("terminal_open", names);
         Assert.DoesNotContain("terminal_send_input", names);
-        Assert.DoesNotContain("terminal_read_output", names);
-        Assert.DoesNotContain("terminal_get_session_info", names);
+        Assert.DoesNotContain("terminal_read", names);
     }
 
     [Fact]
@@ -124,8 +142,7 @@ public sealed class TerminalToolRouterTests
         [
             new TerminalOpenTool(NullTerminalAutomationHost.Instance),
             new TerminalSendInputTool(NullTerminalAutomationHost.Instance),
-            new TerminalReadOutputTool(NullTerminalAutomationHost.Instance),
-            new TerminalGetSessionInfoTool(NullTerminalAutomationHost.Instance),
+            new TerminalReadTool(NullTerminalAutomationHost.Instance),
         ];
 
         return new McpDelegatingToolRouter(

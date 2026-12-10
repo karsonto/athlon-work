@@ -82,7 +82,7 @@ public static class ToolDescriptions
         "Execute a shell command (user approval required). On Windows use cmd.exe semantics, not PowerShell. "
         + "Console I/O prefers UTF-8 (chcp 65001) and normalizes captured output to UTF-8. "
         + $"block_until_ms (default {defaultBlockUntilMs}, 0 = return as soon as the process starts) only returns control. "
-        + "A still-running process stays in the background until it exits, timeout, or command_kill. "
+        + "A still-running process stays in the background until it exits, timeout, or background_command action=kill. "
         + $"Default timeout {defaultTimeoutSeconds}s (max {maxTimeoutSeconds}s) stops the process; it does not end the agent turn.";
 
     public static string ExecuteCommandSandbox(int defaultTimeoutSeconds, int maxTimeoutSeconds) =>
@@ -103,7 +103,7 @@ public static class ToolDescriptions
         + "Set merge=false to replace the full list (first write); merge=true to update existing items by id.";
 
     public const string AskUser =
-        "Ask the user 1–3 multiple-choice questions (each with at least two concrete options). "
+        "Ask the user 1–5 multiple-choice questions (each with at least two concrete options). "
         + "Optional allow_free_text lets the user add notes. Schema fields: questions[].id, prompt, options, allow_multiple, allow_free_text.";
 
     public const string ComputerObserve =

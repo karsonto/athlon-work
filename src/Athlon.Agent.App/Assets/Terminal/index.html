@@ -6,6 +6,10 @@
   <title>Athlon Terminal</title>
   <link rel="stylesheet" href="./xterm.css" />
   <style>
+    :root {
+      /* Matches ChatHtmlBuilder --scroll-thumb (dark default until theme arrives). */
+      --scroll-thumb: rgba(136, 136, 160, 0.5);
+    }
     html, body {
       margin: 0;
       width: 100%;
@@ -13,6 +17,16 @@
       overflow: hidden;
       background: transparent;
     }
+    /* Align with Assets/Chat/chat-shell.css scrollbar. */
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background: var(--scroll-thumb);
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-corner { background: transparent; }
     #wrap {
       position: absolute;
       inset: 0;
@@ -55,6 +69,12 @@
     }
     .xterm, .xterm-viewport, .xterm-screen {
       height: 100%;
+    }
+    .xterm .xterm-viewport {
+      background-color: transparent !important;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
     }
   </style>
 </head>

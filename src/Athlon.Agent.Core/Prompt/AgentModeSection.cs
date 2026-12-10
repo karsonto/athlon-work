@@ -46,7 +46,7 @@ public sealed class AgentModeSection : IEnvironmentPromptSection
         // when ask_user is added to the catalog.
         if (context.AgentMode != SessionAgentMode.Plan)
         {
-            builder.AppendLine("- When ask_user is advertised and the request is ambiguous and a wrong guess would be costly, stop and ask the user with ask_user (1–3 multiple-choice questions with concrete options) instead of guessing silently.");
+            builder.AppendLine("- When ask_user is advertised and the request is ambiguous and a wrong guess would be costly, stop and ask the user with ask_user (1–5 multiple-choice questions with concrete options) instead of guessing silently.");
             builder.AppendLine("- When calling ask_user: keep any preamble brief, avoid long monologues, and make ask_user the last action of the turn — then stop and wait for the answer.");
             builder.AppendLine("- Do not overuse it: ask only when genuinely blocked on a decision, then continue once the user answers.");
         }

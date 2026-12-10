@@ -250,24 +250,30 @@ public sealed class ExecuteCommandToolTests
         Assert.True(started.Succeeded, started.Error ?? started.Summary);
         Assert.Contains("status: running", started.Content, StringComparison.Ordinal);
         var commandId = CommandId(started.Content);
-        var immediate = await harness.Await.InvokeAsync(new ToolInvocation(
-            "command_await",
+        var immediate = await harness.Background.InvokeAsync(new ToolInvocation(
+            "background_command",
             new Dictionary<string, string>
             {
+                ["action"] = "await",
                 ["command_id"] = commandId,
                 ["block_until_ms"] = "0"
             }));
         Assert.Contains("status: running", immediate.Content, StringComparison.Ordinal);
 
-        var killed = await harness.Kill.InvokeAsync(new ToolInvocation(
-            "command_kill",
-            new Dictionary<string, string> { ["command_id"] = commandId }));
-        Assert.True(killed.Succeeded, killed.Error ?? killed.Summary);
-
-        var finished = await harness.Await.InvokeAsync(new ToolInvocation(
-            "command_await",
+        var killed = await harness.Background.InvokeAsync(new ToolInvocation(
+            "background_command",
             new Dictionary<string, string>
             {
+                ["action"] = "kill",
+                ["command_id"] = commandId
+            }));
+        Assert.True(killed.Succeeded, killed.Error ?? killed.Summary);
+
+        var finished = await harness.Background.InvokeAsync(new ToolInvocation(
+            "background_command",
+            new Dictionary<string, string>
+            {
+                ["action"] = "await",
                 ["command_id"] = commandId,
                 ["block_until_ms"] = "10000"
             }));
@@ -303,10 +309,11 @@ public sealed class ExecuteCommandToolTests
 
         var commandId = CommandId(started.Content);
 
-        var finished = await harness.Await.InvokeAsync(new ToolInvocation(
-            "command_await",
+        var finished = await harness.Background.InvokeAsync(new ToolInvocation(
+            "background_command",
             new Dictionary<string, string>
             {
+                ["action"] = "await",
                 ["command_id"] = commandId,
                 ["block_until_ms"] = "15000"
             }));
@@ -360,16 +367,14 @@ public sealed class ExecuteCommandToolTests
         var sessions = new ActiveAgentSessionContext();
         return new CommandHarness(
             new ExecuteCommandTool(new AppSettings(), guard, audit, processes, registry, sessions),
-            new CommandAwaitTool(registry, sessions),
-            new CommandKillTool(registry, sessions),
+            new BackgroundCommandTool(registry, sessions),
             registry,
             sessions);
     }
 
     private sealed record CommandHarness(
         ExecuteCommandTool Execute,
-        CommandAwaitTool Await,
-        CommandKillTool Kill,
+        BackgroundCommandTool Background,
         BackgroundCommandRegistry Registry,
         ActiveAgentSessionContext Sessions);
 

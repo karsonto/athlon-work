@@ -279,8 +279,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Plan.PublishPlanTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Plan.AskUserTool>();
         services.AddSingleton<IAgentTool, ExecuteCommandTool>();
-        services.AddSingleton<IAgentTool, CommandAwaitTool>();
-        services.AddSingleton<IAgentTool, CommandKillTool>();
+        services.AddSingleton<IAgentTool, BackgroundCommandTool>();
         services.AddSingleton<IAgentTool, SshFileListTool>();
         services.AddSingleton<IAgentTool, SshFileReadTool>();
         services.AddSingleton<IAgentTool, SshFileWriteTool>();
@@ -301,8 +300,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Browser.BrowserToolsPromptContributor>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalOpenTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalSendInputTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalReadOutputTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalGetSessionInfoTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalReadTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Terminal.TerminalToolsPromptContributor>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.ComputerObserveTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.ComputerInteractTool>();

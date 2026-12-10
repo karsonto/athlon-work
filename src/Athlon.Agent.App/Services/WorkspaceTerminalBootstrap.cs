@@ -199,6 +199,7 @@ internal static class WorkspaceTerminalBootstrap
             Foreground: ToCss(chrome.Text),
             Cursor: ToCss(chrome.Accent),
             SelectionBackground: ToCss(chrome.Accent),
+            ScrollThumb: AppThemeColor.ToRgba(chrome.ScrollThumb, chrome.ScrollThumbOpacity),
             Ansi: CampbellColorTable.Select(ToCssBgr).ToArray());
     }
 
@@ -290,4 +291,5 @@ internal sealed record TerminalThemeColors(
     string Foreground,
     string Cursor,
     string SelectionBackground,
+    string ScrollThumb,
     IReadOnlyList<string> Ansi);

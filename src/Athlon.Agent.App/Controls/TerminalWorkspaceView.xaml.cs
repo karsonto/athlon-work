@@ -482,6 +482,7 @@ public partial class TerminalWorkspaceView : UserControl
                 foreground = colors.Foreground,
                 cursor = colors.Cursor,
                 selectionBackground = colors.SelectionBackground,
+                scrollThumb = colors.ScrollThumb,
                 ansi = colors.Ansi
             }
         });
