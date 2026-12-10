@@ -11,7 +11,7 @@ public enum TurnActivityKind
     Explored,
     Command,
     Thought,
-    /// <summary>Generic folded tool (memory_search, mcp_*, etc.).</summary>
+    /// <summary>Generic folded tool (memory, mcp_*, etc.).</summary>
     Tool
 }
 

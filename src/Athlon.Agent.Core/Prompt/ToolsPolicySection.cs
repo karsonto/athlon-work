@@ -88,7 +88,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
             builder.AppendLine("- Tool decision tree:");
 
-            builder.AppendLine("  1. Mode gate: read-only tools only; use advertised readers (file_*, grep_files, glob_files, memory_*, knowledge_*) when present.");
+            builder.AppendLine("  1. Mode gate: read-only tools only; use advertised readers (file_*, grep_files, glob_files, memory, knowledge_*) when present.");
 
             if (PromptModeHelper.IsPlanMode(context))
             {
@@ -126,7 +126,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
         builder.AppendLine("  4. When file_write, file_edit, or apply_patch are advertised, explain the intended write before calling them.");
 
-        builder.AppendLine("  5. Shell: when execute_command is advertised, follow its schema (cmd.exe, UTF-8, block_until_ms, timeout); quote paths from tool results.");
+        builder.AppendLine("  5. Shell: when execute_command is advertised, follow its schema (action=run|await|kill, cmd.exe, UTF-8, block_until_ms, timeout); quote paths from tool results.");
 
         builder.AppendLine("- When execute_command is advertised and skills have <files-root>, run skill scripts via absolute paths (see Code Execution).");
 

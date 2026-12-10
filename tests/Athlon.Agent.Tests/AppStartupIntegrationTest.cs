@@ -21,14 +21,14 @@ public sealed class AppStartupIntegrationTest
         var runtime = provider.GetRequiredService<IAgentRuntime>();
         var orchestrator = provider.GetRequiredService<IAgentOrchestrator>();
         var router = provider.GetRequiredService<IToolRouter>();
-        var spawnTool = provider.GetServices<IAgentTool>()
-            .OfType<SubAgentRunTool>()
+        var subagentTool = provider.GetServices<IAgentTool>()
+            .OfType<SubAgentTool>()
             .Single();
 
         Assert.NotNull(runtime);
         Assert.NotNull(orchestrator);
         Assert.NotNull(router);
-        Assert.Equal("subagent_run", spawnTool.Definition.Name);
+        Assert.Equal("subagent", subagentTool.Definition.Name);
 
         if (provider is IAsyncDisposable asyncDisposable)
         {

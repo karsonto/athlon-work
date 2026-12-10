@@ -109,10 +109,10 @@ internal sealed class RoomDockerGrepFilesTool(IRoomSandboxBackend sandbox, Works
         "grep_files",
         ToolDescriptions.GrepFiles(2000, MaxMatches),
         ToolSchema.Object()
-            .String("pattern", "Text pattern (literal or regex).", required: true, minLength: 1)
+            .String("pattern", "Text pattern (literal or regex). Regex example with regex true: class\\s+\\w+", required: true, minLength: 1)
             .String("path", ToolPathDescriptions.OptionalReadDirectory)
             .String("glob", "File glob filter, e.g. *.cs", defaultValue: "*", minLength: 1)
-            .Boolean("regex", "Treat pattern as regex", defaultValue: false)
+            .Boolean("regex", "Treat pattern as regex (default: false, literal case-insensitive via grep -F)", defaultValue: false)
             .Build());
 
     public async Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
@@ -184,9 +184,10 @@ internal sealed class RoomDockerGlobFilesTool(IRoomSandboxBackend sandbox, Works
 {
     public ToolDefinition Definition { get; } = new(
         "glob_files",
-        ToolDescriptions.GlobFiles(200),
+        "Find files by name using a glob pattern (recursive with **, up to 200 matches). "
+            + "Sandbox glob uses find -path/-name; brace expansions like {a,b} are not supported — prefer **/*.cs or **/*.png.",
         ToolSchema.Object()
-            .String("pattern", "Glob pattern (supports **)", required: true, minLength: 1)
+            .String("pattern", "Glob pattern (supports **; no {a,b} braces), e.g. **/*.cs or **/*.png", required: true, minLength: 1)
             .String("path", ToolPathDescriptions.OptionalReadDirectory)
             .Build());
 
@@ -276,11 +277,6 @@ internal sealed class RoomDockerExecuteCommandTool(
                 defaultValue: ExecuteCommandTool.DefaultTimeoutSeconds,
                 minimum: 1,
                 maximum: ExecuteCommandTool.MaxTimeoutSeconds)
-            .Integer(
-                "block_until_ms",
-                "Ignored in sandbox (commands always run to completion or timeout).",
-                defaultValue: BackgroundCommandRegistry.DefaultBlockUntilMs,
-                minimum: 0)
             .Build(),
         RequiresApproval: true,
         Group: ToolGroup.Builtin,

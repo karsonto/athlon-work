@@ -18,6 +18,20 @@ public sealed class TeamToolDefaultsTests
         Assert.DoesNotContain(TeamToolDefaults.LoadSkillThroughPathTool, list);
         Assert.DoesNotContain("team_dispatch", list);
         Assert.DoesNotContain("team_submit_result", list);
+        // Safe defaults stay file-only; shell tools are opt-in via the Teams catalog.
+        Assert.DoesNotContain("execute_command", list);
+        Assert.DoesNotContain("background_command", list);
+    }
+
+    [Fact]
+    public void EnsureWorkerImpliedTools_PreservesExecuteCommand()
+    {
+        var list = TeamToolDefaults.EnsureWorkerImpliedTools(
+            ["file_read", "execute_command"],
+            skillNames: null);
+        Assert.Contains("execute_command", list);
+        Assert.DoesNotContain("background_command", list);
+        Assert.Contains("team_progress", list);
     }
 
     [Fact]

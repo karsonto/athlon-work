@@ -187,8 +187,7 @@ public static class ServiceCollectionExtensions
             new Lazy<ISubAgentSessionManager>(() => sp.GetRequiredService<ISubAgentSessionManager>()));
         if (settings.SubAgent.Enabled)
         {
-            services.AddSingleton<IAgentTool, SubAgentRunTool>();
-            services.AddSingleton<IAgentTool, SubAgentInspectTool>();
+            services.AddSingleton<IAgentTool, SubAgentTool>();
             services.AddSingleton<IRuntimeContextContributor, SubAgentCompletionPromptContributor>();
         }
 
@@ -279,7 +278,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Plan.PublishPlanTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Plan.AskUserTool>();
         services.AddSingleton<IAgentTool, ExecuteCommandTool>();
-        services.AddSingleton<IAgentTool, BackgroundCommandTool>();
         services.AddSingleton<IAgentTool, SshFileListTool>();
         services.AddSingleton<IAgentTool, SshFileReadTool>();
         services.AddSingleton<IAgentTool, SshFileWriteTool>();
@@ -372,11 +370,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<MemoryFlushService>();
         services.AddSingleton<MemoryConsolidationService>();
         services.AddSingleton<IPostTurnMemoryProcessor, PostTurnMemoryProcessor>();
-        services.AddSingleton<IAgentTool, MemorySearchTool>();
-        services.AddSingleton<IAgentTool, MemoryGetTool>();
-        services.AddSingleton<IAgentTool, ProfileGetTool>();
-        services.AddSingleton<IAgentTool, SessionHistoryTool>();
-        services.AddSingleton<IAgentTool, SessionContextTool>();
+        services.AddSingleton<IAgentTool, MemoryTool>();
+        services.AddSingleton<IAgentTool, SessionTool>();
         services.AddSingleton<IAgentTool, TodoWriteTool>();
         services.AddSingleton<IRuntimeContextContributor, BackgroundCommandPromptContributor>();
         services.AddSingleton<IRuntimeContextContributor, HostWorkspaceRuntimeContributor>();

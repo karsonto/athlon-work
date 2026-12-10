@@ -21,8 +21,7 @@ public static class ToolFacetClassifier
 
     private static readonly HashSet<string> ShellToolNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "execute_command",
-        "background_command"
+        "execute_command"
     };
 
     public static ToolFacet Classify(IAgentTool tool)

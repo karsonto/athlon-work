@@ -167,7 +167,7 @@ public sealed class ToolInvocationPipeline(
 
         var approvalDecision = ToolApprovalDecision.None;
         PendingToolApproval? pendingApproval = null;
-        if (ToolInvocationPolicyEnforcer.RequiresApproval(definition)
+        if (ToolInvocationPolicyEnforcer.RequiresApproval(definition, normalizedArguments)
             && definition.InvocationPolicy != ToolInvocationPolicy.Deny)
         {
             if (!isApprovalEnabled())
@@ -176,7 +176,9 @@ public sealed class ToolInvocationPipeline(
             }
             else
             {
-                pendingApproval = ToolInvocationPolicyEnforcer.TryCreatePendingApproval(toolCall, definition);
+                pendingApproval = ToolInvocationPolicyEnforcer.TryCreatePendingApproval(
+                    toolCall with { Arguments = normalizedArguments },
+                    definition);
                 if (callbacks?.OnToolApprovalRequested is null)
                 {
                     approvalDecision = ToolApprovalDecision.Pending;
@@ -231,7 +233,8 @@ public sealed class ToolInvocationPipeline(
         var blocked = ToolInvocationPolicyEnforcer.TryBlockInvocation(
             definition,
             approvalDecision,
-            pendingApproval);
+            pendingApproval,
+            normalizedArguments);
         if (blocked is not null)
         {
             return blocked;

@@ -19,7 +19,6 @@ public static class RoomDockerToolFactory
         "grep_files",
         "glob_files",
         "execute_command",
-        "background_command",
         "load_skill_through_path",
         "browser_navigate"
     };
@@ -209,7 +208,9 @@ internal sealed class RoomDockerFileListTool(IRoomSandboxBackend sandbox, Worksp
 {
     public ToolDefinition Definition { get; } = new(
         "file_list",
-        "List files and directories (top-level only, up to 200 entries).",
+        "List files and directories (top-level only, up to 200 entries). "
+            + "Paths may be inside or outside the workspace when allowed by the sandbox mounts. "
+            + "Output format: \"dir  name\" or \"file name\".",
         ToolSchema.Object()
             .String("path", ToolPathDescriptions.OptionalReadDirectory)
             .Build());

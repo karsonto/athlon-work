@@ -40,7 +40,7 @@ public sealed class ChildAgentToolRouterTests
     [Fact]
     public void ListTools_WhenWorkspaceConfigured_IncludesMemoryTools()
     {
-        var memorySearch = new StubMemoryTool("memory_search");
+        var memorySearch = new StubMemoryTool("memory");
         var other = new StubNamedTool("file_list");
         var registry = new StubMcpRegistry([]);
         var settings = new AppSettings();
@@ -60,14 +60,14 @@ public sealed class ChildAgentToolRouterTests
             RouterTestDependencies.CreateTerminalWorkspaceState());
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.Contains("memory_search", names);
+        Assert.Contains("memory", names);
         Assert.Contains("file_list", names);
     }
 
     [Fact]
     public void ListTools_WhenNoWorkspace_ExcludesMemoryTools()
     {
-        var memorySearch = new StubMemoryTool("memory_search");
+        var memorySearch = new StubMemoryTool("memory");
         var other = new StubNamedTool("file_list");
         var registry = new StubMcpRegistry([]);
         var settings = new AppSettings();
@@ -87,7 +87,7 @@ public sealed class ChildAgentToolRouterTests
             RouterTestDependencies.CreateTerminalWorkspaceState());
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.DoesNotContain("memory_search", names);
+        Assert.DoesNotContain("memory", names);
         // Chat-only mode only exposes knowledge tools; file_list is also hidden.
         Assert.DoesNotContain("file_list", names);
     }

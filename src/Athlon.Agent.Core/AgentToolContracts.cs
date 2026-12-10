@@ -105,7 +105,8 @@ public sealed class ToolRouter(IEnumerable<IAgentTool> tools) : IToolRouter
 
             var blocked = ToolInvocationPolicyEnforcer.TryBlockInvocation(
                 tool.Definition,
-                normalizedInvocation.ApprovalDecision);
+                normalizedInvocation.ApprovalDecision,
+                arguments: normalizedInvocation.Arguments);
             if (blocked is not null)
             {
                 return Task.FromResult(blocked);

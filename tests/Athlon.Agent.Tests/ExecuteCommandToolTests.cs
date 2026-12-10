@@ -250,8 +250,8 @@ public sealed class ExecuteCommandToolTests
         Assert.True(started.Succeeded, started.Error ?? started.Summary);
         Assert.Contains("status: running", started.Content, StringComparison.Ordinal);
         var commandId = CommandId(started.Content);
-        var immediate = await harness.Background.InvokeAsync(new ToolInvocation(
-            "background_command",
+        var immediate = await harness.Execute.InvokeAsync(new ToolInvocation(
+            "execute_command",
             new Dictionary<string, string>
             {
                 ["action"] = "await",
@@ -260,8 +260,8 @@ public sealed class ExecuteCommandToolTests
             }));
         Assert.Contains("status: running", immediate.Content, StringComparison.Ordinal);
 
-        var killed = await harness.Background.InvokeAsync(new ToolInvocation(
-            "background_command",
+        var killed = await harness.Execute.InvokeAsync(new ToolInvocation(
+            "execute_command",
             new Dictionary<string, string>
             {
                 ["action"] = "kill",
@@ -269,8 +269,8 @@ public sealed class ExecuteCommandToolTests
             }));
         Assert.True(killed.Succeeded, killed.Error ?? killed.Summary);
 
-        var finished = await harness.Background.InvokeAsync(new ToolInvocation(
-            "background_command",
+        var finished = await harness.Execute.InvokeAsync(new ToolInvocation(
+            "execute_command",
             new Dictionary<string, string>
             {
                 ["action"] = "await",
@@ -309,8 +309,8 @@ public sealed class ExecuteCommandToolTests
 
         var commandId = CommandId(started.Content);
 
-        var finished = await harness.Background.InvokeAsync(new ToolInvocation(
-            "background_command",
+        var finished = await harness.Execute.InvokeAsync(new ToolInvocation(
+            "execute_command",
             new Dictionary<string, string>
             {
                 ["action"] = "await",
@@ -367,14 +367,12 @@ public sealed class ExecuteCommandToolTests
         var sessions = new ActiveAgentSessionContext();
         return new CommandHarness(
             new ExecuteCommandTool(new AppSettings(), guard, audit, processes, registry, sessions),
-            new BackgroundCommandTool(registry, sessions),
             registry,
             sessions);
     }
 
     private sealed record CommandHarness(
         ExecuteCommandTool Execute,
-        BackgroundCommandTool Background,
         BackgroundCommandRegistry Registry,
         ActiveAgentSessionContext Sessions);
 

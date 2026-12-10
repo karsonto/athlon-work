@@ -3,17 +3,36 @@ using Athlon.Agent.Core;
 
 namespace Athlon.Agent.Infrastructure;
 
-public sealed class ExecuteCommandTool(
-    AppSettings settings,
-    WorkspaceGuard guard,
-    AuditLogService audit,
-    ExecuteCommandProcessRegistry processRegistry,
-    BackgroundCommandRegistry backgroundCommands,
-    IActiveAgentSessionContext sessionContext) : IAgentTool, ILocalWorkspaceTool
+public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
 {
     public const int DefaultTimeoutSeconds = 3600;
     public const int MaxTimeoutSeconds = 3600;
     public const int MaxCapturedOutputChars = 200_000;
+
+    private readonly AppSettings _settings;
+    private readonly WorkspaceGuard _guard;
+    private readonly AuditLogService _audit;
+    private readonly ExecuteCommandProcessRegistry _processRegistry;
+    private readonly BackgroundCommandRegistry _backgroundCommands;
+    private readonly IActiveAgentSessionContext _sessionContext;
+    private readonly BackgroundCommandTool _background;
+
+    public ExecuteCommandTool(
+        AppSettings settings,
+        WorkspaceGuard guard,
+        AuditLogService audit,
+        ExecuteCommandProcessRegistry processRegistry,
+        BackgroundCommandRegistry backgroundCommands,
+        IActiveAgentSessionContext sessionContext)
+    {
+        _settings = settings;
+        _guard = guard;
+        _audit = audit;
+        _processRegistry = processRegistry;
+        _backgroundCommands = backgroundCommands;
+        _sessionContext = sessionContext;
+        _background = new BackgroundCommandTool(backgroundCommands, sessionContext);
+    }
 
     public ToolDefinition Definition { get; } = new(
         "execute_command",
@@ -22,34 +41,54 @@ public sealed class ExecuteCommandTool(
             DefaultTimeoutSeconds,
             MaxTimeoutSeconds),
         ToolSchema.Object()
-            .String("command", "Command line (quote paths that contain spaces or non-ASCII characters)", required: true, minLength: 1)
+            .String("action", "Shell action (default run).", enumValues: ["run", "await", "kill"])
+            .String("command", "Command line for action=run (quote paths that contain spaces or non-ASCII characters)", minLength: 1)
             .String("cwd", ToolPathDescriptions.OptionalWorkspaceRelativeCwd)
-            .Integer("timeout", $"Hard stop in seconds (default {DefaultTimeoutSeconds}, max {MaxTimeoutSeconds})", defaultValue: DefaultTimeoutSeconds, minimum: 1, maximum: MaxTimeoutSeconds)
+            .Integer("timeout", $"Hard stop in seconds for action=run (default {DefaultTimeoutSeconds}, max {MaxTimeoutSeconds})", defaultValue: DefaultTimeoutSeconds, minimum: 1, maximum: MaxTimeoutSeconds)
             .Integer(
                 "block_until_ms",
-                $"How long to wait before returning control (default {BackgroundCommandRegistry.DefaultBlockUntilMs}, 0 = background immediately). Does not stop the process.",
+                $"For action=run: how long to wait before returning control (default {BackgroundCommandRegistry.DefaultBlockUntilMs}, 0 = background immediately). For action=await: wait window (0 = status only).",
                 defaultValue: BackgroundCommandRegistry.DefaultBlockUntilMs,
                 minimum: 0,
                 maximum: BackgroundCommandRegistry.MaxBlockUntilMs)
+            .String("command_id", "command_id for action=await|kill", minLength: 1)
+            .String("pattern", "For action=await: optional regular expression matched against the combined output")
             .Build(),
         RequiresApproval: true,
         Group: ToolGroup.Builtin,
         MaxOutputChars: MaxCapturedOutputChars,
         InvocationPolicy: ToolInvocationPolicy.Ask);
 
-    public async Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        var action = invocation.Arguments.GetString("action")?.Trim();
+        if (string.IsNullOrWhiteSpace(action) || string.Equals(action, "run", StringComparison.OrdinalIgnoreCase))
+        {
+            return RunAsync(invocation, cancellationToken);
+        }
+
+        if (string.Equals(action, "await", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "kill", StringComparison.OrdinalIgnoreCase))
+        {
+            return _background.InvokeAsync(invocation, cancellationToken);
+        }
+
+        return Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: run, await, kill."));
+    }
+
+    private async Task<ToolResult> RunAsync(ToolInvocation invocation, CancellationToken cancellationToken)
     {
         if (!ToolArguments.TryGetRequired(invocation, "command", out var command, out var error))
         {
             return error;
         }
 
-        if (CommandDenyListMatcher.IsDenied(command, settings.ToolPermissions.CommandDenyList))
+        if (CommandDenyListMatcher.IsDenied(command, _settings.ToolPermissions.CommandDenyList))
         {
             return ToolResult.Failure("Command denied", command);
         }
 
-        if (!ToolArguments.TryResolveWorkingDirectory(invocation, guard, out var cwd, out error))
+        if (!ToolArguments.TryResolveWorkingDirectory(invocation, _guard, out var cwd, out error))
         {
             return error;
         }
@@ -70,12 +109,12 @@ public sealed class ExecuteCommandTool(
         // kill and must not report success for a command that is timing out.
         var backgroundBeforeTimeout = blockUntilMs < timeoutMs;
 
-        var sessionId = string.IsNullOrWhiteSpace(sessionContext.SessionId) ? "local" : sessionContext.SessionId;
-        if (backgroundCommands.RunningCount(sessionId) >= BackgroundCommandRegistry.MaxPerSession)
+        var sessionId = string.IsNullOrWhiteSpace(_sessionContext.SessionId) ? "local" : _sessionContext.SessionId;
+        if (_backgroundCommands.RunningCount(sessionId) >= BackgroundCommandRegistry.MaxPerSession)
         {
             return ToolResult.Failure(
                 "Too many background commands",
-                $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call background_command (action=kill) before starting another.");
+                $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call execute_command (action=kill) before starting another.");
         }
 
         var startInfo = new ProcessStartInfo("cmd.exe", "/c " + WindowsCmdEncoding.WrapCommandForUtf8(command))
@@ -98,7 +137,7 @@ public sealed class ExecuteCommandTool(
             return ToolResult.Failure("Failed to start process", ex.Message);
         }
 
-        processRegistry.Register(process);
+        _processRegistry.Register(process);
         var killRegistration = cancellationToken.Register(() => ProcessKillHelper.KillProcessTree(process));
         var hardTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
         var blockTimeout = new CancellationTokenSource();
@@ -141,7 +180,7 @@ public sealed class ExecuteCommandTool(
                 await DrainAsync(stdoutTask, stderrTask).ConfigureAwait(false);
                 var content = SharedOutputBuffer.Combine(stdout.ToString(), stderr.ToString());
                 var exitCode = process.ExitCode;
-                await audit.WriteAsync(
+                await _audit.WriteAsync(
                     "execute_command",
                     new { command, cwd, exitCode, elapsedMs = sw.ElapsedMilliseconds },
                     CancellationToken.None).ConfigureAwait(false);
@@ -156,7 +195,7 @@ public sealed class ExecuteCommandTool(
                 await DrainAsync(stdoutTask, stderrTask).ConfigureAwait(false);
                 var partial = SharedOutputBuffer.Combine(stdout.ToString(), stderr.ToString());
                 var timeoutMessage = $"Command exceeded {timeoutSeconds}s timeout.";
-                await audit.WriteAsync(
+                await _audit.WriteAsync(
                     "execute_command",
                     new { command, cwd, timedOut = true, elapsedMs = sw.ElapsedMilliseconds },
                     CancellationToken.None).ConfigureAwait(false);
@@ -169,7 +208,7 @@ public sealed class ExecuteCommandTool(
             killRegistration.Dispose();
             Volatile.Write(ref mirrorOutput, 0);
             var commandId = IdGen.NewId();
-            backgrounded = backgroundCommands.TryAdopt(new BackgroundCommandStart
+            backgrounded = _backgroundCommands.TryAdopt(new BackgroundCommandStart
             {
                 CommandId = commandId,
                 SessionId = sessionId,
@@ -185,7 +224,7 @@ public sealed class ExecuteCommandTool(
                 ProcessKillHelper.KillProcessTree(process);
                 return ToolResult.Failure(
                     "Too many background commands",
-                    $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call background_command (action=kill) before starting another.");
+                    $"This session already has {BackgroundCommandRegistry.MaxPerSession} background commands. Call execute_command (action=kill) before starting another.");
             }
 
             var output = SharedOutputBuffer.Combine(stdout.ToString(), stderr.ToString());
@@ -194,9 +233,9 @@ public sealed class ExecuteCommandTool(
                 $"pid: {process.Id}\n" +
                 "status: running\n" +
                 "The process is still running. The exit code is not known yet.\n" +
-                "Call background_command with action=await to wait or read output, or action=kill to stop it.\n" +
+                "Call execute_command with action=await to wait or read output, or action=kill to stop it.\n" +
                 (string.IsNullOrWhiteSpace(output) ? "(no output yet)" : output);
-            await audit.WriteAsync(
+            await _audit.WriteAsync(
                 "execute_command",
                 new { command, cwd, backgrounded = true, commandId, pid = process.Id, elapsedMs = sw.ElapsedMilliseconds },
                 CancellationToken.None).ConfigureAwait(false);
@@ -223,7 +262,7 @@ public sealed class ExecuteCommandTool(
             blockTimeout.Dispose();
             if (!backgrounded)
             {
-                processRegistry.Unregister(process);
+                _processRegistry.Unregister(process);
                 hardTimeout.Cancel();
                 hardTimeout.Dispose();
             }

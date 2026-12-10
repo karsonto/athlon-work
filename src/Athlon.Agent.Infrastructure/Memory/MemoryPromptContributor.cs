@@ -9,7 +9,7 @@ namespace Athlon.Agent.Infrastructure.Memory;
 
 /// <summary>
 /// Optionally injects curated MEMORY.md into ephemeral runtime context before each reasoning iteration.
-/// Requires an active workspace. Default mode is None (use memory_search / memory_get).
+/// Requires an active workspace. Default mode is None (use memory action=search/get).
 /// </summary>
 public sealed class MemoryPromptContributor(
     ILongTermMemory longTermMemory,
@@ -17,8 +17,8 @@ public sealed class MemoryPromptContributor(
     IActiveAgentSessionContext sessionContext,
     AppSettings settings) : IRuntimeContextContributor
 {
-    private const string TruncationNotice = "\n\n...(truncated — use memory_get)...";
-    private const string PreviewHint = "Use memory_search / memory_get for full memory. Memory is scoped to the current project session.";
+    private const string TruncationNotice = "\n\n...(truncated — use memory action=get)...";
+    private const string PreviewHint = "Use memory action=search/get for full memory. Memory is scoped to the current project session.";
 
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(5);
     private readonly object _cacheLock = new();

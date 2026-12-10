@@ -55,7 +55,7 @@ public sealed class BrowserNavigateTool(IBrowserAutomationHost host) : IAgentToo
                 : $"Browser {action.ToString().ToLowerInvariant()}";
             var content =
                 $"url={info.Url}\ntitle={info.Title}\n" +
-                "ARIA page tools (browser_read_aria_tree, browser_find_aria_nodes, …) are now available for the next model step.";
+                "ARIA page tools (browser_aria_query, browser_aria_interact, …) are now available for the next model step.";
             return ToolResult.Success(summary, content);
         }, cancellationToken);
 }

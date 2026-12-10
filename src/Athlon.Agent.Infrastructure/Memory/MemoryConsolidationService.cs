@@ -156,6 +156,6 @@ Output the COMPLETE new MEMORY.md content (not just a diff). Use markdown.
             return content;
         }
 
-        return content[..maxChars] + "\n\n...(truncated — use memory_get)...";
+        return content[..maxChars] + "\n\n...(truncated — use memory action=get)...";
     }
 }

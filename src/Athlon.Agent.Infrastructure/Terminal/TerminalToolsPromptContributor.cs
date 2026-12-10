@@ -16,6 +16,15 @@ public sealed class TerminalToolsPromptContributor(ITerminalWorkspaceState termi
             return;
         }
 
+        if (!PromptModeHelper.HasAny(
+                context,
+                "terminal_open",
+                "terminal_send_input",
+                "terminal_read"))
+        {
+            return;
+        }
+
         if (terminalWorkspaceState.HasOpenTerminalTab)
         {
             builder.AppendLine("Workspace Terminal tools are available for the open Terminal tab.");

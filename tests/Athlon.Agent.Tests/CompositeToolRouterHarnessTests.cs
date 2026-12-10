@@ -16,8 +16,7 @@ public sealed class CompositeToolRouterHarnessTests
 
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.Contains("memory_search", names);
-        Assert.Contains("memory_get", names);
+        Assert.Contains("memory", names);
         Assert.Contains("todo_write", names);
         Assert.Contains("file_list", names);
     }
@@ -29,8 +28,7 @@ public sealed class CompositeToolRouterHarnessTests
 
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.Contains("memory_search", names);
-        Assert.Contains("memory_get", names);
+        Assert.Contains("memory", names);
         Assert.Contains("todo_write", names);
         Assert.Contains("file_list", names);
     }
@@ -42,8 +40,7 @@ public sealed class CompositeToolRouterHarnessTests
 
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.DoesNotContain("memory_search", names);
-        Assert.DoesNotContain("memory_get", names);
+        Assert.DoesNotContain("memory", names);
         Assert.DoesNotContain("todo_write", names);
         Assert.DoesNotContain("file_list", names);
     }
@@ -53,7 +50,7 @@ public sealed class CompositeToolRouterHarnessTests
     {
         var router = CreateRouter(SessionAgentMode.Ask, includeWriteTools: true, includeSubAgentTools: true);
 
-        var searchResult = await router.InvokeAsync(new ToolInvocation("memory_search", new Dictionary<string, string> { ["query"] = "test" }));
+        var searchResult = await router.InvokeAsync(new ToolInvocation("memory", new Dictionary<string, string> { ["query"] = "test" }));
         var todoResult = await router.InvokeAsync(new ToolInvocation("todo_write", new Dictionary<string, string>
         {
             ["todos"] = """[{"id":"1","content":"x","status":"pending"}]""",
@@ -69,7 +66,7 @@ public sealed class CompositeToolRouterHarnessTests
     {
         var router = CreateRouter(SessionAgentMode.Coding);
 
-        var result = await router.InvokeAsync(new ToolInvocation("memory_search", new Dictionary<string, string> { ["query"] = "nonexistent-xyz-123" }));
+        var result = await router.InvokeAsync(new ToolInvocation("memory", new Dictionary<string, string> { ["query"] = "nonexistent-xyz-123" }));
 
         Assert.True(result.Succeeded);
     }
@@ -82,14 +79,13 @@ public sealed class CompositeToolRouterHarnessTests
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
         Assert.Contains("file_list", names);
-        Assert.Contains("memory_search", names);
-        Assert.Contains("memory_get", names);
+        Assert.Contains("memory", names);
         Assert.DoesNotContain("file_write", names);
         Assert.DoesNotContain("file_edit", names);
         Assert.DoesNotContain("apply_patch", names);
         Assert.DoesNotContain("execute_command", names);
         Assert.DoesNotContain("todo_write", names);
-        Assert.DoesNotContain("sessions_spawn", names);
+        Assert.DoesNotContain("subagent", names);
     }
 
     [Fact]
@@ -99,7 +95,7 @@ public sealed class CompositeToolRouterHarnessTests
 
         var names = router.ListTools().Select(tool => tool.Name).ToArray();
 
-        Assert.Contains("sessions_spawn", names);
+        Assert.Contains("subagent", names);
     }
 
     [Fact]
@@ -108,7 +104,7 @@ public sealed class CompositeToolRouterHarnessTests
         var router = CreateRouter(SessionAgentMode.Ask, includeWriteTools: true, includeSubAgentTools: true);
         var writeResult = await router.InvokeAsync(new ToolInvocation("file_write", new Dictionary<string, string>()));
         var commandResult = await router.InvokeAsync(new ToolInvocation("execute_command", new Dictionary<string, string>()));
-        var spawnResult = await router.InvokeAsync(new ToolInvocation("sessions_spawn", new Dictionary<string, string>()));
+        var spawnResult = await router.InvokeAsync(new ToolInvocation("subagent", new Dictionary<string, string>()));
 
         Assert.False(writeResult.Succeeded);
         Assert.False(commandResult.Succeeded);
@@ -127,8 +123,7 @@ public sealed class CompositeToolRouterHarnessTests
         var tools = new List<IAgentTool>
         {
             new StubNamedTool("file_list"),
-            new StubMemoryTool("memory_search"),
-            new StubMemoryTool("memory_get"),
+            new StubMemoryTool("memory"),
             new StubHarnessTool("todo_write"),
         };
 
@@ -142,7 +137,7 @@ public sealed class CompositeToolRouterHarnessTests
 
         if (includeSubAgentTools)
         {
-            tools.Add(new StubSubAgentTool("sessions_spawn"));
+            tools.Add(new StubSubAgentTool("subagent"));
         }
 
         return new CompositeToolRouter(
@@ -172,9 +167,7 @@ public sealed class CompositeToolRouterHarnessTests
         public ToolDefinition Definition => new(
             name,
             name,
-            name == "memory_search"
-                ? ToolSchema.Object().String("query", "query", required: true).Build()
-                : ToolSchema.Object().AllowAdditionalProperties().Build());
+            ToolSchema.Object().AllowAdditionalProperties().Build());
         public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
             Task.FromResult(ToolResult.Success("ok"));
     }

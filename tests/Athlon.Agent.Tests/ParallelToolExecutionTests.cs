@@ -16,8 +16,7 @@ public sealed class ParallelToolExecutionTests
         new ParallelStubTool("grep_files"),
         new ParallelStubTool("glob_files"),
         new ParallelStubTool("file_list"),
-        new ParallelStubTool("memory_search"),
-        new SequentialStubTool("memory_get"),
+        new ParallelStubTool("memory"),
         new SequentialStubTool("file_write"),
         new SequentialStubTool("execute_command")
     ]);
@@ -27,8 +26,7 @@ public sealed class ParallelToolExecutionTests
     [InlineData("grep_files", true)]
     [InlineData("glob_files", true)]
     [InlineData("file_list", true)]
-    [InlineData("memory_search", true)]
-    [InlineData("memory_get", false)]
+    [InlineData("memory", true)]
     [InlineData("file_write", false)]
     [InlineData("execute_command", false)]
     public void IsParallelizable_MatchesMarkedTools(string toolName, bool expected) =>
@@ -477,8 +475,7 @@ public sealed class ParallelToolExecutionTests
     private static string FileListToolName() =>
         new FileListTool(RouterTestDependencies.CreateWorkspaceGuard(), CreateAudit()).Definition.Name;
 
-    private static string MemorySearchToolName() =>
-        new MemorySearchTool(new StubLongTermMemory()).Definition.Name;
+    private static string MemorySearchToolName() => "memory";
 
     private static AuditLogService CreateAudit()
     {

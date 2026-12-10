@@ -125,7 +125,19 @@ internal sealed class McpDelegatingToolRouter : IToolRouter
                 _mcpSearch.CatalogSchemaCharCount);
         }
 
-        return ToolOrderCanonicalizer.Apply(tools, _settings.Prompt.ToolOrder);
+        var ordered = ToolOrderCanonicalizer.Apply(tools, _settings.Prompt.ToolOrder);
+        if (ordered.Count <= ToolAdvertisementLimits.MaxAdvertisedTools)
+        {
+            return ordered;
+        }
+
+        var capped = ToolAdvertisementBudget.Cap(ordered, ToolAdvertisementLimits.MaxAdvertisedTools);
+        _logger.Warning(
+            "Advertised tool schema capped from {OriginalCount} to {CappedCount} (max {Max})",
+            ordered.Count,
+            capped.Count,
+            ToolAdvertisementLimits.MaxAdvertisedTools);
+        return capped;
     }
 
     public ToolDefinition? FindDefinition(string name)

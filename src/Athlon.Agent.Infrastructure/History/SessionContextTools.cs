@@ -194,7 +194,7 @@ public sealed class SessionNoteAppendTool(
     public ToolDefinition Definition => new(
         Name: "session_note_append",
         Description:
-            "Append a short handoff note for this session's compaction handoff: the goal, confirmed decisions, failed paths, next step, and verification commands. The note is kept locally and reattached after compaction. Do not put preferences, names, or stable project facts here; those are extracted into memory after the turn and read with memory_search.",
+            "Append a short handoff note for this session's compaction handoff: the goal, confirmed decisions, failed paths, next step, and verification commands. The note is kept locally and reattached after compaction. Do not put preferences, names, or stable project facts here; those are extracted into memory after the turn and read with memory action=search.",
         ToolSchema.Object()
             .String("text", "Text appended exactly as provided.", required: true, minLength: 1)
             .Build());

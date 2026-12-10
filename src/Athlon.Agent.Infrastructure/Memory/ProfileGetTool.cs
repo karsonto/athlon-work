@@ -20,7 +20,7 @@ public sealed class ProfileGetTool(
             "corrections. Call with no arguments to list what is stored; pass file=\"user\" or " +
             "file=\"lessons\" to read one document in full. The profile is maintained automatically " +
             "after each turn and may come from a remote store, so it can lag slightly. This is not " +
-            "session memory: use memory_search for facts specific to the current project session.",
+            "session memory: use memory action=search for facts specific to the current project session.",
         ToolSchema.Object()
             .String(
                 "file",
@@ -69,7 +69,7 @@ public sealed class ProfileGetTool(
             sb.AppendLine($"- {ToArgument(kind)} ({ProfileKinds.FileName(kind)}): {purpose} — {state}");
         }
 
-        sb.AppendLine("Call profile_get with file=\"user\" or file=\"lessons\" to read one document.");
+        sb.AppendLine("Call memory with action=\"profile\" and file=\"user\" or file=\"lessons\" to read one document.");
         return ToolResult.Success("Profile index", sb.ToString().TrimEnd());
     }
 

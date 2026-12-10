@@ -31,13 +31,37 @@ public sealed record PendingToolApproval(
 
 public static class ToolInvocationPolicyEnforcer
 {
-    public static bool RequiresApproval(ToolDefinition definition) =>
-        definition.InvocationPolicy == ToolInvocationPolicy.Ask || definition.RequiresApproval;
+    public static bool RequiresApproval(ToolDefinition definition, ToolCallArguments? arguments = null)
+    {
+        if (IsApprovalExemptAction(definition.Name, arguments))
+        {
+            return false;
+        }
+
+        return definition.InvocationPolicy == ToolInvocationPolicy.Ask || definition.RequiresApproval;
+    }
+
+    /// <summary>
+    /// <c>execute_command</c> await/kill only control an already-approved background process.
+    /// </summary>
+    public static bool IsApprovalExemptAction(string toolName, ToolCallArguments? arguments)
+    {
+        if (!string.Equals(toolName, "execute_command", StringComparison.OrdinalIgnoreCase)
+            || arguments is null)
+        {
+            return false;
+        }
+
+        var action = arguments.GetString("action")?.Trim();
+        return string.Equals(action, "await", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "kill", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static ToolResult? TryBlockInvocation(
         ToolDefinition definition,
         ToolApprovalDecision approvalDecision = ToolApprovalDecision.None,
-        PendingToolApproval? pendingApproval = null)
+        PendingToolApproval? pendingApproval = null,
+        ToolCallArguments? arguments = null)
     {
         if (definition.InvocationPolicy == ToolInvocationPolicy.Deny)
         {
@@ -51,7 +75,7 @@ public static class ToolInvocationPolicyEnforcer
                     $"Do not call `{definition.Name}`; choose an allowed alternative."));
         }
 
-        if (!RequiresApproval(definition))
+        if (!RequiresApproval(definition, arguments))
         {
             return null;
         }
@@ -87,7 +111,7 @@ public static class ToolInvocationPolicyEnforcer
 
     public static PendingToolApproval? TryCreatePendingApproval(AgentToolCall toolCall, ToolDefinition definition)
     {
-        if (definition.InvocationPolicy != ToolInvocationPolicy.Ask && !definition.RequiresApproval)
+        if (!RequiresApproval(definition, toolCall.Arguments))
         {
             return null;
         }

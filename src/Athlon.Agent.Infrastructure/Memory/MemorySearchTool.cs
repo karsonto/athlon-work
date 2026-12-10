@@ -19,7 +19,7 @@ public sealed class MemorySearchTool(ILongTermMemory longTermMemory)
     public ToolDefinition Definition => new(
         Name: "memory_search",
         Description:
-        "Search durable facts for this workspace session (MEMORY.md and daily memory files): preferences, people, stable decisions, and deadlines. The live task skeleton (goal, failed paths, next step) is not in these files; read it with session_note_read.",
+        "Search durable facts for this workspace session (MEMORY.md and daily memory files): preferences, people, stable decisions, and deadlines. The live task skeleton (goal, failed paths, next step) is not in these files; read it with session action=read_note.",
         ToolSchema.Object()
             .String("query", "Keywords to search for in memory files", required: true, minLength: 1)
             .Build());

@@ -79,10 +79,11 @@ public static class ToolDescriptions
         + $"Matching is case-insensitive. Returns up to {maxMatches} matches.";
 
     public static string ExecuteCommandLocal(int defaultBlockUntilMs, int defaultTimeoutSeconds, int maxTimeoutSeconds) =>
-        "Execute a shell command (user approval required). On Windows use cmd.exe semantics, not PowerShell. "
-        + "Console I/O prefers UTF-8 (chcp 65001) and normalizes captured output to UTF-8. "
+        "Run or control a shell command (user approval required for action=run). On Windows use cmd.exe semantics, not PowerShell. "
+        + "action=run (default): start a command; Console I/O prefers UTF-8 (chcp 65001). "
         + $"block_until_ms (default {defaultBlockUntilMs}, 0 = return as soon as the process starts) only returns control. "
-        + "A still-running process stays in the background until it exits, timeout, or background_command action=kill. "
+        + "A still-running process stays in the background until it exits, timeout, or execute_command action=kill. "
+        + "action=await: wait/read status for a background command_id; action=kill: stop it. "
         + $"Default timeout {defaultTimeoutSeconds}s (max {maxTimeoutSeconds}s) stops the process; it does not end the agent turn.";
 
     public static string ExecuteCommandSandbox(int defaultTimeoutSeconds, int maxTimeoutSeconds) =>

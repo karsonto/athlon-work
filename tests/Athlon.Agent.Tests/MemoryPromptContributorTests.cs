@@ -39,7 +39,7 @@ public sealed class MemoryPromptContributorTests
 
         var text = builder.ToString();
         Assert.Contains("## Long-Term Memory", text, StringComparison.Ordinal);
-        Assert.Contains("memory_search / memory_get", text, StringComparison.Ordinal);
+        Assert.Contains("memory action=search/get", text, StringComparison.Ordinal);
         Assert.Contains(new string('x', 20), text, StringComparison.Ordinal);
         Assert.DoesNotContain(new string('x', 21), text, StringComparison.Ordinal);
     }
@@ -78,7 +78,7 @@ public sealed class MemoryPromptContributorTests
         var result = MemoryPromptContributor.ResolveInlineContent(content, MemoryInlinePromptMode.Full, maxFullChars: 50);
 
         Assert.StartsWith(new string('a', 50), result, StringComparison.Ordinal);
-        Assert.Contains("memory_get", result, StringComparison.Ordinal);
+        Assert.Contains("memory action=get", result, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class MemoryPromptContributorTests
 
         Assert.StartsWith(new string('b', 40), result, StringComparison.Ordinal);
         Assert.Contains("...(truncated", result, StringComparison.Ordinal);
-        Assert.Contains("memory_get", result, StringComparison.Ordinal);
+        Assert.Contains("memory action=get", result, StringComparison.Ordinal);
     }
 
     private static MemoryPromptContributor CreateContributor(string memoryContent, bool hasWorkspace, AppSettings settings)
