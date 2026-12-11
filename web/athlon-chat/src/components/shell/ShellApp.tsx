@@ -3,9 +3,11 @@ import { App } from "../../App";
 import { ipcClient } from "../../protocol/ipc";
 import { composerStore } from "../../state/composerStore";
 import { layoutStore, type LayoutStateSnapshot } from "../../state/layoutStore";
+import { editorStore } from "../../state/editorStore";
 import { sidebarStore } from "../../state/sidebarStore";
 import { workspaceStore } from "../../state/workspaceStore";
 import { ComposerDock } from "../composer/ComposerDock";
+import { EditorPane } from "../editor/EditorPane";
 import { NavigationSidebar } from "../sidebar/NavigationSidebar";
 import { WorkspacePane } from "../workspace/WorkspacePane";
 import { ShellLayout } from "./ShellLayout";
@@ -20,6 +22,7 @@ export function ShellApp() {
   const sidebar = useSyncExternalStore(sidebarStore.subscribe, sidebarStore.getSnapshot, sidebarStore.getSnapshot);
   const workspace = useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot, workspaceStore.getSnapshot);
   const composer = useSyncExternalStore(composerStore.subscribe, composerStore.getSnapshot, composerStore.getSnapshot);
+  const editor = useSyncExternalStore(editorStore.subscribe, editorStore.getSnapshot, editorStore.getSnapshot);
 
   useEffect(() => {
     void ipcClient
@@ -46,10 +49,21 @@ export function ShellApp() {
     <WorkspacePane />
   );
 
+  const chatNode = editor.hasOpenTabs ? (
+    <div className="shell-chat-with-editor">
+      <div className="shell-chat-column">
+        <App />
+      </div>
+      <EditorPane />
+    </div>
+  ) : (
+    <App />
+  );
+
   return (
     <ShellLayout
       sidebar={<NavigationSidebar />}
-      chat={<App />}
+      chat={chatNode}
       workspace={workspaceNode}
       sidebarVisible={layout.sidebarVisible && sidebar.isNavigationSidebarVisible !== false}
       sidebarWidth={layout.sidebarWidth}

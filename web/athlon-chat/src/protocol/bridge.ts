@@ -10,6 +10,7 @@ import { composerStore, type ComposerStateSnapshot } from "../state/composerStor
 import { sidebarStore, type SidebarStateSnapshot } from "../state/sidebarStore";
 import { workspaceStore, type WorkspaceStateSnapshot } from "../state/workspaceStore";
 import { layoutStore, type LayoutStateSnapshot } from "../state/layoutStore";
+import { editorStore, type EditorStateSnapshot } from "../state/editorStore";
 
 declare global {
   interface Window {
@@ -88,6 +89,8 @@ function dispatchHostMessage(data: Record<string, unknown>) {
       workspaceStore.applyPatch(patch.version || 0, patch.state as Partial<WorkspaceStateSnapshot>);
     } else if (patch.topic === "layout" && patch.state && typeof patch.state === "object") {
       layoutStore.applyPatch(patch.version || 0, patch.state as Partial<LayoutStateSnapshot>);
+    } else if (patch.topic === "editor" && patch.state && typeof patch.state === "object") {
+      editorStore.applyPatch(patch.version || 0, patch.state as Partial<EditorStateSnapshot>);
     }
     return;
   }

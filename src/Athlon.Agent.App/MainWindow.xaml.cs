@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private SidebarBridgeHandler? _sidebarBridge;
     private WorkspaceBridgeHandler? _workspaceBridge;
     private ShellLayoutBridgeHandler? _layoutBridge;
+    private EditorBridgeHandler? _editorBridge;
 
     public MainWindow(
         MainShellViewModel viewModel,
@@ -107,6 +108,12 @@ public partial class MainWindow : Window
             _viewModel,
             Dispatcher);
         _layoutBridge.NativeSlotChanged += OnNativeSlotChanged;
+        _editorBridge = new EditorBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
 
         _viewModel.AttachChatView(UnifiedShellWebView);
         RegisterChatScrollService(UnifiedShellWebView);
@@ -120,6 +127,7 @@ public partial class MainWindow : Window
         _sidebarBridge?.SchedulePushState();
         _workspaceBridge?.SchedulePushState();
         _layoutBridge?.SchedulePushState();
+        _editorBridge?.SchedulePushState();
     }
 
     private void OnNativeSlotChanged(object? sender, NativeSlotRect rect)
@@ -252,6 +260,8 @@ public partial class MainWindow : Window
             _layoutBridge = null;
         }
 
+        _editorBridge?.Dispose();
+        _editorBridge = null;
         _workspaceBridge?.Dispose();
         _workspaceBridge = null;
         _sidebarBridge?.Dispose();
