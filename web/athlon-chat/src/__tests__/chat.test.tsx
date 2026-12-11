@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TimelineStore } from "../state/timelineStore";
+import { consolidateTurnActivities } from "../App";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { TurnActivityCard } from "../components/TurnActivityCard";
 import { ToolCallCard } from "../components/ToolCallCard";
@@ -177,6 +178,69 @@ describe("TurnActivityCard", () => {
     // Succeeded item omits status badge; failed item keeps status badge
     expect(screen.queryByText("Succeeded")).not.toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("consolidates multiple TURN_ACTIVITY folds within one turn into a single card", () => {
+    const store = new TimelineStore();
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u1", text: "first turn", seq: 10 },
+          {
+            type: "TURN_ACTIVITY",
+            entryId: "activity:u1:0",
+            seq: 20,
+            exploredFileCount: 1,
+            durationMs: 12000,
+            items: [{ kind: "read", verb: "Read", detail: "a.ts", toolCallId: "t1" }],
+          },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a1", markdown: "Step 1", seq: 30 },
+          {
+            type: "TURN_ACTIVITY",
+            entryId: "activity:u1:1",
+            seq: 40,
+            commandCount: 1,
+            durationMs: 18000,
+            items: [{ kind: "command", verb: "Ran", detail: "test", command: "npm test", toolCallId: "t2" }],
+          },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a2", markdown: "Done", seq: 50 },
+          { type: "USER_MESSAGE", messageId: "u2", text: "second turn", seq: 60 },
+          {
+            type: "TURN_ACTIVITY",
+            entryId: "activity:u2:0",
+            seq: 70,
+            searchCount: 1,
+            durationMs: 5000,
+            items: [{ kind: "searched", verb: "Searched", detail: "foo", toolCallId: "t3" }],
+          },
+        ],
+      },
+      () => {}
+    );
+
+    const consolidated = consolidateTurnActivities(store.getSnapshot().entries);
+    expect(consolidated.map((e) => e.kind)).toEqual([
+      "user",
+      "turnActivity",
+      "assistant",
+      "assistant",
+      "user",
+      "turnActivity",
+    ]);
+
+    const firstTurnActivity = consolidated[1] as TurnActivityEntry;
+    expect(firstTurnActivity.items).toHaveLength(2);
+    expect(firstTurnActivity.durationMs).toBe(30000);
+    expect(firstTurnActivity.exploredFileCount).toBe(1);
+    expect(firstTurnActivity.commandCount).toBe(1);
+
+    const secondTurnActivity = consolidated[5] as TurnActivityEntry;
+    expect(secondTurnActivity.items).toHaveLength(1);
+    expect(secondTurnActivity.durationMs).toBe(5000);
   });
 });
 

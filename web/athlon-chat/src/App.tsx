@@ -1,7 +1,7 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { timelineStore } from "./state/timelineStore";
 import { postToHost } from "./protocol/bridge";
-import { type TimelineEntry } from "./protocol/types";
+import { type TimelineEntry, type TurnActivityEntry, type TurnActivityItem } from "./protocol/types";
 import { t } from "./utils/i18n";
 import { UserMessageRow } from "./components/UserMessageRow";
 import { AssistantMessageRow } from "./components/AssistantMessageRow";
@@ -11,6 +11,73 @@ import { ToolCallCard } from "./components/ToolCallCard";
 import { PlanClarifyCard, PlanReadyCard } from "./components/PlanCards";
 import { CompactionCard } from "./components/CompactionCard";
 import { ImageLightbox } from "./components/ImageLightbox";
+
+function mergeActivityItems(
+  base: TurnActivityItem[],
+  incoming: TurnActivityItem[]
+): TurnActivityItem[] {
+  const result = [...base];
+  const indexByToolCallId = new Map<string, number>();
+  result.forEach((item, idx) => {
+    if (item.toolCallId) indexByToolCallId.set(item.toolCallId, idx);
+  });
+
+  for (const item of incoming) {
+    if (item.toolCallId && indexByToolCallId.has(item.toolCallId)) {
+      const idx = indexByToolCallId.get(item.toolCallId)!;
+      const prev = result[idx];
+      result[idx] = !item.body && prev.body ? { ...item, body: prev.body } : item;
+    } else {
+      if (item.toolCallId) indexByToolCallId.set(item.toolCallId, result.length);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+/**
+ * Consolidates multiple TURN_ACTIVITY folds within the same turn (between user/compaction
+ * boundaries) into a single TurnActivityEntry at the first fold's slot so "N tools used"
+ * and "Worked for Xs" only appear once per turn.
+ */
+export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEntry[] {
+  const out: TimelineEntry[] = [];
+  let activeTurnActivityIndex = -1;
+
+  for (const entry of entries) {
+    if (entry.kind === "user" || entry.kind === "compaction") {
+      activeTurnActivityIndex = -1;
+      out.push(entry);
+      continue;
+    }
+
+    if (entry.kind === "turnActivity") {
+      if (activeTurnActivityIndex === -1) {
+        activeTurnActivityIndex = out.length;
+        out.push(entry);
+      } else {
+        const prev = out[activeTurnActivityIndex] as TurnActivityEntry;
+        out[activeTurnActivityIndex] = {
+          ...prev,
+          items: mergeActivityItems(prev.items, entry.items),
+          editedFileCount: prev.editedFileCount + entry.editedFileCount,
+          exploredFileCount: prev.exploredFileCount + entry.exploredFileCount,
+          searchCount: prev.searchCount + entry.searchCount,
+          commandCount: prev.commandCount + entry.commandCount,
+          thoughtCount: prev.thoughtCount + entry.thoughtCount,
+          totalAdded: prev.totalAdded + entry.totalAdded,
+          totalRemoved: prev.totalRemoved + entry.totalRemoved,
+          durationMs: prev.durationMs + entry.durationMs,
+        };
+      }
+      continue;
+    }
+
+    out.push(entry);
+  }
+
+  return out;
+}
 
 function renderEntry(
   entry: TimelineEntry,
@@ -62,6 +129,10 @@ export function App() {
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const displayEntries = useMemo(
+    () => consolidateTurnActivities(state.entries),
+    [state.entries]
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -113,7 +184,7 @@ export function App() {
               </button>
             </div>
           ) : null}
-          {state.entries.map((entry) =>
+          {displayEntries.map((entry) =>
             renderEntry(
               entry,
               state.ttsEnabled,
