@@ -985,7 +985,7 @@ public sealed class FilesChangedBubbleTests
                     "ToolCallId: c1",
                     "Tool `execute_command` succeeded.",
                     "",
-                    "Arguments: description = 查看工作目录结构, command = ls -la /repo",
+                    "Arguments: description = 查看工作目录结构; command = ls -la /repo",
                     "Summary: Command succeeded",
                     "",
                     "total 16")))
