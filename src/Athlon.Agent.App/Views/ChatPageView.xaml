@@ -1,459 +1,78 @@
 <UserControl x:Class="Athlon.Agent.App.Views.ChatPageView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:app="clr-namespace:Athlon.Agent.App"
              xmlns:behaviors="clr-namespace:Athlon.Agent.App.Behaviors"
              xmlns:controls="clr-namespace:Athlon.Agent.App.Controls"
              xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
-             xmlns:vm="clr-namespace:Athlon.Agent.App.ViewModels"
              xmlns:loc="clr-namespace:Athlon.Agent.App.Localization"
-             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-             xmlns:harness="clr-namespace:Athlon.Agent.Core.Harness;assembly=Athlon.Agent.Core">
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
     <Grid Background="{DynamicResource Brush.ChatBackground}" ClipToBounds="True">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition x:Name="EditorPaneColumn" Width="0" MinWidth="0" MaxWidth="1200" />
-                </Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="EditorPaneColumn" Width="0" MinWidth="0" MaxWidth="1200" />
+        </Grid.ColumnDefinitions>
 
-                <Grid Grid.Column="0" ClipToBounds="True">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="{x:Static app:AppLayoutMetrics.PanelHeaderRowHeight}" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="0" />
-                    <RowDefinition x:Name="ComposerRow"
-                                   Height="Auto"
-                                   MinHeight="0"
-                                   MaxHeight="420" />
-                </Grid.RowDefinitions>
+        <!-- Full-height React WebView (header + timeline + composer + empty hero) -->
+        <Grid Grid.Column="0"
+              ClipToBounds="True"
+              Background="{DynamicResource Brush.ChatBackground}">
+            <controls:WebChatView x:Name="ChatWebView"
+                                  Margin="0"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Stretch"
+                                  ClipToBounds="True"
+                                  Background="{DynamicResource Brush.ChatBackground}" />
 
-                <!-- Chat header：无底边线；空对话不显示会话标题 -->
-                <Border Grid.Row="0"
-                        Height="{x:Static app:AppLayoutMetrics.PanelHeaderHeight}"
-                        Background="{DynamicResource Brush.ChatBackground}"
-                        BorderThickness="0">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Padding" Value="24,0" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsNavigationSidebarVisible}" Value="False">
-                                    <Setter Property="Padding" Value="48,0,24,0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <Grid VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding CurrentSessionTitle}"
-                                   Foreground="{DynamicResource Brush.TextSecondary}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource AppTextTitle}">
-                                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center">
-                            <Button Command="{Binding ToggleThemeCommand}"
-                                    ToolTip="{Binding ThemeToggleToolTip}"
-                                    Style="{StaticResource HeaderIconButtonStyle}"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="{Binding ThemeToggleToolTip}">
-                                <materialDesign:PackIcon Style="{StaticResource ThemeTogglePackIconStyle}" />
-                            </Button>
-                            <Button Command="{Binding ToggleContextSidebarCommand}"
-                                    Style="{StaticResource RightSidebarToggleButtonStyle}"
-                                    Margin="6,0,0,0"
-                                    VerticalAlignment="Center"
-                                    ToolTip="{Binding ContextSidebarToggleToolTip}">
-                                <controls:RightSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
-                                                                 IsPanelOpen="{Binding IsContextSidebarVisible}" />
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <Grid Grid.Row="1"
-                      Grid.Column="0"
-                      ClipToBounds="True"
-                      Background="{DynamicResource Brush.ChatBackground}">
-                <!-- WebView2：空会话时缩到角落，避免 HWND airspace 盖住居中 Composer；勿 Collapsed -->
-                <controls:WebChatView x:Name="ChatWebView"
-                                      Margin="0"
-                                      ClipToBounds="True">
-                    <controls:WebChatView.Style>
-                        <Style TargetType="controls:WebChatView">
-                            <Setter Property="HorizontalAlignment" Value="Stretch" />
-                            <Setter Property="VerticalAlignment" Value="Stretch" />
-                            <Setter Property="Opacity" Value="1" />
-                            <Setter Property="IsHitTestVisible" Value="True" />
-                            <!-- Opaque themed base even before CoreWebView2 exists, so the reused
-                                 WebView never flashes white while a switch clears/rebuilds it. -->
-                            <Setter Property="Background" Value="{DynamicResource Brush.ChatBackground}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                    <Setter Property="HorizontalAlignment" Value="Left" />
-                                    <Setter Property="VerticalAlignment" Value="Top" />
-                                    <Setter Property="Width" Value="2" />
-                                    <Setter Property="Height" Value="2" />
-                                    <Setter Property="Opacity" Value="0" />
-                                    <Setter Property="IsHitTestVisible" Value="False" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </controls:WebChatView.Style>
-                </controls:WebChatView>
-
-                <!-- Loading indicator -->
-                <StackPanel HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            IsHitTestVisible="False"
-                            Panel.ZIndex="2">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsLoadingSession}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <materialDesign:PackIcon Kind="Loading"
-                                             Width="28"
-                                             Height="28"
-                                             HorizontalAlignment="Center"
-                                             Foreground="{DynamicResource Brush.SubtleText}"
-                                             Margin="0,0,0,12" />
-                    <TextBlock Text="{loc:Localize Key=Chat_LoadingConversation}"
-                               FontSize="13"
-                               Foreground="{DynamicResource Brush.SubtleText}"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
-                </Grid>
-                <GridSplitter x:Name="ComposerSplitter"
-                              Grid.Row="2"
-                              Style="{StaticResource LayoutRowSplitterStyle}"
-                              ResizeDirection="Rows"
-                              ResizeBehavior="PreviousAndNext"
-                              Visibility="Collapsed"
-                              IsEnabled="False"
-                              Panel.ZIndex="2">
-                    <i:Interaction.Behaviors>
-                        <behaviors:GridSplitterLayoutBehavior Kind="Composer" />
-                    </i:Interaction.Behaviors>
-                </GridSplitter>
-
-            <!-- Composer：无消息时居中（产品空状态），有消息时贴底；False 以免裁切卡片软阴影 -->
-            <Border Panel.ZIndex="20"
-                    ClipToBounds="False">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource ComposerOuterBorderStyle}">
-                        <Setter Property="Grid.Row" Value="3" />
-                        <Setter Property="VerticalAlignment" Value="Stretch" />
+            <!-- Loading indicator -->
+            <StackPanel HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="2">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                <Setter Property="Grid.Row" Value="1" />
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Padding" Value="6,12,6,24" />
-                                <Setter Property="Margin" Value="0,-56,0,0" />
+                            <DataTrigger Binding="{Binding IsLoadingSession}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="0.75*" MinWidth="12" />
-                        <ColumnDefinition Width="8.5*"
-                                          MaxWidth="{x:Static app:AppLayoutMetrics.ComposerMaxContentWidth}" />
-                        <ColumnDefinition Width="0.75*" MinWidth="12" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.Style>
-                        <Style TargetType="Grid">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                    <Setter Property="Margin" Value="40,0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Grid.Style>
-                <Grid Grid.Column="1">
-                    <Grid.Style>
-                        <Style TargetType="Grid">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                    <Setter Property="MaxWidth" Value="{x:Static app:AppLayoutMetrics.ComposerEmptyMaxContentWidth}" />
-                                    <Setter Property="HorizontalAlignment" Value="Stretch" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Grid.Style>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                </StackPanel.Style>
+                <materialDesign:PackIcon Kind="Loading"
+                                         Width="28"
+                                         Height="28"
+                                         HorizontalAlignment="Center"
+                                         Foreground="{DynamicResource Brush.SubtleText}"
+                                         Margin="0,0,0,12" />
+                <TextBlock Text="{loc:Localize Key=Chat_LoadingConversation}"
+                           FontSize="13"
+                           Foreground="{DynamicResource Brush.SubtleText}"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+        </Grid>
 
-                    <StackPanel Grid.Row="0"
-                                HorizontalAlignment="Center"
-                                Style="{StaticResource ComposerEmptyHeroStyle}">
-                        <TextBlock Text="{Binding ChatWelcomeTitle}"
-                                   Style="{StaticResource ComposerWelcomeTitleStyle}" />
-                        <TextBlock Text="{Binding ChatWelcomeDescription}"
-                                   Style="{StaticResource ComposerWelcomeDescriptionStyle}" />
-                    </StackPanel>
+        <!-- Splitter on the chat column's trailing edge (star | fixed), same pattern as left-pane editor. -->
+        <GridSplitter x:Name="EditorChatSplitter"
+                      Grid.Column="0"
+                      Style="{StaticResource LayoutColumnSplitterStyle}"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="CurrentAndNext"
+                      Panel.ZIndex="6"
+                      IsHitTestVisible="True"
+                      Visibility="Collapsed">
+            <i:Interaction.Behaviors>
+                <behaviors:GridSplitterLayoutBehavior Kind="EditorPane" />
+            </i:Interaction.Behaviors>
+        </GridSplitter>
 
-                    <Grid Grid.Row="1"
-                          Margin="2,4"
-                          HorizontalAlignment="Stretch">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Margin="10,0,10,6"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource Brush.SubtleText}"
-                                   Text="{Binding StatusFeedback.ComposerStatusText}"
-                                   TextWrapping="Wrap">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding StatusFeedback.IsComposerStatusVisible}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <StackPanel Grid.Row="1"
-                                    Orientation="Horizontal"
-                                    Margin="8,0,8,6"
-                                    HorizontalAlignment="Left">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsWorkspaceMaximized}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <Button x:Name="RunOnButton"
-                                    Click="RunOnButton_OnClick"
-                                    ToolTip="{loc:Localize Key=Shell_RunOn}"
-                                    Style="{StaticResource ComposerWorkspaceSelectorStyle}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding RunOnDisplayName}"
-                                               FontSize="12"
-                                               MaxWidth="220"
-                                               TextTrimming="CharacterEllipsis"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text=" ▾"
-                                               FontSize="10"
-                                               Margin="2,0,0,0"
-                                               Foreground="{DynamicResource Brush.SubtleText}"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="ToolAccessButton"
-                                    Click="ToolAccessButton_OnClick"
-                                    Margin="10,0,0,0"
-                                    ToolTip="{loc:Localize Key=Composer_ToolAccessTooltip}"
-                                    Style="{StaticResource ComposerWorkspaceSelectorStyle}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding ToolAccessDisplayName}"
-                                               FontSize="12"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text=" ▾"
-                                               FontSize="10"
-                                               Margin="2,0,0,0"
-                                               Foreground="{DynamicResource Brush.SubtleText}"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
-                        <StackPanel Grid.Row="2">
-                            <controls:DebugActionBar DataContext="{Binding DebugBar}" />
-                            <controls:PlanActionBar DataContext="{Binding PlanBar}" />
-                            <controls:QuestionBar DataContext="{Binding QuestionBar}" />
-                        </StackPanel>
-                        <Grid Grid.Row="3">
-                        <Border Style="{StaticResource ComposerInputShadowStyle}" />
-                        <Border x:Name="ComposerInputWrapper"
-                                HorizontalAlignment="Stretch"
-                                AllowDrop="True"
-                                DragOver="ComposerInputWrapper_OnDragOver"
-                                Drop="ComposerInputWrapper_OnDrop">
-                        <Border.Style>
-                            <Style TargetType="Border" BasedOn="{StaticResource ComposerInputWrapperStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsWorkspaceMaximized}" Value="True">
-                                        <Setter Property="IsHitTestVisible" Value="False" />
-                                        <Setter Property="Opacity" Value="0" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <controls:ComposerAttachmentChipsControl Grid.Row="0" />
-
-                            <!-- Docked: + | text | actions；空状态：上文本、下工具栏（图2比例） -->
-                            <Grid Grid.Row="1" Style="{StaticResource ComposerBodyGridStyle}">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <controls:ComposerPlusMenuControl Style="{StaticResource ComposerPlusMenuHostStyle}" />
-
-                                <controls:ComposerInputControl x:Name="ComposerInput">
-                                    <controls:ComposerInputControl.Style>
-                                        <Style TargetType="controls:ComposerInputControl">
-                                            <Setter Property="Grid.Row" Value="0" />
-                                            <Setter Property="Grid.Column" Value="1" />
-                                            <Setter Property="VerticalAlignment" Value="Center" />
-                                            <Setter Property="Margin" Value="0,0,8,0" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                                    <Setter Property="Grid.Column" Value="0" />
-                                                    <Setter Property="Grid.ColumnSpan" Value="3" />
-                                                    <Setter Property="VerticalAlignment" Value="Stretch" />
-                                                    <Setter Property="Margin" Value="0,0,0,4" />
-                                                    <Setter Property="MinHeight" Value="{x:Static app:AppLayoutMetrics.ComposerEmptyTextMinHeight}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </controls:ComposerInputControl.Style>
-                                </controls:ComposerInputControl>
-
-                                <StackPanel Orientation="Horizontal">
-                                    <StackPanel.Style>
-                                        <Style TargetType="StackPanel">
-                                            <Setter Property="Grid.Row" Value="0" />
-                                            <Setter Property="Grid.Column" Value="2" />
-                                            <Setter Property="VerticalAlignment" Value="Center" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsComposerMultiLine}" Value="True">
-                                                    <Setter Property="VerticalAlignment" Value="Bottom" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding HasChatMessages}" Value="False">
-                                                    <Setter Property="Grid.Row" Value="1" />
-                                                    <Setter Property="VerticalAlignment" Value="Center" />
-                                                    <Setter Property="Margin" Value="0,10,0,0" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </StackPanel.Style>
-                                    <controls:ComposerContextMeterControl DataContext="{Binding ContextOccupancy}"
-                                                                          VerticalAlignment="Center" />
-                                    <controls:ComposerModePicker VerticalAlignment="Center" />
-                                    <Button Command="{Binding StopCommand}"
-                                            ToolTip="{loc:Localize Key=Chat_PauseReplyTooltip}"
-                                            Margin="0,0,8,0">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource DangerCircleButtonStyle}">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsComposerStopVisible}" Value="True">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                        <materialDesign:PackIcon Kind="Stop"
-                                                                 Width="12"
-                                                                 Height="12"
-                                                                 Foreground="{DynamicResource Brush.OnSuccess}" />
-                                    </Button>
-                                    <Border x:Name="SendButton"
-                                            ToolTip="{Binding SendButtonToolTip}"
-                                            MouseLeftButtonDown="SendButton_OnMouseLeftButtonDown"
-                                            MouseLeftButtonUp="SendButton_OnMouseLeftButtonUp"
-                                            LostMouseCapture="SendButton_OnLostMouseCapture">
-                                        <Border.Style>
-                                            <Style TargetType="Border" BasedOn="{StaticResource ComposerSendHostStyle}">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsCompacting}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsReadingAttachments}" Value="True">
-                                                        <Setter Property="Opacity" Value="0.45" />
-                                                        <Setter Property="IsHitTestVisible" Value="False" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsSpeechListening}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentActive}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <materialDesign:PackIcon Kind="ArrowUp"
-                                                                 Width="14"
-                                                                 Height="14"
-                                                                 Foreground="{DynamicResource Brush.OnSuccess}"
-                                                                 HorizontalAlignment="Center"
-                                                                 VerticalAlignment="Center" />
-                                    </Border>
-                                </StackPanel>
-                            </Grid>
-
-                            <controls:ComposerKnowledgeChipsControl Grid.Row="2" />
-                        </Grid>
-                        </Border>
-                        </Grid>
-                    </Grid>
-                </Grid>
-                </Grid>
-            </Border>
-
-                </Grid>
-
-                <!-- Splitter on the chat column's trailing edge (star | fixed), same pattern as left-pane editor. -->
-                <GridSplitter x:Name="EditorChatSplitter"
-                              Grid.Column="0"
-                              Style="{StaticResource LayoutColumnSplitterStyle}"
-                              ResizeDirection="Columns"
-                              ResizeBehavior="CurrentAndNext"
-                              Panel.ZIndex="6"
-                              IsHitTestVisible="True"
-                              Visibility="Collapsed">
-                    <i:Interaction.Behaviors>
-                        <behaviors:GridSplitterLayoutBehavior Kind="EditorPane" />
-                    </i:Interaction.Behaviors>
-                </GridSplitter>
-
-                <Border x:Name="EditorPaneHost"
-                        Grid.Column="1"
-                        Background="{DynamicResource Brush.AppBackground}"
-                        BorderThickness="0"
-                        Visibility="Collapsed">
-                    <Grid>
-                        <controls:FileEditorView DataContext="{Binding FileEditor}" />
-                    </Grid>
-                </Border>
+        <Border x:Name="EditorPaneHost"
+                Grid.Column="1"
+                Background="{DynamicResource Brush.AppBackground}"
+                BorderThickness="0"
+                Visibility="Collapsed">
+            <Grid>
+                <controls:FileEditorView DataContext="{Binding FileEditor}" />
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

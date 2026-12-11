@@ -13,10 +13,12 @@ public sealed class ChatHtmlBuilder
     public string BuildShellHtml(
         string? ssoDisplayName = null,
         bool ttsEnabled = false,
-        bool atomicReplay = true)
+        bool atomicReplay = true,
+        string viewMode = "chat")
     {
         var assets = ChatMarkdownAssets.VirtualBaseUrl;
         var cache = ChatMarkdownAssets.AssetCacheQuery;
+        var modeLiteral = JsonSerializer.Serialize(string.IsNullOrWhiteSpace(viewMode) ? "chat" : viewMode);
         return "<!DOCTYPE html><html><head>" +
             "<meta charset=\"utf-8\"/>" +
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\"/>" +
@@ -25,6 +27,7 @@ public sealed class ChatHtmlBuilder
             "<style id=\"chat-code-syntax\">" + GetCodeSyntaxOverrideStyles() + "</style>" +
             $"<link rel=\"stylesheet\" href=\"{assets}chat-app.css{cache}\"/>" +
             "</head><body><div id=\"chat-root\"></div>" +
+            $"<script>window.__chatView={modeLiteral};</script>" +
             "<script>" + BuildI18nBootstrapScript() + "</script>" +
             "<script>" + BuildAssetConfigScript(atomicReplay) + "</script>" +
             "<script>" + BuildTtsConfigScript(ttsEnabled) + "</script>" +

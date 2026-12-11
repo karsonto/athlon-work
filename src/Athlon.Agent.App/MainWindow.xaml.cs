@@ -118,7 +118,6 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
         if (_viewModel.CurrentPageView is ChatPageView chatPage)
         {
             _layoutBinder.BindChatSurface(chatPage);
-            ((IChatLayoutSurface)chatPage).ComposerInput.ClipboardImageReader = _clipboardImageReader;
             _layoutBinder.ApplyAll();
             ChatWebView.InitializationFailed += OnChatWebViewInitializationFailed;
             ChatWebView.ScriptExecutionFailed += OnChatWebViewScriptExecutionFailed;
@@ -270,7 +269,6 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
             if (_viewModel.CurrentPageView is ChatPageView chatPage)
             {
                 _layoutBinder.BindChatSurface(chatPage);
-                ((IChatLayoutSurface)chatPage).ComposerInput.ClipboardImageReader = _clipboardImageReader;
                 _layoutBinder.ApplyEditorPane();
                 _layoutBinder.ApplyComposer();
                 ((IChatLayoutSurface)chatPage).ChatWebView.InitializationFailed += OnChatWebViewInitializationFailed;

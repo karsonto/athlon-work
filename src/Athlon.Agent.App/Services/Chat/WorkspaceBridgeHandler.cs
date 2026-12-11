@@ -1,0 +1,392 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Text.Json;
+using System.Windows.Threading;
+using Athlon.Agent.App.Resources;
+using Athlon.Agent.App.Themes;
+using Athlon.Agent.App.ViewModels;
+
+namespace Athlon.Agent.App.Services.Chat;
+
+/// <summary>
+/// Connects the React Workspace Pane WebView to <see cref="WorkspacePaneViewModel"/> and
+/// <see cref="ContextSidebarViewModel"/> (Files, Changes, Skills, launcher, tab bar), while
+/// Terminal and Browser tabs remain natively hosted in WPF WebView2 slots.
+/// </summary>
+public sealed class WorkspaceBridgeHandler : IDisposable
+{
+    private readonly WebBridgeDispatcher _bridge;
+    private readonly Func<string, Task> _postJson;
+    private readonly Func<bool> _isReady;
+    private readonly MainShellViewModel _shell;
+    private readonly Dispatcher _dispatcher;
+
+    private long _stateVersion;
+    private bool _pushScheduled;
+    private bool _disposed;
+
+    public WorkspaceBridgeHandler(
+        WebBridgeDispatcher bridge,
+        Func<string, Task> postJson,
+        Func<bool> isReady,
+        MainShellViewModel shell,
+        Dispatcher dispatcher)
+    {
+        _bridge = bridge;
+        _postJson = postJson;
+        _isReady = isReady;
+        _shell = shell;
+        _dispatcher = dispatcher;
+
+        RegisterMethods(_bridge);
+        SubscribeHostEvents();
+
+        if (_isReady())
+        {
+            SchedulePushState();
+        }
+    }
+
+    private void RegisterMethods(WebBridgeDispatcher bridge)
+    {
+        bridge.RegisterSync("workspace.getState", _ => BuildStateSnapshot());
+
+        bridge.RegisterSync("workspace.selectTab", parameters =>
+        {
+            var id = GetString(parameters, "id");
+            var tab = _shell.WorkspacePane.Tabs.FirstOrDefault(t =>
+                string.Equals(t.Id.ToString(), id, StringComparison.OrdinalIgnoreCase));
+            if (tab is not null)
+            {
+                _shell.WorkspacePane.ActiveTab = tab;
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.closeTab", parameters =>
+        {
+            var id = GetString(parameters, "id");
+            var tab = _shell.WorkspacePane.Tabs.FirstOrDefault(t =>
+                string.Equals(t.Id.ToString(), id, StringComparison.OrdinalIgnoreCase));
+            if (tab is not null && _shell.WorkspacePane.CloseTabCommand.CanExecute(tab))
+            {
+                _shell.WorkspacePane.CloseTabCommand.Execute(tab);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.openTab", async parameters =>
+        {
+            var kind = GetString(parameters, "kind")?.ToLowerInvariant();
+            switch (kind)
+            {
+                case "files" when _shell.WorkspacePane.AddFilesTabCommand.CanExecute(null):
+                    _shell.WorkspacePane.AddFilesTabCommand.Execute(null);
+                    break;
+                case "skills" when _shell.WorkspacePane.AddSkillsTabCommand.CanExecute(null):
+                    _shell.WorkspacePane.AddSkillsTabCommand.Execute(null);
+                    break;
+                case "browser" when _shell.WorkspacePane.AddBrowserTabCommand.CanExecute(null):
+                    _shell.WorkspacePane.AddBrowserTabCommand.Execute(null);
+                    break;
+                case "terminal" when _shell.WorkspacePane.AddTerminalTabCommand.CanExecute(null):
+                    await _shell.WorkspacePane.AddTerminalTabCommand.ExecuteAsync(null).ConfigureAwait(true);
+                    break;
+                case "changes" when _shell.OpenChangesWorkspaceTabCommand.CanExecute(null):
+                    _shell.OpenChangesWorkspaceTabCommand.Execute(null);
+                    break;
+                case "computeruse" when _shell.StartComputerUseOverlayCommand.CanExecute(null):
+                    _shell.StartComputerUseOverlayCommand.Execute(null);
+                    break;
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.toggleMaximize", _ =>
+        {
+            if (_shell.ToggleWorkspaceMaximizedCommand.CanExecute(null))
+            {
+                _shell.ToggleWorkspaceMaximizedCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.expandNode", async parameters =>
+        {
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            if (node is not null && node.IsDirectory)
+            {
+                node.IsExpanded = !node.IsExpanded;
+                if (node.IsExpanded)
+                {
+                    await _shell.Sidebar.ExpandWorkspaceTreeNodeAsync(node).ConfigureAwait(true);
+                }
+
+                SchedulePushState();
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.openFile", async parameters =>
+        {
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            if (node is not null && _shell.OpenWorkspaceTreeNodeInEditorCommand.CanExecute(node))
+            {
+                await _shell.OpenWorkspaceTreeNodeInEditorCommand.ExecuteAsync(node).ConfigureAwait(true);
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.openInExplorer", parameters =>
+        {
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            if (node is not null && _shell.OpenWorkspaceTreeNodeInExplorerCommand.CanExecute(node))
+            {
+                _shell.OpenWorkspaceTreeNodeInExplorerCommand.Execute(node);
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.toggleSkill", async parameters =>
+        {
+            var name = GetString(parameters, "name");
+            var skill = _shell.Sidebar.Skills.FirstOrDefault(s =>
+                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (skill is not null && skill.ToggleCommand.CanExecute(null))
+            {
+                await skill.ToggleCommand.ExecuteAsync(null).ConfigureAwait(true);
+                SchedulePushState();
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.selectChangedFile", parameters =>
+        {
+            var path = GetString(parameters, "path");
+            if (_shell.WorkspacePane.ActiveTab is ChangesWorkspaceTabViewModel changes)
+            {
+                var file = changes.Files.FirstOrDefault(f =>
+                    string.Equals(f.RelativePath, path, StringComparison.OrdinalIgnoreCase));
+                if (file is not null)
+                {
+                    changes.SelectedFile = file;
+                    SchedulePushState();
+                }
+            }
+
+            return new { ok = true };
+        });
+    }
+
+    private void SubscribeHostEvents()
+    {
+        _shell.PropertyChanged += OnShellPropertyChanged;
+        _shell.WorkspacePane.PropertyChanged += OnSubPropertyChanged;
+        _shell.WorkspacePane.DisplayedBagChanged += OnBagChanged;
+        _shell.WorkspacePane.Tabs.CollectionChanged += OnCollectionChanged;
+        _shell.Sidebar.PropertyChanged += OnSubPropertyChanged;
+        _shell.Sidebar.WorkspaceTree.CollectionChanged += OnCollectionChanged;
+        _shell.Sidebar.Skills.CollectionChanged += OnCollectionChanged;
+        AppThemeManager.ThemeChanged += OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => SchedulePushState();
+
+    private void OnBagChanged(object? sender, EventArgs e)
+    {
+        _shell.WorkspacePane.Tabs.CollectionChanged -= OnCollectionChanged;
+        _shell.WorkspacePane.Tabs.CollectionChanged += OnCollectionChanged;
+        SchedulePushState();
+    }
+
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e) => SchedulePushState();
+
+    private void OnSubPropertyChanged(object? sender, PropertyChangedEventArgs e) => SchedulePushState();
+
+    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
+
+    public void SchedulePushState()
+    {
+        if (_disposed || _pushScheduled || !_isReady())
+        {
+            return;
+        }
+
+        _pushScheduled = true;
+        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _pushScheduled = false;
+            if (_disposed || !_isReady())
+            {
+                return;
+            }
+
+            var snapshot = BuildStateSnapshot();
+            var version = Interlocked.Increment(ref _stateVersion);
+            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("workspace", version, snapshot));
+        }));
+    }
+
+    public object BuildStateSnapshot()
+    {
+        var pane = _shell.WorkspacePane;
+        var activeTab = pane.ActiveTab;
+        var changesTab = activeTab as ChangesWorkspaceTabViewModel;
+
+        return new
+        {
+            enabled = true,
+            isEmpty = pane.IsEmpty,
+            isMaximized = _shell.IsWorkspaceMaximized,
+            canMaximize = pane.CanMaximizeActiveTab,
+            isNativeHosted = pane.IsNativeHostedTabActive,
+            activeTabId = activeTab?.Id.ToString(),
+            activeTabKind = activeTab?.Kind.ToString().ToLowerInvariant(),
+            labels = new
+            {
+                files = Strings.Get("Context_TabFiles"),
+                skills = Strings.Get("Context_TabSkills"),
+                changes = Strings.Get("Context_TabChanges"),
+                browser = Strings.Get("Workspace_Browser"),
+                terminal = Strings.Get("Workspace_Terminal"),
+                computerUse = Strings.Get("ComputerUse_MenuStart")
+            },
+            tabs = pane.Tabs.Select(t => new
+            {
+                id = t.Id.ToString(),
+                kind = t.Kind.ToString().ToLowerInvariant(),
+                title = t.Title,
+                canClose = t.CanClose
+            }).ToArray(),
+            files = SerializeTreeNodes(_shell.Sidebar.WorkspaceTree, 0),
+            skills = _shell.Sidebar.Skills.Select(s => new
+            {
+                name = s.Name,
+                description = s.Description,
+                directoryPath = s.DirectoryPath,
+                isEnabled = s.IsEnabled
+            }).ToArray(),
+            changes = changesTab is null
+                ? null
+                : new
+                {
+                    headline = changesTab.Headline,
+                    addedText = changesTab.AddedText,
+                    removedText = changesTab.RemovedText,
+                    selectedPath = changesTab.SelectedFile?.RelativePath,
+                    files = changesTab.Files.Select(f => new
+                    {
+                        path = f.RelativePath,
+                        added = f.AddedCount,
+                        removed = f.RemovedCount,
+                        diffText = f.UnifiedDiffText ?? string.Empty
+                    }).ToArray()
+                }
+        };
+    }
+
+    private static object[] SerializeTreeNodes(
+        IEnumerable<WorkspaceTreeNodeViewModel> nodes,
+        int depth)
+    {
+        if (depth > 6)
+        {
+            return Array.Empty<object>();
+        }
+
+        var list = new List<object>();
+        foreach (var node in nodes)
+        {
+            if (node.IsExpanderPlaceholder)
+            {
+                continue;
+            }
+
+            list.Add(new
+            {
+                name = node.Name,
+                path = node.FullPath ?? string.Empty,
+                isDirectory = node.IsDirectory,
+                isPlaceholder = node.IsPlaceholder,
+                isExpanded = node.IsExpanded,
+                children = node.IsExpanded ? SerializeTreeNodes(node.Children, depth + 1) : Array.Empty<object>()
+            });
+        }
+
+        return list.ToArray();
+    }
+
+    private static WorkspaceTreeNodeViewModel? FindTreeNode(
+        IEnumerable<WorkspaceTreeNodeViewModel> nodes,
+        string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        foreach (var node in nodes)
+        {
+            if (string.Equals(node.FullPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                return node;
+            }
+
+            if (node.Children.Count > 0)
+            {
+                var found = FindTreeNode(node.Children, path);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetString(JsonElement? element, string name)
+    {
+        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return element.Value.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _shell.PropertyChanged -= OnShellPropertyChanged;
+        _shell.WorkspacePane.PropertyChanged -= OnSubPropertyChanged;
+        _shell.WorkspacePane.DisplayedBagChanged -= OnBagChanged;
+        _shell.WorkspacePane.Tabs.CollectionChanged -= OnCollectionChanged;
+        _shell.Sidebar.PropertyChanged -= OnSubPropertyChanged;
+        _shell.Sidebar.WorkspaceTree.CollectionChanged -= OnCollectionChanged;
+        _shell.Sidebar.Skills.CollectionChanged -= OnCollectionChanged;
+        AppThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+}

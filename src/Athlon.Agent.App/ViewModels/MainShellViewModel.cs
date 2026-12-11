@@ -602,6 +602,8 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     public ObservableCollection<ChatMessageViewModel> Messages => _activeUi.Messages;
 
     public ObservableCollection<AgentRecordGroupViewModel> AgentRecordGroups => _sessionHistory.AgentRecordGroups;
+    public string DisplayedSessionId => _displayedSessionId;
+
     public ObservableCollection<QueuedTurnViewModel> QueuedTurns => _sessionTurns.QueuedTurnPresenter.GetForSession(_displayedSessionId);
     public bool HasQueuedTurns => QueuedTurns.Count > 0;
     public ContextSidebarViewModel Sidebar { get; }

@@ -79,6 +79,7 @@ public partial class WebChatView
             ApplyThemeBackground();
             await NavigateShellAsync().ConfigureAwait(true);
             _initialized = true;
+            ShellReady?.Invoke(this, EventArgs.Empty);
             App.StartupTrace("WebChatView initialization completed");
         }
         catch (Exception ex)
@@ -125,6 +126,21 @@ public partial class WebChatView
 
                 switch (type.GetString())
                 {
+                    case "rpcRequest":
+                        var rpcId = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                        var rpcMethod = root.TryGetProperty("method", out var methodEl) ? methodEl.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(rpcId) && !string.IsNullOrWhiteSpace(rpcMethod))
+                        {
+                            JsonElement? clonedParams = root.TryGetProperty("params", out var paramsEl)
+                                ? paramsEl.Clone()
+                                : null;
+                            IReadOnlyList<object>? additionalObjects = e.AdditionalObjects is { Count: > 0 }
+                                ? e.AdditionalObjects.ToArray()
+                                : null;
+                            _ = DispatchRpcRequestAsync(rpcId, rpcMethod, clonedParams, additionalObjects);
+                        }
+
+                        break;
                     case "replayComplete":
                         var renderMs = 0d;
                         if (root.TryGetProperty("renderMs", out var renderMsElement)
@@ -532,5 +548,22 @@ public partial class WebChatView
         // after this method returns, so awaiting it here deadlocks the UI thread and every later
         // render/replay (including session switches) blocks forever behind it.
         AttachTtsTransport();
+    }
+
+    private async Task DispatchRpcRequestAsync(
+        string id,
+        string method,
+        JsonElement? parameters,
+        IReadOnlyList<object>? additionalObjects)
+    {
+        try
+        {
+            var responseJson = await _bridge.DispatchAsync(id, method, parameters, additionalObjects).ConfigureAwait(true);
+            await PostToPageAsync(responseJson).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            await PostToPageAsync(WebBridgeDispatcher.SerializeRpcError(id, ex.Message)).ConfigureAwait(true);
+        }
     }
 }

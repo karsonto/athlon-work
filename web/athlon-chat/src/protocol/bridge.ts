@@ -1,8 +1,18 @@
 import { AguiEvent, HostWebMessageCommand, decodeBase64Utf8 } from "./types";
 import { timelineStore } from "../state/timelineStore";
+import {
+  ipcClient,
+  type HostEventMessage,
+  type RpcResponseMessage,
+  type StatePatchMessage,
+} from "./ipc";
+import { composerStore, type ComposerStateSnapshot } from "../state/composerStore";
+import { sidebarStore, type SidebarStateSnapshot } from "../state/sidebarStore";
+import { workspaceStore, type WorkspaceStateSnapshot } from "../state/workspaceStore";
 
 declare global {
   interface Window {
+    __chatView?: string;
     chrome?: {
       webview?: {
         postMessage: (payload: Record<string, unknown>) => void;
@@ -61,6 +71,30 @@ function applyThemeUpdate(highlightHref: string, tokensB64: string, syntaxB64: s
   timelineStore.bumpTheme();
 }
 
+function dispatchHostMessage(data: Record<string, unknown>) {
+  const command = data.command;
+  if (command === "rpcResponse") {
+    ipcClient.handleRpcResponse(data as unknown as RpcResponseMessage);
+    return;
+  }
+  if (command === "statePatch") {
+    const patch = data as unknown as StatePatchMessage;
+    if (patch.topic === "composer" && patch.state && typeof patch.state === "object") {
+      composerStore.applyPatch(patch.version || 0, patch.state as Partial<ComposerStateSnapshot>);
+    } else if (patch.topic === "sidebar" && patch.state && typeof patch.state === "object") {
+      sidebarStore.applyPatch(patch.version || 0, patch.state as Partial<SidebarStateSnapshot>);
+    } else if (patch.topic === "workspace" && patch.state && typeof patch.state === "object") {
+      workspaceStore.applyPatch(patch.version || 0, patch.state as Partial<WorkspaceStateSnapshot>);
+    }
+    return;
+  }
+  if (command === "hostEvent") {
+    ipcClient.handleHostEvent(data as unknown as HostEventMessage);
+    return;
+  }
+  timelineStore.handleCommand(data as unknown as HostWebMessageCommand, postToHost);
+}
+
 let bridgeInstalled = false;
 
 export function installHostBridge() {
@@ -77,7 +111,7 @@ export function installHostBridge() {
     timelineStore.requestScrollToBottom(Boolean(force));
   };
   window.handleWebMessage = (command: HostWebMessageCommand) => {
-    timelineStore.handleCommand(command, postToHost);
+    dispatchHostMessage(command as unknown as Record<string, unknown>);
   };
   window.handleEvent = (event: AguiEvent) => {
     timelineStore.handleEvent(event);
@@ -88,7 +122,7 @@ export function installHostBridge() {
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (data && typeof data === "object") {
-          timelineStore.handleCommand(data as HostWebMessageCommand, postToHost);
+          dispatchHostMessage(data as Record<string, unknown>);
         }
       } catch (err) {
         console.warn("chat web message failed", err);

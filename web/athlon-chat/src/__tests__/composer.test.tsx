@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ipcClient } from "../protocol/ipc";
+import {
+  composerStore,
+  DEFAULT_COMPOSER_STATE,
+  type ComposerStateSnapshot,
+} from "../state/composerStore";
+import { ComposerDock } from "../components/composer/ComposerDock";
+
+function makeState(overrides: Partial<ComposerStateSnapshot> = {}): ComposerStateSnapshot {
+  return {
+    ...DEFAULT_COMPOSER_STATE,
+    enabled: true,
+    hasChatMessages: true,
+    placeholder: "Ask anything...",
+    selectedMode: "Agent",
+    isSpeechAvailable: true,
+    ...overrides,
+  };
+}
+
+describe("WebBridgeIpcClient", () => {
+  beforeEach(() => {
+    ipcClient.resetForTests();
+    vi.useFakeTimers();
+    window.chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("resolves and rejects RPC calls via rpcResponse", async () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    const p1 = ipcClient.invoke<{ sent: boolean }>("composer.send", { text: "hi" });
+    const req1 = postMock.mock.calls[0][0] as { id: string; method: string };
+    expect(req1.method).toBe("composer.send");
+
+    ipcClient.handleRpcResponse({
+      command: "rpcResponse",
+      id: req1.id,
+      ok: true,
+      result: { sent: true },
+    });
+    await expect(p1).resolves.toEqual({ sent: true });
+
+    const p2 = ipcClient.invoke("composer.fail");
+    const req2 = postMock.mock.calls[1][0] as { id: string };
+    ipcClient.handleRpcResponse({
+      command: "rpcResponse",
+      id: req2.id,
+      ok: false,
+      error: "boom",
+    });
+    await expect(p2).rejects.toThrow("boom");
+  });
+
+  it("rejects when RPC times out", async () => {
+    const p = ipcClient.invoke("composer.slow", undefined, 100);
+    vi.advanceTimersByTime(150);
+    await expect(p).rejects.toThrow(/IPC timeout/);
+  });
+});
+
+describe("ComposerDock", () => {
+  beforeEach(() => {
+    ipcClient.resetForTests();
+    composerStore.resetForTests();
+    window.chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    };
+  });
+
+  it("renders centered hero in empty state and docked composer when messages exist", () => {
+    const { rerender } = render(
+      <ComposerDock
+        state={makeState({
+          hasChatMessages: false,
+          welcomeTitle: "Welcome to Athlon",
+          welcomeDescription: "Start a conversation",
+        })}
+      />
+    );
+
+    expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
+    expect(screen.getByText("Start a conversation")).toBeInTheDocument();
+
+    rerender(<ComposerDock state={makeState({ hasChatMessages: true })} />);
+    expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+  });
+
+  it("protects Chinese IME composition from accidental Enter submit", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    render(<ComposerDock state={makeState({ composerText: "你好" })} />);
+    const textarea = screen.getByPlaceholderText("Ask anything...");
+
+    fireEvent.compositionStart(textarea);
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(postMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.send" })
+    );
+
+    fireEvent.compositionEnd(textarea);
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "rpcRequest", method: "composer.send" })
+    );
+  });
+
+  it("supports short-press send and 400ms long-press speech capture", () => {
+    vi.useFakeTimers();
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+
+    render(<ComposerDock state={makeState({ composerText: "hello", isSpeechAvailable: true })} />);
+    const sendBtn = screen.getByRole("button", { name: "Send" });
+
+    // Short press sends immediately
+    fireEvent.pointerDown(sendBtn, { button: 0 });
+    fireEvent.pointerUp(sendBtn);
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.send", params: { text: "hello" } })
+    );
+
+    postMock.mockClear();
+
+    // Long press (>=400ms) starts speech and release stops speech without sending
+    fireEvent.pointerDown(sendBtn, { button: 0 });
+    act(() => {
+      vi.advanceTimersByTime(420);
+    });
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.speechStart" })
+    );
+
+    fireEvent.pointerUp(sendBtn);
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.speechStop" })
+    );
+    expect(postMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.send" })
+    );
+
+    vi.useRealTimers();
+  });
+
+  it("renders action bars, knowledge chips, and invokes mode/action RPCs", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    render(
+      <ComposerDock
+        state={makeState({
+          selectedMode: "Plan",
+          planBar: { visible: true, title: "Plan ready", canBuild: true, canRevise: true },
+          knowledgeCollections: [{ id: "k1", name: "Docs", selected: true }],
+          queuedTurns: [{ queueId: "q1", text: "next prompt", imageCount: 0, images: [] }],
+        })}
+      />
+    );
+
+    expect(screen.getByText("Plan ready")).toBeInTheDocument();
+    expect(screen.getByText("Docs")).toBeInTheDocument();
+    expect(screen.getByText("next prompt")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Build" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.planAction", params: { action: "build" } })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Plan/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.selectMode", params: { mode: "Agent" } })
+    );
+  });
+});

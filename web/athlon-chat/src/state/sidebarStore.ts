@@ -1,0 +1,146 @@
+export interface SidebarSessionItem {
+  id: string;
+  title: string;
+  metaText: string;
+  statusText: string;
+  isActive: boolean;
+  isRunning: boolean;
+}
+
+export interface SidebarRecordGroup {
+  key: string;
+  title: string;
+  workspacePath: string;
+  hasWorkspace: boolean;
+  isRemote: boolean;
+  isExpanded: boolean;
+  hasRunningSessions: boolean;
+  runningSessionCount: number;
+  items: SidebarSessionItem[];
+}
+
+export interface SidebarQueuedTurn {
+  queueId: string;
+  text: string;
+  previewText: string;
+  imageCount: number;
+}
+
+export interface SidebarTaskItem {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export interface SidebarAccountInfo {
+  isSsoUserVisible: boolean;
+  avatarInitial: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface SidebarLabels {
+  newAgent: string;
+  newSessionTooltip: string;
+  skillHub: string;
+  noAgentRecords: string;
+  more: string;
+  knowledge: string;
+  schedule: string;
+  teams: string;
+  settingsTooltip: string;
+  logoutTooltip: string;
+}
+
+export interface SidebarStateSnapshot {
+  enabled: boolean;
+  isNavigationSidebarVisible: boolean;
+  navigationSidebarToggleTooltip: string;
+  isToolsNavExpanded: boolean;
+  hasAgentRecords: boolean;
+  labels: SidebarLabels;
+  groups: SidebarRecordGroup[];
+  queuedTurns: SidebarQueuedTurn[];
+  showTaskPanel: boolean;
+  tasks: SidebarTaskItem[];
+  account: SidebarAccountInfo;
+}
+
+const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
+  enabled: false,
+  isNavigationSidebarVisible: true,
+  navigationSidebarToggleTooltip: "",
+  isToolsNavExpanded: false,
+  hasAgentRecords: false,
+  labels: {
+    newAgent: "New Agent",
+    newSessionTooltip: "New session",
+    skillHub: "SkillHub",
+    noAgentRecords: "No conversations yet",
+    more: "More",
+    knowledge: "Knowledge",
+    schedule: "Schedule",
+    teams: "Teams",
+    settingsTooltip: "Settings",
+    logoutTooltip: "Sign out",
+  },
+  groups: [],
+  queuedTurns: [],
+  showTaskPanel: false,
+  tasks: [],
+  account: {
+    isSsoUserVisible: false,
+    avatarInitial: "",
+    title: "",
+    subtitle: "",
+  },
+};
+
+type Listener = () => void;
+
+class SidebarStore {
+  private state: SidebarStateSnapshot = DEFAULT_SIDEBAR_STATE;
+  private version = 0;
+  private listeners = new Set<Listener>();
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): SidebarStateSnapshot => this.state;
+
+  applyPatch(version: number, incoming: Partial<SidebarStateSnapshot>): void {
+    if (version < this.version) return;
+    this.version = version;
+    this.state = {
+      ...this.state,
+      ...incoming,
+      labels: {
+        ...this.state.labels,
+        ...(incoming.labels || {}),
+      },
+      account: {
+        ...this.state.account,
+        ...(incoming.account || {}),
+      },
+      enabled: incoming.enabled ?? true,
+    };
+    this.emit();
+  }
+
+  resetForTests(): void {
+    this.state = DEFAULT_SIDEBAR_STATE;
+    this.version = 0;
+    this.emit();
+  }
+
+  private emit(): void {
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+export const sidebarStore = new SidebarStore();
+export { SidebarStore, DEFAULT_SIDEBAR_STATE };

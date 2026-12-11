@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { timelineStore } from "./state/timelineStore";
+import { composerStore, type ComposerStateSnapshot } from "./state/composerStore";
 import { postToHost } from "./protocol/bridge";
+import { ipcClient } from "./protocol/ipc";
 import { type TimelineEntry, type TurnActivityEntry, type TurnActivityItem } from "./protocol/types";
 import { t } from "./utils/i18n";
 import { UserMessageRow } from "./components/UserMessageRow";
@@ -11,6 +13,9 @@ import { ToolCallCard } from "./components/ToolCallCard";
 import { PlanClarifyCard, PlanReadyCard } from "./components/PlanCards";
 import { CompactionCard } from "./components/CompactionCard";
 import { ImageLightbox } from "./components/ImageLightbox";
+import { ComposerDock } from "./components/composer/ComposerDock";
+import { ChatHeader } from "./components/ChatHeader";
+import { StatusFooter } from "./components/StatusFooter";
 
 function mergeActivityItems(
   base: TurnActivityItem[],
@@ -127,12 +132,28 @@ export function App() {
     timelineStore.getSnapshot,
     timelineStore.getSnapshot
   );
+  const composerState = useSyncExternalStore(
+    composerStore.subscribe,
+    composerStore.getSnapshot,
+    composerStore.getSnapshot
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
   const displayEntries = useMemo(
     () => consolidateTurnActivities(state.entries),
     [state.entries]
   );
+
+  useEffect(() => {
+    void ipcClient
+      .invoke<Partial<ComposerStateSnapshot>>("composer.getState")
+      .then((snap) => {
+        if (snap && typeof snap === "object") {
+          composerStore.applyPatch(1, snap);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -162,40 +183,50 @@ export function App() {
     }
   };
 
+  const isEmptyWithComposer =
+    composerState.enabled && !composerState.hasChatMessages && displayEntries.length === 0;
+
   return (
-    <>
-      <div id="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
-        <div id="empty-state" className="empty-state" aria-hidden="true" />
-        <div id="messages">
-          {state.hasOlderMessages ? (
-            <div className="load-older-bar">
-              <button
-                type="button"
-                className="load-older-btn"
-                disabled={state.loadingOlder}
-                onClick={() => {
-                  timelineStore.setLoadingOlder(true);
-                  postToHost({ type: "loadOlder" });
-                }}
-              >
-                {state.loadingOlder
-                  ? t("loadingConversation", "Loading…")
-                  : t("loadOlder", "Load older messages")}
-              </button>
+    <div className="chat-shell">
+      <ChatHeader state={composerState} />
+      <div className={`chat-shell-body${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
+        {!isEmptyWithComposer ? (
+          <div id="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
+            <div id="empty-state" className="empty-state" aria-hidden="true" />
+            <div id="messages">
+              {state.hasOlderMessages ? (
+                <div className="load-older-bar">
+                  <button
+                    type="button"
+                    className="load-older-btn"
+                    disabled={state.loadingOlder}
+                    onClick={() => {
+                      timelineStore.setLoadingOlder(true);
+                      postToHost({ type: "loadOlder" });
+                    }}
+                  >
+                    {state.loadingOlder
+                      ? t("loadingConversation", "Loading…")
+                      : t("loadOlder", "Load older messages")}
+                  </button>
+                </div>
+              ) : null}
+              {displayEntries.map((entry) =>
+                renderEntry(
+                  entry,
+                  state.ttsEnabled,
+                  state.ttsMessageId,
+                  state.ttsState,
+                  state.themeVersion
+                )
+              )}
             </div>
-          ) : null}
-          {displayEntries.map((entry) =>
-            renderEntry(
-              entry,
-              state.ttsEnabled,
-              state.ttsMessageId,
-              state.ttsState,
-              state.themeVersion
-            )
-          )}
-        </div>
+          </div>
+        ) : null}
+        <ComposerDock state={composerState} />
       </div>
+      <StatusFooter state={composerState} />
       <ImageLightbox src={state.lightboxSrc} alt={state.lightboxAlt} />
-    </>
+    </div>
   );
 }

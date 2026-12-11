@@ -1,18 +1,24 @@
-using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
+using Athlon.Agent.App.Localization;
+using Athlon.Agent.App.Services;
+using Athlon.Agent.App.Services.Chat;
+using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.ViewModels;
+using Microsoft.Web.WebView2.Core;
 
 namespace Athlon.Agent.App.Views;
 
 public partial class NavigationSidebarView : UserControl
 {
+    private readonly ChatHtmlBuilder _htmlBuilder = new();
+    private readonly WebBridgeDispatcher _bridge = new();
     private MainShellViewModel? _shell;
-    private bool _toolsNavReady;
-    private bool _suppressQueuedTurnLostFocusSave;
+    private SidebarBridgeHandler? _handler;
+    private bool _initialized;
+    private Task? _initTask;
 
     public NavigationSidebarView()
     {
@@ -22,211 +28,159 @@ public partial class NavigationSidebarView : UserControl
         Unloaded += OnUnloaded;
     }
 
-    private void QueuedTurnEditBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is not TextBox box || box.Visibility != Visibility.Visible)
-        {
-            return;
-        }
-
-        box.Dispatcher.BeginInvoke(() =>
-        {
-            if (box.IsVisible)
-            {
-                box.Focus();
-                box.SelectAll();
-            }
-        });
-    }
-
-    private void QueuedTurnEditBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox box || box.DataContext is not QueuedTurnViewModel item || _shell is null)
-        {
-            return;
-        }
-
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            _suppressQueuedTurnLostFocusSave = true;
-            _shell.SaveQueuedTurnCommand.Execute(item);
-            _suppressQueuedTurnLostFocusSave = false;
-            return;
-        }
-
-        if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            _suppressQueuedTurnLostFocusSave = true;
-            _shell.CancelEditQueuedTurnCommand.Execute(item);
-            _suppressQueuedTurnLostFocusSave = false;
-        }
-    }
-
-    private void QueuedTurnEditBox_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_suppressQueuedTurnLostFocusSave
-            || sender is not TextBox box
-            || box.DataContext is not QueuedTurnViewModel item
-            || !item.IsEditing
-            || _shell is null)
-        {
-            return;
-        }
-
-        _shell.SaveQueuedTurnCommand.Execute(item);
-    }
-
-    private async void QueuedTurnAddImage_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement element
-            || element.DataContext is not QueuedTurnViewModel item
-            || _shell is null)
-        {
-            return;
-        }
-
-        _suppressQueuedTurnLostFocusSave = true;
-        try
-        {
-            await _shell.AddImagesToQueuedTurnAsync(item).ConfigureAwait(true);
-        }
-        finally
-        {
-            _suppressQueuedTurnLostFocusSave = false;
-        }
-    }
-
-    private void QueuedTurnRemoveDraftImage_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button
-            || button.DataContext is not PendingImageAttachmentViewModel image
-            || _shell is null)
-        {
-            return;
-        }
-
-        _suppressQueuedTurnLostFocusSave = true;
-        try
-        {
-            _shell.RemoveQueuedTurnImageCommand.Execute(image);
-        }
-        finally
-        {
-            _suppressQueuedTurnLostFocusSave = false;
-        }
+        AppThemeManager.ThemeChanged -= OnThemeChanged;
+        AppThemeManager.ThemeChanged += OnThemeChanged;
+        AppCultureManager.CultureChanged -= OnCultureChanged;
+        AppCultureManager.CultureChanged += OnCultureChanged;
+        ApplyThemeBackground();
+        _ = EnsureInitializedAsync();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (_shell is not null)
-        {
-            _shell.PropertyChanged -= OnShellPropertyChanged;
-        }
-    }
-
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        if (_shell is null)
-        {
-            return;
-        }
-
-        // Apply persisted expand state without animation on first paint.
-        ApplyToolsNavExpanded(_shell.IsToolsNavExpanded, animate: false);
-        _toolsNavReady = true;
+        AppThemeManager.ThemeChanged -= OnThemeChanged;
+        AppCultureManager.CultureChanged -= OnCultureChanged;
+        _handler?.Dispose();
+        _handler = null;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (_shell is not null)
-        {
-            _shell.PropertyChanged -= OnShellPropertyChanged;
-        }
-
+        _handler?.Dispose();
+        _handler = null;
         _shell = e.NewValue as MainShellViewModel;
         if (_shell is not null)
         {
-            _shell.PropertyChanged += OnShellPropertyChanged;
-            if (IsLoaded)
+            _handler = new SidebarBridgeHandler(
+                _bridge,
+                PostToPageAsync,
+                () => _initialized,
+                _shell,
+                Dispatcher);
+        }
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        ApplyThemeBackground();
+        if (_initialized && SidebarWebView.CoreWebView2 is not null)
+        {
+            _ = SidebarWebView.ExecuteScriptAsync(_htmlBuilder.BuildThemeUpdateScript());
+        }
+    }
+
+    private void OnCultureChanged(object? sender, EventArgs e)
+    {
+        _handler?.SchedulePushState();
+    }
+
+    private void ApplyThemeBackground()
+    {
+        var bg = AppThemeManager.Current.Chrome.AppBackground;
+        SidebarWebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(bg.A, bg.R, bg.G, bg.B);
+    }
+
+    private Task EnsureInitializedAsync()
+    {
+        if (_initialized)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_initTask is { IsFaulted: true } or { IsCanceled: true })
+        {
+            _initTask = null;
+        }
+
+        _initTask ??= InitializeWebViewAsync();
+        return _initTask;
+    }
+
+    private async Task InitializeWebViewAsync()
+    {
+        await WebView2Initializer.EnsureCoreWebView2Async(SidebarWebView).ConfigureAwait(true);
+        SidebarWebView.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
+        SidebarWebView.CoreWebView2.Settings.IsScriptEnabled = true;
+        SidebarWebView.CoreWebView2.Settings.IsWebMessageEnabled = true;
+        SidebarWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+        SidebarWebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+
+        var assetsDir = ChatMarkdownAssets.AssetsDirectory;
+        if (Directory.Exists(assetsDir))
+        {
+            SidebarWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                ChatMarkdownAssets.VirtualHost,
+                assetsDir,
+                CoreWebView2HostResourceAccessKind.Allow);
+        }
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnNavCompleted(object? s, CoreWebView2NavigationCompletedEventArgs args)
+        {
+            SidebarWebView.CoreWebView2.NavigationCompleted -= OnNavCompleted;
+            tcs.TrySetResult(args.IsSuccess);
+        }
+
+        SidebarWebView.CoreWebView2.NavigationCompleted += OnNavCompleted;
+        SidebarWebView.NavigateToString(_htmlBuilder.BuildShellHtml(viewMode: "sidebar"));
+        await tcs.Task.ConfigureAwait(true);
+        _initialized = true;
+        _handler?.SchedulePushState();
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("type", out var type) || type.GetString() != "rpcRequest")
             {
-                ApplyToolsNavExpanded(_shell.IsToolsNavExpanded, animate: false);
-                _toolsNavReady = true;
+                return;
             }
-        }
-    }
 
-    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(MainShellViewModel.IsToolsNavExpanded) || _shell is null)
-        {
-            return;
-        }
-
-        ApplyToolsNavExpanded(_shell.IsToolsNavExpanded, animate: _toolsNavReady);
-    }
-
-    private void ApplyToolsNavExpanded(bool expanded, bool animate)
-    {
-        ToolsNavPanel.BeginAnimation(UIElement.OpacityProperty, null);
-        ToolsNavTranslate.BeginAnimation(TranslateTransform.YProperty, null);
-        ToolsNavChevronRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-
-        if (!animate)
-        {
-            ToolsNavPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            ToolsNavPanel.Opacity = expanded ? 1 : 0;
-            ToolsNavTranslate.Y = expanded ? 0 : 18;
-            ToolsNavChevronRotate.Angle = expanded ? 90 : 0;
-            return;
-        }
-
-        var duration = TimeSpan.FromMilliseconds(expanded ? 240 : 160);
-        var ease = new CubicEase
-        {
-            EasingMode = expanded ? EasingMode.EaseOut : EasingMode.EaseIn
-        };
-
-        if (expanded)
-        {
-            ToolsNavPanel.Visibility = Visibility.Visible;
-            ToolsNavPanel.Opacity = 0;
-            ToolsNavTranslate.Y = 22;
-        }
-
-        var opacity = new DoubleAnimation
-        {
-            To = expanded ? 1 : 0,
-            Duration = duration,
-            EasingFunction = ease
-        };
-        var slide = new DoubleAnimation
-        {
-            To = expanded ? 0 : 14,
-            Duration = duration,
-            EasingFunction = ease
-        };
-        var chevron = new DoubleAnimation
-        {
-            To = expanded ? 90 : 0,
-            Duration = duration,
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-        };
-
-        if (!expanded)
-        {
-            opacity.Completed += (_, _) =>
+            var id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+            var method = root.TryGetProperty("method", out var methodEl) ? methodEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(method))
             {
-                if (_shell is { IsToolsNavExpanded: false })
-                {
-                    ToolsNavPanel.Visibility = Visibility.Collapsed;
-                }
-            };
+                return;
+            }
+
+            JsonElement? clonedParams = root.TryGetProperty("params", out var paramsEl)
+                ? paramsEl.Clone()
+                : null;
+            _ = DispatchRpcAsync(id, method, clonedParams);
+        }
+        catch
+        {
+            // Ignore malformed messages from the sidebar page.
+        }
+    }
+
+    private async Task DispatchRpcAsync(string id, string method, JsonElement? parameters)
+    {
+        try
+        {
+            var responseJson = await _bridge.DispatchAsync(id, method, parameters).ConfigureAwait(true);
+            await PostToPageAsync(responseJson).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            await PostToPageAsync(WebBridgeDispatcher.SerializeRpcError(id, ex.Message)).ConfigureAwait(true);
+        }
+    }
+
+    private Task PostToPageAsync(string json)
+    {
+        var core = SidebarWebView?.CoreWebView2;
+        if (core is null)
+        {
+            return Task.CompletedTask;
         }
 
-        ToolsNavPanel.BeginAnimation(UIElement.OpacityProperty, opacity);
-        ToolsNavTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
-        ToolsNavChevronRotate.BeginAnimation(RotateTransform.AngleProperty, chevron);
+        core.PostWebMessageAsJson(json);
+        return Task.CompletedTask;
     }
 }

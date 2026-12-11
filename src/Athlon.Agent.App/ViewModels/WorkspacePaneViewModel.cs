@@ -70,6 +70,12 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     /// <summary>True when the active workspace tab is a Terminal (hosted by <c>TerminalViewsHost</c>).</summary>
     public bool IsTerminalActive => ActiveTab is TerminalWorkspaceTabViewModel;
 
+    /// <summary>True when the active workspace tab is a native WebView2 Browser tab.</summary>
+    public bool IsBrowserActive => ActiveTab is BrowserWorkspaceTabViewModel;
+
+    /// <summary>True when the active workspace tab requires a native WPF WebView2 host slot.</summary>
+    public bool IsNativeHostedTabActive => IsTerminalActive || IsBrowserActive;
+
     partial void OnActiveTabChanged(WorkspaceTabViewModel? value)
     {
         IsAddMenuOpen = false;
@@ -82,6 +88,8 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
 
         OnPropertyChanged(nameof(CanMaximizeActiveTab));
         OnPropertyChanged(nameof(IsTerminalActive));
+        OnPropertyChanged(nameof(IsBrowserActive));
+        OnPropertyChanged(nameof(IsNativeHostedTabActive));
     }
 
     public SessionWorkspacePaneBag GetOrCreateBag(string sessionId) =>

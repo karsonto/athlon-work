@@ -24,6 +24,7 @@ namespace Athlon.Agent.App.Controls;
 public partial class WebChatView : UserControl
 {
     private readonly ChatHtmlBuilder _htmlBuilder = new();
+    private readonly WebBridgeDispatcher _bridge = new();
     private Task? _initTask;
     private bool _initialized;
     private bool _documentReady;
@@ -90,6 +91,31 @@ public partial class WebChatView : UserControl
     public event EventHandler? PlanBuildRequested;
     public event EventHandler? PlanReviseRequested;
     public event EventHandler<ReviewFilesRequestedEventArgs>? ReviewFilesRequested;
+    public event EventHandler? ShellReady;
+
+    public WebBridgeDispatcher Bridge => _bridge;
+
+    public bool IsShellInitialized => _initialized;
+
+    public Task PostStatePatchAsync(string topic, long version, object state)
+    {
+        if (!_initialized)
+        {
+            return Task.CompletedTask;
+        }
+
+        return PostToPageAsync(WebBridgeDispatcher.SerializeStatePatch(topic, version, state));
+    }
+
+    public Task PostHostEventAsync(string eventName, object? payload = null)
+    {
+        if (!_initialized)
+        {
+            return Task.CompletedTask;
+        }
+
+        return PostToPageAsync(WebBridgeDispatcher.SerializeHostEvent(eventName, payload));
+    }
 
     /// <summary>
     /// Read-aloud orchestration, assigned by the window once services are resolved. Null leaves the
