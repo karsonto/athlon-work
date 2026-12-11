@@ -194,8 +194,8 @@ html.replaying .message-row { animation: none; }
 .message-row.user .bubble {
   background: var(--user-bubble);
   color: var(--user-bubble-text);
-  /* Tail corner points back at the sender. */
-  border-radius: 18px 18px 6px 18px;
+  /* Subtle top-right tail corner matching the minimal reference bubble. */
+  border-radius: 18px 6px 18px 18px;
   padding: 11px 15px;
   box-shadow: none;
 }
@@ -1049,42 +1049,87 @@ a.team-trace-bubble::before {
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
-.turn-activity {
-  max-width: 100%;
-  margin: 2px 0;
+.turn-activity-host {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 2px;
+}
+.turn-activity-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  margin-bottom: 2px;
+}
+.turn-activity-toggle-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--c-muted);
-  font-size: 12.5px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+.turn-activity-toggle-all:hover {
+  color: var(--assistant-text);
+  background: var(--c-hover-tint);
+}
+.turn-activity-toggle-icon {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 15l5 5 5-5'/%3E%3Cpath d='M7 9l5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 15l5 5 5-5'/%3E%3Cpath d='M7 9l5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.turn-activity-toggle-all.is-expanded .turn-activity-toggle-icon {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 20l5-5 5 5'/%3E%3Cpath d='M7 4l5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 20l5-5 5 5'/%3E%3Cpath d='M7 4l5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.turn-activity {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13px;
   line-height: 1.5;
 }
 .turn-activity > summary {
   list-style: none;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
+  gap: 8px;
   user-select: none;
-  padding: 6px 2px;
+  padding: 5px 2px;
   border-radius: 6px;
 }
 .turn-activity > summary::before {
-  /* Pulse-line glyph marks the fold as "what the agent did", distinct from prose. */
+  /* Wrench glyph matching the minimal tool-summary header. */
   content: "";
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
   background: var(--c-muted);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.turn-activity > summary:hover .turn-activity-summary-text {
+.turn-activity > summary:hover .turn-activity-summary-text,
+.turn-activity[open] > summary .turn-activity-summary-text,
+.turn-activity.is-expanded > summary .turn-activity-summary-text {
   color: var(--assistant-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .turn-activity > summary::-webkit-details-marker { display: none; }
 .turn-activity-summary-text {
-  color: var(--md-text, var(--assistant-text));
+  color: var(--c-muted);
   font-weight: 500;
+  transition: color 0.14s ease;
 }
 .turn-activity-counts {
   display: inline-flex;
@@ -1098,28 +1143,53 @@ a.team-trace-bubble::before {
 .turn-activity-del { color: var(--c-danger); }
 .turn-activity-chevron {
   display: inline-block;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--c-muted);
-  transition: transform 0.18s ease;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  background: var(--c-muted);
+  opacity: 0;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 0.16s ease, opacity 0.14s ease;
+}
+.turn-activity > summary:hover .turn-activity-chevron,
+.turn-activity[open] > summary .turn-activity-chevron,
+.turn-activity.is-expanded > summary .turn-activity-chevron {
+  opacity: 1;
+}
+.turn-activity[open] > summary .turn-activity-chevron,
+.turn-activity.is-expanded > summary .turn-activity-chevron {
+  transform: rotate(180deg);
 }
 .turn-activity-body {
-  margin: 4px 0 8px 9px;
-  padding: 4px 0 2px 18px;
-  border-left: 2px solid var(--border);
+  margin: 6px 0 4px 7px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
-.turn-activity[open] .turn-activity-body,
-.turn-activity.is-expanded .turn-activity-body {
-  border-left-color: color-mix(in srgb, var(--c-accent) 45%, var(--border));
+.turn-activity-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 10px 0 4px;
+}
+.turn-activity-divider::before,
+.turn-activity-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  opacity: 0.7;
 }
 .turn-activity-duration {
-  font-family: var(--font-mono);
-  color: var(--c-disabled);
-  font-size: 11.5px;
-  margin-bottom: 2px;
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .turn-activity-item {
   border-radius: 0;
@@ -1127,55 +1197,90 @@ a.team-trace-bubble::before {
 .turn-activity-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  width: 100%;
-  border: 0;
+  gap: 8px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  border: 1px solid transparent;
   background: transparent;
   text-align: left;
   color: var(--c-muted);
   font: inherit;
-  font-size: 12px;
-  padding: 3px 0;
-  border-radius: 0;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
   cursor: default;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-/* Status dot per step; colour follows the row's status pill. */
-.turn-activity-row::before {
+.turn-activity-item.is-expandable .turn-activity-row {
+  cursor: pointer;
+}
+.turn-activity-item.is-expandable .turn-activity-row:hover {
+  background: color-mix(in srgb, var(--assistant-text) 5%, transparent);
+  border-color: color-mix(in srgb, var(--border) 90%, transparent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+/* Only show status dot when a step is running or failed; succeeded steps stay minimal. */
+.turn-activity-row:has(.tool-status.failed)::before,
+.turn-activity-row:has(.tool-status.running)::before {
   content: "";
   width: 6px;
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--c-disabled);
 }
-.turn-activity-row:has(.tool-status.success)::before { background: var(--c-success); }
 .turn-activity-row:has(.tool-status.failed)::before { background: var(--c-danger); }
 .turn-activity-row:has(.tool-status.running)::before { background: var(--c-accent); }
 .turn-activity-line {
   flex: 1;
   min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.turn-activity-verb {
+  color: var(--assistant-text);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.turn-activity-detail {
+  color: var(--c-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--c-muted);
+  min-width: 0;
+  transition: color 0.14s ease;
 }
-.turn-activity-item.has-diff .turn-activity-row { cursor: pointer; }
-.turn-activity-item.has-diff .turn-activity-row:hover .turn-activity-line {
+.turn-activity-item.is-expandable .turn-activity-row:hover .turn-activity-detail {
   color: var(--assistant-text);
+}
+.turn-activity-item-chevron {
+  margin-left: auto;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  background: var(--c-muted);
+  opacity: 0;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.turn-activity-item.is-expandable .turn-activity-row:hover .turn-activity-item-chevron {
+  opacity: 0.85;
+}
+.turn-activity-item.open .turn-activity-item-chevron {
+  transform: rotate(180deg);
+  opacity: 0.9;
 }
 .turn-activity-status {
   margin-left: auto;
   flex-shrink: 0;
 }
-.turn-activity-row .tool-status { padding: 0 8px; font-size: 10.5px; }
-/* Success is the common case: the green dot already says it, so the pill drops to muted text. */
-.turn-activity-row .tool-status.success {
-  background: transparent;
-  color: var(--c-disabled);
-  font-family: var(--font-mono);
-  font-weight: 500;
+.turn-activity-status + .turn-activity-item-chevron {
+  margin-left: 4px;
 }
-.turn-activity-row .tool-status.success::before { display: none; }
+.turn-activity-row .tool-status { padding: 0 8px; font-size: 10.5px; }
 .turn-activity-item-counts {
   display: inline-flex;
   gap: 7px;
@@ -1187,7 +1292,7 @@ a.team-trace-bubble::before {
 }
 .turn-activity-diff {
   display: none;
-  margin: 4px 0 8px 0;
+  margin: 6px 0 8px 0;
   max-height: 288px;
   overflow: auto;
   border: 1px solid var(--border);
@@ -1195,49 +1300,90 @@ a.team-trace-bubble::before {
   background: var(--c-code-bg);
 }
 .turn-activity-item.open .turn-activity-diff { display: block; }
+.turn-activity-cmd-card {
+  display: none;
+  margin: 6px 0 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--c-code-bg);
+  overflow: hidden;
+}
+.turn-activity-item.open .turn-activity-cmd-card { display: block; }
+.turn-activity-cmd-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--assistant-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.turn-activity-cmd-header + .turn-activity-cmd-output:not(.is-empty) {
+  border-top: 1px solid var(--border);
+}
+.turn-activity-cmd-prompt {
+  color: var(--c-muted);
+  user-select: none;
+  flex-shrink: 0;
+}
+.turn-activity-cmd-text {
+  flex: 1;
+  min-width: 0;
+}
 .turn-activity-tool-detail {
   display: none;
-  margin: 4px 0 8px 0;
+  margin: 6px 0 8px 0;
   max-height: 360px;
   overflow: auto;
-  padding: 9px 11px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--c-code-bg);
   color: var(--md-text, var(--assistant-text));
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.62;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .turn-activity-item.open .turn-activity-tool-detail { display: block; }
-.turn-activity-thought-label {
+.turn-activity-cmd-card .turn-activity-cmd-output {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--c-muted);
-  font-size: 12px;
-  font-weight: 500;
-  margin-bottom: 2px;
+  max-height: 320px;
 }
-/* Thinking stays quiet: a thin accent rail, muted text, no card. */
+.turn-activity-cmd-card .turn-activity-cmd-output.is-empty {
+  display: none;
+}
+.turn-activity-thought-label {
+  color: var(--assistant-text);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
 .turn-activity-item.has-thought {
-  border-left: 2px solid color-mix(in srgb, var(--c-accent) 42%, var(--border));
-  padding-left: 12px;
-  margin: 2px 0 4px;
+  padding: 4px 0;
+  margin: 0;
 }
 .turn-activity-thought {
   display: block;
-  margin: 0 0 4px 0;
+  margin: 0;
   max-height: 230px;
   overflow: auto;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--reasoning-text, var(--assistant-text));
-  font-size: 12.5px;
-  line-height: 1.72;
+  color: var(--c-muted);
+  font-size: 13px;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
-  opacity: 0.92;
 }
 .diff-line {
   display: flex;

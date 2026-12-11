@@ -268,6 +268,18 @@
   <data name="Chat_WorkedFor" xml:space="preserve">
     <value>Worked for {0}</value>
   </data>
+  <data name="Chat_ToolsUsedOne" xml:space="preserve">
+    <value>1 tool used</value>
+  </data>
+  <data name="Chat_ToolsUsedMany" xml:space="preserve">
+    <value>{0} tools used</value>
+  </data>
+  <data name="Chat_ExpandAll" xml:space="preserve">
+    <value>Expand all</value>
+  </data>
+  <data name="Chat_CollapseAll" xml:space="preserve">
+    <value>Collapse all</value>
+  </data>
   <data name="Chat_ResponseDuration" xml:space="preserve">
     <value>Took {0}</value>
   </data>

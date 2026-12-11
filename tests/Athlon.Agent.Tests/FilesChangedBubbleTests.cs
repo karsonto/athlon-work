@@ -967,8 +967,34 @@ public sealed class FilesChangedBubbleTests
 
         var json = ChatEventSerializer.SerializeTurnActivity(summary);
         using var doc = JsonDocument.Parse(json);
-        var body = doc.RootElement.GetProperty("items")[0].GetProperty("body").GetString();
+        var serialized = doc.RootElement.GetProperty("items")[0];
+        var body = serialized.GetProperty("body").GetString();
         Assert.Equal(item.Body, body);
+        Assert.Equal("echo", serialized.GetProperty("command").GetString());
+    }
+
+    [Fact]
+    public void TurnActivitySummaryBuilder_command_prefers_description_for_detail_and_keeps_full_command()
+    {
+        var summary = TurnActivitySummaryBuilder.Build(
+        [
+            new ChatMessageViewModel(ChatMessage.Create(
+                MessageRole.Tool,
+                string.Join(
+                    Environment.NewLine,
+                    "ToolCallId: c1",
+                    "Tool `execute_command` succeeded.",
+                    "",
+                    "Arguments: description = 查看工作目录结构, command = ls -la /repo",
+                    "Summary: Command succeeded",
+                    "",
+                    "total 16")))
+        ]);
+
+        var item = Assert.Single(summary!.Items, entry => entry.Kind == TurnActivityKind.Command);
+        Assert.Equal("查看工作目录结构", item.Detail);
+        Assert.Equal("ls -la /repo", item.Command);
+        Assert.Contains("total 16", item.Body, StringComparison.Ordinal);
     }
 
     [Fact]

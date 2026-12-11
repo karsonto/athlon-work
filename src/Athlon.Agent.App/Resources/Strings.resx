@@ -268,6 +268,18 @@
   <data name="Chat_WorkedFor" xml:space="preserve">
     <value>工作了 {0}</value>
   </data>
+  <data name="Chat_ToolsUsedOne" xml:space="preserve">
+    <value>使用了 1 个工具</value>
+  </data>
+  <data name="Chat_ToolsUsedMany" xml:space="preserve">
+    <value>使用了 {0} 个工具</value>
+  </data>
+  <data name="Chat_ExpandAll" xml:space="preserve">
+    <value>全部展开</value>
+  </data>
+  <data name="Chat_CollapseAll" xml:space="preserve">
+    <value>全部收起</value>
+  </data>
   <data name="Chat_ResponseDuration" xml:space="preserve">
     <value>耗时 {0}</value>
   </data>

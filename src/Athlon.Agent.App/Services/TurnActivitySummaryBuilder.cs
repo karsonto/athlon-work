@@ -28,7 +28,8 @@ public sealed record TurnActivityItem(
     string? Body = null,
     string? Status = null,
     string? MessageId = null,
-    string? ToolCallId = null);
+    string? ToolCallId = null,
+    string? Command = null);
 
 public sealed record TurnActivitySummary
 {
@@ -280,10 +281,13 @@ public static class TurnActivitySummaryBuilder
                 var command = ExtractNamedArg(args, "command")
                     ?? FirstNonEmptyLine(args)
                     ?? (inFlight ? "…" : "execute_command");
-                var detail = Truncate(FlattenWhitespace(command), 72);
+                var description = ExtractNamedArg(args, "description");
+                var detail = !string.IsNullOrWhiteSpace(description)
+                    ? Truncate(FlattenWhitespace(description), 72)
+                    : Truncate(FlattenWhitespace(command), 72);
                 var body = !string.IsNullOrWhiteSpace(detailBody)
                     ? detailBody
-                    : command;
+                    : null;
                 items.Add(new TurnActivityItem(
                     TurnActivityKind.Command,
                     inFlight ? "Running" : "Ran",
@@ -291,7 +295,8 @@ public static class TurnActivitySummaryBuilder
                     Body: body,
                     Status: statusKey,
                     MessageId: messageId,
-                    ToolCallId: toolCallId));
+                    ToolCallId: toolCallId,
+                    Command: command == "…" ? null : command));
                 continue;
             }
 

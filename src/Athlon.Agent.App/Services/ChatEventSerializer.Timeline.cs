@@ -32,6 +32,7 @@ internal static partial class ChatEventSerializer
             added = item.Added,
             removed = item.Removed,
             body = item.Body,
+            command = item.Command,
             status = item.Status,
             statusLabel = item.Status is null ? null : LocalizeActivityStatus(item.Status),
             messageId = item.MessageId,

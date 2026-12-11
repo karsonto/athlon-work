@@ -137,23 +137,26 @@ function joinSummaryParts(parts) {
   return parts.slice(0, -1).join(', ') + ', ' + parts[parts.length - 1];
 }
 
+function turnActivityToolCount(event) {
+  var items = (event && event.items) || [];
+  var count = 0;
+  for (var i = 0; i < items.length; i++) {
+    if (items[i] && items[i].kind !== 'thought') count++;
+  }
+  if (count > 0) return count;
+  return (event.exploredFileCount || 0)
+    + (event.searchCount || 0)
+    + (event.commandCount || 0)
+    + (event.editedFileCount || 0);
+}
+
 function turnActivitySummaryText(event) {
-  var parts = [];
-  var explored = event.exploredFileCount || 0;
-  var searches = event.searchCount || 0;
-  var commands = event.commandCount || 0;
+  var toolCount = turnActivityToolCount(event);
+  if (toolCount === 1) return t('toolsUsedOne') || '1 tool used';
+  if (toolCount > 1) return (t('toolsUsedMany') || '{0} tools used').replace('{0}', String(toolCount));
   var thoughts = event.thoughtCount || 0;
-  if (explored === 1) parts.push(t('exploredFilesOne') || 'explored 1 file');
-  else if (explored > 1) parts.push((t('exploredFilesMany') || 'explored {0} files').replace('{0}', String(explored)));
-  if (searches === 1) parts.push(t('searchesOne') || '1 search');
-  else if (searches > 1) parts.push((t('searchesMany') || '{0} searches').replace('{0}', String(searches)));
-  if (commands === 1) parts.push(t('commandsOne') || 'ran 1 command');
-  else if (commands > 1) parts.push((t('commandsMany') || 'ran {0} commands').replace('{0}', String(commands)));
-  var joined = joinSummaryParts(parts);
-  if (joined) return joined;
   if (thoughts === 1) return t('thoughtsOne') || 'Thought';
   if (thoughts > 1) return (t('thoughtsMany') || '{0} thoughts').replace('{0}', String(thoughts));
-  // In-flight tools often have items before counts are finalized — never fall back to "已思考".
   var items = event.items || [];
   if (items.length) {
     var first = items[0] || {};
@@ -374,8 +377,78 @@ function formatWorkedFor(durationMs) {
 function syncTurnActivityChevron(details) {
   if (!details) return;
   var chevron = details.querySelector('.turn-activity-chevron');
-  if (!chevron) return;
-  chevron.textContent = details.open ? '∨' : '›';
+  if (chevron) {
+    chevron.setAttribute('data-open', details.open ? '1' : '0');
+  }
+  var row = details.closest('.turn-activity-host');
+  if (row) syncTurnActivityToggleAll(row);
+}
+
+function isTurnActivityAllExpanded(row) {
+  var details = row && row.querySelector('.turn-activity');
+  if (!details || !details.open) return false;
+  var expandable = details.querySelectorAll('.turn-activity-item.is-expandable');
+  if (!expandable.length) return true;
+  for (var i = 0; i < expandable.length; i++) {
+    if (!expandable[i].classList.contains('open')) return false;
+  }
+  return true;
+}
+
+function syncTurnActivityToggleAll(row) {
+  if (!row) return;
+  var btn = row.querySelector('.turn-activity-toggle-all');
+  if (!btn) return;
+  var expanded = isTurnActivityAllExpanded(row);
+  btn.classList.toggle('is-expanded', expanded);
+  btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  var label = btn.querySelector('.turn-activity-toggle-label');
+  if (label) {
+    label.textContent = expanded
+      ? (t('collapseAll') || 'Collapse all')
+      : (t('expandAll') || 'Expand all');
+  }
+}
+
+function ensureTurnActivityToolbar(row) {
+  var toolbar = row.querySelector('.turn-activity-toolbar');
+  if (toolbar) return toolbar;
+  toolbar = document.createElement('div');
+  toolbar.className = 'turn-activity-toolbar';
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'turn-activity-toggle-all';
+  btn.setAttribute('aria-expanded', 'false');
+  var icon = document.createElement('span');
+  icon.className = 'turn-activity-toggle-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  var label = document.createElement('span');
+  label.className = 'turn-activity-toggle-label';
+  label.textContent = t('expandAll') || 'Expand all';
+  btn.appendChild(icon);
+  btn.appendChild(label);
+  btn.addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var details = row.querySelector('.turn-activity');
+    if (!details) return;
+    var expand = !isTurnActivityAllExpanded(row);
+    details.open = expand;
+    details.classList.toggle('is-expanded', expand);
+    details.querySelectorAll('.turn-activity-item.is-expandable').forEach(function (entry) {
+      entry.classList.toggle('open', expand);
+      if (expand && entry.dataset.hydrated === '0') {
+        var panel = entry.querySelector('.turn-activity-tool-detail');
+        if (panel) requestToolDetailForEntry(entry, panel);
+      }
+    });
+    syncTurnActivityChevron(details);
+    if (expand) scrollTurnActivityThoughts(details);
+    scrollToBottom();
+  });
+  toolbar.appendChild(btn);
+  row.insertBefore(toolbar, row.firstChild);
+  return toolbar;
 }
 
 function scrollTurnActivityThoughts(details) {
@@ -406,13 +479,18 @@ function appendTurnActivityOutput(event) {
 
   var panel = entry.querySelector('.turn-activity-tool-detail');
   if (!panel) {
+    var card = entry.querySelector('.turn-activity-cmd-card');
     panel = document.createElement('pre');
-    panel.className = 'turn-activity-tool-detail';
+    panel.className = card
+      ? 'turn-activity-tool-detail turn-activity-cmd-output'
+      : 'turn-activity-tool-detail';
     entry.dataset.toolCallId = toolCallId;
     entry.dataset.hydrated = '1';
-    entry.appendChild(panel);
+    if (card) card.appendChild(panel);
+    else entry.appendChild(panel);
   }
 
+  panel.classList.remove('is-empty');
   entry.classList.add('open');
   panel.textContent += delta;
   panel.scrollTop = panel.scrollHeight;
@@ -421,22 +499,40 @@ function appendTurnActivityOutput(event) {
   if (details && !details.open) {
     details.open = true;
   }
+  syncTurnActivityChevron(details);
   scrollToBottom();
 }
 
-function activityLineText(item) {
+function renderActivityLineContent(line, item) {
+  line.innerHTML = '';
   var verbText = item.verb || '';
   var detailText = item.detail || item.path || '';
-  return verbText && detailText
-    ? (verbText + ' ' + detailText)
-    : (verbText || detailText);
+  if (verbText) {
+    var verbEl = document.createElement('span');
+    verbEl.className = 'turn-activity-verb';
+    verbEl.textContent = verbText;
+    line.appendChild(verbEl);
+  }
+  if (detailText) {
+    var detailEl = document.createElement('span');
+    detailEl.className = 'turn-activity-detail';
+    detailEl.textContent = detailText;
+    line.appendChild(detailEl);
+  }
 }
 
 function setActivityStatus(button, item) {
-  var status = button.querySelector('.turn-activity-status');
+  var existing = button.querySelector('.turn-activity-status');
+  if (!item.status || item.status === 'succeeded') {
+    if (existing) existing.remove();
+    return;
+  }
+  var status = existing;
   if (!status) {
     status = document.createElement('span');
-    button.appendChild(status);
+    var chevron = button.querySelector('.turn-activity-item-chevron');
+    if (chevron) button.insertBefore(status, chevron);
+    else button.appendChild(status);
   }
   applyToolStatusBadge(status, item.status);
   // applyToolStatusBadge replaces className, which would hide this badge from the next lookup
@@ -452,10 +548,15 @@ function commandStillRunning(item) {
 function createTurnActivityEntry(item) {
   var hasDiff = item.lines && item.lines.length;
   var hasThought = item.kind === 'thought' && item.body;
+  var isCommand = item.kind === 'command';
+  var hasDetail = isCommand || Boolean(item.body || item.messageId || item.toolCallId);
+  var isExpandable = Boolean(hasDiff || hasDetail);
   var entry = document.createElement('div');
   entry.className = 'turn-activity-item'
     + (hasDiff ? ' has-diff' : '')
-    + (hasThought ? ' has-thought' : '');
+    + (hasThought ? ' has-thought' : '')
+    + (isCommand ? ' is-command' : '')
+    + (isExpandable ? ' is-expandable' : '');
 
   if (hasThought) {
     var thoughtLabel = document.createElement('div');
@@ -473,14 +574,21 @@ function createTurnActivityEntry(item) {
   var button = document.createElement('button');
   button.type = 'button';
   button.className = 'turn-activity-row';
-  button.title = item.path || item.detail || '';
+  button.title = item.command || item.path || item.detail || '';
 
   var line = document.createElement('span');
   line.className = 'turn-activity-line';
-  line.textContent = activityLineText(item);
+  renderActivityLineContent(line, item);
   button.appendChild(line);
 
   if (item.status) setActivityStatus(button, item);
+
+  if (isExpandable) {
+    var itemChevron = document.createElement('span');
+    itemChevron.className = 'turn-activity-item-chevron';
+    itemChevron.setAttribute('aria-hidden', 'true');
+    button.appendChild(itemChevron);
+  }
 
   entry.appendChild(button);
 
@@ -492,10 +600,64 @@ function createTurnActivityEntry(item) {
       e.preventDefault();
       e.stopPropagation();
       entry.classList.toggle('open');
+      syncTurnActivityToggleAll(entry.closest('.turn-activity-host'));
       scrollToBottom();
     });
     entry.appendChild(diff);
-  } else if (item.body || item.messageId || item.toolCallId) {
+  } else if (isCommand) {
+    var cmdCard = document.createElement('div');
+    cmdCard.className = 'turn-activity-cmd-card';
+
+    if (item.command) {
+      var cmdHeader = document.createElement('div');
+      cmdHeader.className = 'turn-activity-cmd-header';
+      var promptSpan = document.createElement('span');
+      promptSpan.className = 'turn-activity-cmd-prompt';
+      promptSpan.textContent = '$';
+      var cmdText = document.createElement('span');
+      cmdText.className = 'turn-activity-cmd-text';
+      cmdText.textContent = item.command;
+      cmdHeader.appendChild(promptSpan);
+      cmdHeader.appendChild(cmdText);
+      cmdCard.appendChild(cmdHeader);
+    }
+
+    var cmdOutput = document.createElement('pre');
+    cmdOutput.className = 'turn-activity-tool-detail turn-activity-cmd-output';
+    if (item.body) {
+      cmdOutput.textContent = item.body;
+      entry.dataset.hydrated = '1';
+    } else if (item.messageId || item.toolCallId) {
+      cmdOutput.textContent = '';
+      cmdOutput.classList.add('is-empty');
+      entry.dataset.hydrated = item.command ? '1' : '0';
+    } else {
+      cmdOutput.classList.add('is-empty');
+      entry.dataset.hydrated = '1';
+    }
+    if (item.messageId) entry.dataset.messageId = item.messageId;
+    if (item.toolCallId) entry.dataset.toolCallId = item.toolCallId;
+    cmdCard.appendChild(cmdOutput);
+
+    if (item.body && commandStillRunning(item)) {
+      entry.classList.add('open');
+      cmdOutput.scrollTop = cmdOutput.scrollHeight;
+    }
+
+    button.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var opening = !entry.classList.contains('open');
+      entry.classList.toggle('open');
+      if (opening && entry.dataset.hydrated !== '1') {
+        cmdOutput.classList.remove('is-empty');
+        requestToolDetailForEntry(entry, cmdOutput);
+      }
+      syncTurnActivityToggleAll(entry.closest('.turn-activity-host'));
+      scrollToBottom();
+    });
+    entry.appendChild(cmdCard);
+  } else if (hasDetail) {
     var detailPanel = document.createElement('pre');
     detailPanel.className = 'turn-activity-tool-detail';
     if (item.body) {
@@ -507,10 +669,6 @@ function createTurnActivityEntry(item) {
     }
     if (item.messageId) entry.dataset.messageId = item.messageId;
     if (item.toolCallId) entry.dataset.toolCallId = item.toolCallId;
-    if (item.kind === 'command' && item.body) {
-      entry.classList.add('open');
-      detailPanel.scrollTop = detailPanel.scrollHeight;
-    }
     button.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -519,6 +677,7 @@ function createTurnActivityEntry(item) {
       if (opening && entry.dataset.hydrated !== '1') {
         requestToolDetailForEntry(entry, detailPanel);
       }
+      syncTurnActivityToggleAll(entry.closest('.turn-activity-host'));
       scrollToBottom();
     });
     entry.appendChild(detailPanel);
@@ -537,10 +696,34 @@ function syncTurnActivityEntry(entry, item) {
   }
 
   var line = entry.querySelector('.turn-activity-line');
-  if (line) line.textContent = activityLineText(item);
+  if (line) renderActivityLineContent(line, item);
   var button = entry.querySelector('.turn-activity-row');
-  if (button) button.title = item.path || item.detail || '';
-  if (item.status && button) setActivityStatus(button, item);
+  if (button) {
+    button.title = item.command || item.path || item.detail || '';
+    setActivityStatus(button, item);
+  }
+
+  if (item.kind === 'command' && item.command) {
+    var cmdCard = entry.querySelector('.turn-activity-cmd-card');
+    if (cmdCard) {
+      var cmdText = cmdCard.querySelector('.turn-activity-cmd-text');
+      if (cmdText) {
+        cmdText.textContent = item.command;
+      } else {
+        var cmdHeader = document.createElement('div');
+        cmdHeader.className = 'turn-activity-cmd-header';
+        var promptSpan = document.createElement('span');
+        promptSpan.className = 'turn-activity-cmd-prompt';
+        promptSpan.textContent = '$';
+        cmdText = document.createElement('span');
+        cmdText.className = 'turn-activity-cmd-text';
+        cmdText.textContent = item.command;
+        cmdHeader.appendChild(promptSpan);
+        cmdHeader.appendChild(cmdText);
+        cmdCard.insertBefore(cmdHeader, cmdCard.firstChild);
+      }
+    }
+  }
 
   var panel = entry.querySelector('.turn-activity-tool-detail');
   if (commandStillRunning(item)) {
@@ -548,10 +731,10 @@ function syncTurnActivityEntry(entry, item) {
     return;
   }
   if (panel && item.body) {
+    panel.classList.remove('is-empty');
     panel.textContent = item.body;
     entry.dataset.hydrated = '1';
     if (item.kind === 'command') {
-      entry.classList.add('open');
       panel.scrollTop = panel.scrollHeight;
     }
   }
@@ -577,24 +760,29 @@ function findActivityEntry(body, item, thoughtCursor, plainCursor) {
   return plains[plainCursor] || null;
 }
 
-function syncActivityDuration(body, durationMs) {
+function syncActivityDuration(row, durationMs) {
+  if (!row) return;
   var workedFor = formatWorkedFor(durationMs);
-  var duration = body.querySelector('.turn-activity-duration');
+  var divider = row.querySelector('.turn-activity-divider');
   if (!workedFor) {
-    if (duration) duration.remove();
+    if (divider) divider.remove();
     return;
   }
-  if (!duration) {
-    duration = document.createElement('div');
+  if (!divider) {
+    divider = document.createElement('div');
+    divider.className = 'turn-activity-divider';
+    var duration = document.createElement('span');
     duration.className = 'turn-activity-duration';
-    body.insertBefore(duration, body.firstChild);
+    divider.appendChild(duration);
+    row.appendChild(divider);
   }
-  duration.textContent = workedFor;
+  var durationEl = divider.querySelector('.turn-activity-duration');
+  if (durationEl) durationEl.textContent = workedFor;
 }
 
-function finishTurnActivityFold(details, event, items, keepOpen) {
+function finishTurnActivityFold(row, details, event, items, keepOpen) {
   var openForCommand = event.upsert === true && items.some(function (item) {
-    return item.kind === 'command' && item.body;
+    return commandStillRunning(item) && item.body;
   });
   details.open = keepOpen || openForCommand;
   if (details.open) {
@@ -602,6 +790,7 @@ function finishTurnActivityFold(details, event, items, keepOpen) {
   } else {
     details.classList.remove('is-expanded');
   }
+  syncActivityDuration(row, event.durationMs);
   syncTurnActivityChevron(details);
   updateEmptyStateVisibility();
   scrollTurnActivityThoughts(details);
@@ -618,19 +807,12 @@ function fillTurnActivityDetails(details, event, items) {
 
   var chevron = document.createElement('span');
   chevron.className = 'turn-activity-chevron';
-  chevron.textContent = '›';
+  chevron.setAttribute('aria-hidden', 'true');
   summary.appendChild(chevron);
   details.appendChild(summary);
 
   var body = document.createElement('div');
   body.className = 'turn-activity-body';
-  var workedFor = formatWorkedFor(event.durationMs);
-  if (workedFor) {
-    var duration = document.createElement('div');
-    duration.className = 'turn-activity-duration';
-    duration.textContent = workedFor;
-    body.appendChild(duration);
-  }
   items.forEach(function (item) {
     body.appendChild(createTurnActivityEntry(item));
   });
@@ -645,7 +827,6 @@ function updateTurnActivityDetails(details, event, items) {
     fillTurnActivityDetails(details, event, items);
     return;
   }
-  syncActivityDuration(body, event.durationMs);
   var wanted = [];
   var thoughtCursor = 0;
   var plainCursor = 0;
@@ -695,6 +876,7 @@ function appendTurnActivityCard(event) {
   if (!details) {
     row = document.createElement('div');
     row.className = 'message-row assistant turn-activity-host';
+    ensureTurnActivityToolbar(row);
     details = document.createElement('details');
     details.className = 'turn-activity';
     details.addEventListener('toggle', function () {
@@ -711,14 +893,16 @@ function appendTurnActivityCard(event) {
     registerEntry(key, row, seq === undefined ? nextLiveContentSeq() : seq);
     fillTurnActivityDetails(details, event, items);
   } else if (event.upsert === true) {
+    ensureTurnActivityToolbar(row);
     if (seq !== undefined) insertBySeq(row, seq);
     updateTurnActivityDetails(details, event, items);
   } else {
+    ensureTurnActivityToolbar(row);
     if (seq !== undefined) insertBySeq(row, seq);
     fillTurnActivityDetails(details, event, items);
   }
 
-  finishTurnActivityFold(details, event, items, keepOpen);
+  finishTurnActivityFold(row, details, event, items, keepOpen);
 }
 
 
