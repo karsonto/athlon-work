@@ -4,6 +4,7 @@ import "./styles/chat.css";
 import { App } from "./App";
 import { NavigationSidebar } from "./components/sidebar/NavigationSidebar";
 import { WorkspacePane } from "./components/workspace/WorkspacePane";
+import { ShellApp } from "./components/shell/ShellApp";
 import { installHostBridge } from "./protocol/bridge";
 
 installHostBridge();
@@ -13,7 +14,9 @@ if (rootEl) {
   const viewMode = window.__chatView;
   createRoot(rootEl).render(
     <StrictMode>
-      {viewMode === "sidebar" ? (
+      {viewMode === "shell" ? (
+        <ShellApp />
+      ) : viewMode === "sidebar" ? (
         <NavigationSidebar />
       ) : viewMode === "workspace" ? (
         <WorkspacePane />

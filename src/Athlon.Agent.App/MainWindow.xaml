@@ -59,19 +59,15 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="NavigationSidebarColumn"
                               Width="280"
-                              MinWidth="180"
+                              MinWidth="0"
                               MaxWidth="480" />
             <ColumnDefinition x:Name="MainContentColumn"
                               Width="*" />
-            <ColumnDefinition x:Name="ContextSidebarColumn"
-                              Width="320"
-                              MinWidth="220"
-                              MaxWidth="960" />
         </Grid.ColumnDefinitions>
 
         <!-- Window chrome (minimize / maximize / close only) -->
         <Border Grid.Row="0"
-                Grid.ColumnSpan="3"
+                Grid.ColumnSpan="2"
                 Background="{DynamicResource Brush.AppBackground}"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="0,0,0,1">
@@ -151,17 +147,25 @@
             </Grid>
         </Border>
 
-        <!-- Left sidebar — session list (full height under caption) -->
-        <views:NavigationSidebarView x:Name="NavigationSidebarPanel"
-                                     Grid.Row="1"
-                                     Grid.RowSpan="2"
-                                     Grid.Column="0" />
+        <!-- Unified single WebView shell:
+             - On Chat page: spans both columns (sidebar | chat | workspace).
+             - On native WPF pages (Settings/Knowledge/Schedule/Teams/SkillHub): occupies column 0 (sidebar only). -->
+        <controls:WebChatView x:Name="UnifiedShellWebView"
+                              Grid.Row="1"
+                              Grid.RowSpan="2"
+                              Grid.Column="0"
+                              Grid.ColumnSpan="2"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch"
+                              ClipToBounds="True"
+                              Background="{DynamicResource Brush.AppBackground}" />
 
-        <!-- Main column: Codex-like floating card (chat / settings + footer) -->
+        <!-- Native WPF page host (visible only when CurrentPage != Chat) -->
         <Border x:Name="MainWorkspaceCard"
                 Grid.Row="1"
                 Grid.RowSpan="2"
                 Grid.Column="1"
+                Visibility="Collapsed"
                 Style="{StaticResource MainWorkspaceCardOuterStyle}">
             <Border x:Name="MainWorkspaceCardInner"
                     Style="{StaticResource MainWorkspaceCardInnerStyle}">
@@ -176,18 +180,39 @@
             </Border>
         </Border>
 
-        <!-- Context panel (shell surface outside the main card) -->
-        <Border x:Name="ContextSidebarPanel"
+        <!-- Native WebView2 slot overlay (Browser + persistent Terminal), positioned by React shell.reportNativeSlot -->
+        <Canvas x:Name="NativeSlotOverlay"
                 Grid.Row="1"
                 Grid.RowSpan="2"
-                Grid.Column="2"
-                ClipToBounds="True"
-                Background="{DynamicResource Brush.AppBackground}"
-                BorderThickness="0">
-            <views:WorkspacePaneView />
-        </Border>
+                Grid.Column="0"
+                Grid.ColumnSpan="2"
+                Panel.ZIndex="10"
+                IsHitTestVisible="True">
+            <Grid x:Name="NativeSlotHost"
+                  Visibility="Collapsed"
+                  Background="{DynamicResource Brush.AppBackground}">
+                <Grid.Resources>
+                    <DataTemplate DataType="{x:Type vm:BrowserWorkspaceTabViewModel}">
+                        <controls:BrowserWorkspaceView />
+                    </DataTemplate>
+                </Grid.Resources>
+                <ContentControl Content="{Binding WorkspacePane.ActiveTab}">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WorkspacePane.IsBrowserActive}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
+                <controls:TerminalViewsHost DataContext="{Binding}" />
+            </Grid>
+        </Canvas>
 
-        <!-- Collapsed left affordance: Cursor-style floating icon (no chrome rail) -->
+        <!-- Collapsed left affordance: shown only on native WPF pages when sidebar is hidden -->
         <Button x:Name="NavigationSidebarCollapsedRail"
                 Grid.Row="1"
                 Grid.RowSpan="2"
@@ -195,7 +220,7 @@
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
                 Margin="10,12,0,0"
-                Panel.ZIndex="5"
+                Panel.ZIndex="15"
                 Style="{StaticResource RightSidebarToggleButtonStyle}"
                 Command="{Binding ToggleNavigationSidebarCommand}"
                 ToolTip="{Binding NavigationSidebarToggleToolTip}"
@@ -203,52 +228,6 @@
             <controls:LeftSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
                                             IsPanelOpen="{Binding IsNavigationSidebarVisible}" />
         </Button>
-
-        <!-- Collapsed right affordance unused: chat header already has the toggle (avoid icon overlap). -->
-        <Button x:Name="ContextSidebarCollapsedRail"
-                Grid.Row="1"
-                Grid.RowSpan="2"
-                Grid.Column="1"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Margin="0,12,10,0"
-                Panel.ZIndex="5"
-                Style="{StaticResource RightSidebarToggleButtonStyle}"
-                Command="{Binding ToggleContextSidebarCommand}"
-                ToolTip="{Binding ContextSidebarToggleToolTip}"
-                Visibility="Collapsed"
-                IsHitTestVisible="False">
-            <controls:RightSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
-                                             IsPanelOpen="{Binding IsContextSidebarVisible}" />
-        </Button>
-
-        <!-- Context panel -->
-
-        <GridSplitter x:Name="NavigationSidebarSplitter"
-                      Grid.Row="1"
-                      Grid.RowSpan="2"
-                      Grid.Column="0"
-                      Style="{StaticResource LayoutColumnSplitterHitOnlyStyle}"
-                      ResizeDirection="Columns"
-                      ResizeBehavior="CurrentAndNext"
-                      Panel.ZIndex="3">
-            <i:Interaction.Behaviors>
-                <behaviors:GridSplitterLayoutBehavior Kind="NavigationSidebar" />
-            </i:Interaction.Behaviors>
-        </GridSplitter>
-
-        <GridSplitter x:Name="ContextSidebarSplitter"
-                      Grid.Row="1"
-                      Grid.RowSpan="2"
-                      Grid.Column="2"
-                      Style="{StaticResource LayoutColumnSplitterLeadingStyle}"
-                      ResizeDirection="Columns"
-                      ResizeBehavior="PreviousAndCurrent"
-                      Panel.ZIndex="4">
-            <i:Interaction.Behaviors>
-                <behaviors:GridSplitterLayoutBehavior Kind="ContextSidebar" />
-            </i:Interaction.Behaviors>
-        </GridSplitter>
         </Grid>
 
         <Border Panel.ZIndex="100"

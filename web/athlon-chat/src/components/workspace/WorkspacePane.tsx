@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useNativeSlotReporter } from "../../protocol/nativeSlot";
 import {
   ChevronDown,
   ChevronRight,
@@ -100,6 +101,10 @@ export function WorkspacePane() {
   );
   const [addOpen, setAddOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState("");
+  const nativeSlotRef = useRef<HTMLDivElement>(null);
+  // A native Browser/Terminal host covers the slot; hide it while the add-tab menu is open so
+  // the menu (drawn by the page) is not hidden underneath it.
+  useNativeSlotReporter(nativeSlotRef, state.isNativeHosted && !addOpen);
 
   useEffect(() => {
     void ipcClient
@@ -222,6 +227,8 @@ export function WorkspacePane() {
           ) : null}
         </div>
       ) : null}
+
+      {state.isNativeHosted ? <div ref={nativeSlotRef} className="ws-native-slot" /> : null}
 
       {!state.isNativeHosted ? (
         <div className="ws-content">

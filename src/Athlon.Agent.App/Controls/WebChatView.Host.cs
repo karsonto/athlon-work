@@ -524,7 +524,8 @@ public partial class WebChatView
                 _htmlBuilder.BuildShellHtml(
                     ResolveSsoDisplayName(),
                     TtsController?.Enabled ?? false,
-                    atomicReplay: ResolveAtomicReplayEnabled()));
+                    atomicReplay: ResolveAtomicReplayEnabled(),
+                    viewMode: ShellViewMode));
             var success = await _documentReadyTcs.Task.ConfigureAwait(true);
             if (!success || generation != _navigationGeneration)
             {

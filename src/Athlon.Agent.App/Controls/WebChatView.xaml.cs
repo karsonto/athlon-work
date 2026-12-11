@@ -95,7 +95,19 @@ public partial class WebChatView : UserControl
 
     public WebBridgeDispatcher Bridge => _bridge;
 
+    public string ShellViewMode { get; set; } = "shell";
+
     public bool IsShellInitialized => _initialized;
+
+    public Task PostRawJsonAsync(string json)
+    {
+        if (!_initialized)
+        {
+            return Task.CompletedTask;
+        }
+
+        return PostToPageAsync(json);
+    }
 
     public Task PostStatePatchAsync(string topic, long version, object state)
     {

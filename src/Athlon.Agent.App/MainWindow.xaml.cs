@@ -1,25 +1,22 @@
 using System.ComponentModel;
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Threading;
+using System.Windows.Controls;
 using System.Threading;
 using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.Services;
+using Athlon.Agent.App.Services.Chat;
 using Athlon.Agent.App.ViewModels;
-using Athlon.Agent.App.Views;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Athlon.Agent.App;
 
-public partial class MainWindow : Window, IMainWindowLayoutHost
+public partial class MainWindow : Window
 {
     private readonly MainShellViewModel _viewModel;
-    private readonly ClipboardImageAttachmentReader _clipboardImageReader;
-    private readonly Services.Chat.ChatTtsController _chatTtsController;
-    private readonly MainWindowLayoutBinder _layoutBinder;
+    private readonly ChatTtsController _chatTtsController;
     private readonly MainWindowShutdownCoordinator _shutdownCoordinator;
     private readonly PageViewFactory _pageViewFactory;
     private readonly Services.ComputerUse.ComputerUseOverlayRegistry _computerUseOverlayRegistry;
@@ -27,18 +24,15 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
     private readonly IAgentRunContextAccessor _runContextAccessor;
     private bool _shutdownInProgress;
     private readonly PropertyChangedEventHandler _viewModelPropertyChangedHandler;
-    private readonly EventHandler<ContextSidebarLayoutChangedEventArgs> _contextSidebarLayoutChangedHandler;
-    private readonly EventHandler<ContextSidebarLayoutChangedEventArgs> _navigationSidebarLayoutChangedHandler;
     private readonly RoutedEventHandler _loadedHandler;
     private readonly CancelEventHandler _closingHandler;
     private Windows.ComputerUseOverlayWindow? _computerUseOverlayWindow;
-    private Windows.WorkspaceComposerOverlayWindow? _workspaceComposerOverlayWindow;
-    private bool _workspaceComposerPositionPending;
     private WindowState? _preComputerUseWindowState;
 
-    private const double WorkspaceComposerMaxWidth = 784;
-    private const double WorkspaceComposerSideMargin = 12;
-    private const double WorkspaceComposerBottomMargin = 8;
+    private ComposerBridgeHandler? _composerBridge;
+    private SidebarBridgeHandler? _sidebarBridge;
+    private WorkspaceBridgeHandler? _workspaceBridge;
+    private ShellLayoutBridgeHandler? _layoutBridge;
 
     public MainWindow(
         MainShellViewModel viewModel,
@@ -48,56 +42,29 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
         Services.ComputerUse.ComputerUseOverlayRegistry computerUseOverlayRegistry,
         IAgentRunContextAccessor runContextAccessor,
         IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink,
-        Services.Chat.ChatTtsController chatTtsController)
+        ChatTtsController chatTtsController)
     {
+        _ = clipboardImageReader;
         App.StartupTrace("MainWindow constructor entered");
         InitializeComponent();
         App.StartupTrace("MainWindow InitializeComponent completed");
         Behaviors.MaximizedWindowWorkArea.Attach(this);
         _viewModel = viewModel;
-        _clipboardImageReader = clipboardImageReader;
         _chatTtsController = chatTtsController;
         _pageViewFactory = pageViewFactory;
         _shutdownCoordinator = shutdownCoordinator;
         _computerUseOverlayRegistry = computerUseOverlayRegistry;
         _runContextAccessor = runContextAccessor;
         _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
-        _layoutBinder = new MainWindowLayoutBinder(_viewModel, new MainWindowLayoutElements
-        {
-            NavigationSidebarColumn = NavigationSidebarColumn,
-            MainContentColumn = MainContentColumn,
-            NavigationSidebarPanel = NavigationSidebarPanel,
-            NavigationSidebarSplitter = NavigationSidebarSplitter,
-            NavigationSidebarCollapsedRail = NavigationSidebarCollapsedRail,
-            ContextSidebarColumn = ContextSidebarColumn,
-            ContextSidebarPanel = ContextSidebarPanel,
-            ContextSidebarSplitter = ContextSidebarSplitter,
-            ContextSidebarCollapsedRail = ContextSidebarCollapsedRail,
-            MainWorkspaceCardInner = MainWorkspaceCardInner
-        });
         DataContext = _viewModel;
+
         _viewModelPropertyChangedHandler = OnViewModelPropertyChanged;
-        _contextSidebarLayoutChangedHandler = (_, args) =>
-            ExecuteOnUiThread(() =>
-            {
-                _layoutBinder.ApplyContextSidebar(args);
-                ScheduleWorkspaceComposerPosition();
-            });
-        _navigationSidebarLayoutChangedHandler = (_, args) =>
-            ExecuteOnUiThread(() => _layoutBinder.ApplyNavigationSidebar(args));
         _loadedHandler = OnMainWindowLoaded;
         _closingHandler = OnMainWindowClosing;
-        _viewModel.ContextSidebarLayoutChanged += _contextSidebarLayoutChangedHandler;
-        _viewModel.NavigationSidebarLayoutChanged += _navigationSidebarLayoutChangedHandler;
         _viewModel.PropertyChanged += _viewModelPropertyChangedHandler;
         Loaded += _loadedHandler;
         Closing += _closingHandler;
         Closed += OnMainWindowClosed;
-        LocationChanged += OnMainWindowBoundsChanged;
-        SizeChanged += OnMainWindowBoundsChanged;
-        StateChanged += OnMainWindowStateChanged;
-        DpiChanged += OnMainWindowDpiChanged;
-        ContextSidebarPanel.LayoutUpdated += OnContextSidebarLayoutUpdated;
         App.StartupTrace("MainWindow DataContext assigned");
     }
 
@@ -114,46 +81,111 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
 
     private void OnMainWindowLoaded(object sender, RoutedEventArgs e)
     {
-        _pageViewFactory.Preload(AppPage.Chat);
-        if (_viewModel.CurrentPageView is ChatPageView chatPage)
-        {
-            _layoutBinder.BindChatSurface(chatPage);
-            _layoutBinder.ApplyAll();
-            ChatWebView.InitializationFailed += OnChatWebViewInitializationFailed;
-            ChatWebView.ScriptExecutionFailed += OnChatWebViewScriptExecutionFailed;
-            ChatWebView.TtsController = _chatTtsController;
-            _viewModel.AttachChatView(ChatWebView);
-            RegisterChatScrollService(chatPage);
-        }
-        else
-        {
-            _layoutBinder.ApplyAll();
-        }
+        UnifiedShellWebView.ShellViewMode = "shell";
+        UnifiedShellWebView.InitializationFailed += OnChatWebViewInitializationFailed;
+        UnifiedShellWebView.ScriptExecutionFailed += OnChatWebViewScriptExecutionFailed;
+        UnifiedShellWebView.ShellReady += OnUnifiedShellReady;
+        UnifiedShellWebView.TtsController = _chatTtsController;
 
-        SyncWorkspaceComposerOverlay();
+        _composerBridge = new ComposerBridgeHandler(UnifiedShellWebView, _viewModel);
+        _sidebarBridge = new SidebarBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _workspaceBridge = new WorkspaceBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _layoutBridge = new ShellLayoutBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _layoutBridge.NativeSlotChanged += OnNativeSlotChanged;
+
+        _viewModel.AttachChatView(UnifiedShellWebView);
+        RegisterChatScrollService(UnifiedShellWebView);
+        SyncHostPageMode();
         _viewModel.StartUpdatePolling();
-        App.StartupTrace("MainWindow page host ready");
+        App.StartupTrace("MainWindow unified shell ready");
     }
 
-    private WebChatView ChatWebView =>
-        _viewModel.CurrentPageView is ChatPageView chatPage
-            ? ((IChatLayoutSurface)chatPage).ChatWebView
-            : throw new InvalidOperationException("Chat page is not loaded.");
+    private void OnUnifiedShellReady(object? sender, EventArgs e)
+    {
+        _sidebarBridge?.SchedulePushState();
+        _workspaceBridge?.SchedulePushState();
+        _layoutBridge?.SchedulePushState();
+    }
+
+    private void OnNativeSlotChanged(object? sender, NativeSlotRect rect)
+    {
+        ExecuteOnUiThread(() => ApplyNativeSlotRect(rect));
+    }
+
+    private void ApplyNativeSlotRect(NativeSlotRect rect)
+    {
+        var show = rect.Visible
+            && _viewModel.CurrentPage == AppPage.Chat
+            && rect.Width > 0
+            && rect.Height > 0;
+
+        if (!show)
+        {
+            NativeSlotHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Canvas.SetLeft(NativeSlotHost, rect.X);
+        Canvas.SetTop(NativeSlotHost, rect.Y);
+        NativeSlotHost.Width = rect.Width;
+        NativeSlotHost.Height = rect.Height;
+        NativeSlotHost.Visibility = Visibility.Visible;
+    }
+
+    private void SyncHostPageMode()
+    {
+        var isChat = _viewModel.CurrentPage == AppPage.Chat;
+        if (isChat)
+        {
+            Grid.SetColumnSpan(UnifiedShellWebView, 2);
+            MainWorkspaceCard.Visibility = Visibility.Collapsed;
+            NavigationSidebarCollapsedRail.Visibility = Visibility.Collapsed;
+            if (_layoutBridge is not null)
+            {
+                ApplyNativeSlotRect(_layoutBridge.NativeSlot);
+            }
+            return;
+        }
+
+        // Transition mode: keep React sidebar in column 0, host native WPF page in column 1.
+        NativeSlotHost.Visibility = Visibility.Collapsed;
+        Grid.SetColumnSpan(UnifiedShellWebView, 1);
+        var sidebarVisible = _viewModel.IsNavigationSidebarVisible;
+        NavigationSidebarColumn.Width = sidebarVisible
+            ? new GridLength(_viewModel.NavigationSidebarWidth)
+            : new GridLength(0);
+        MainWorkspaceCard.Visibility = Visibility.Visible;
+        NavigationSidebarCollapsedRail.Visibility = sidebarVisible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
 
     private void OnChatWebViewInitializationFailed(object? sender, string message)
     {
         _viewModel.ShowShellToast(message, ShellToastKind.Error);
 
         var context = _runContextAccessor.Current;
-        var sessionId = context?.SessionId;
-        var runId = context?.RunId;
-
         var evt = new RuntimeDiagnosticEvent(
             eventId: "",
             ts: default,
             sequence: 0,
-            sessionId: sessionId,
-            runId: runId,
+            sessionId: context?.SessionId,
+            runId: context?.RunId,
             turnId: null,
             attemptId: null,
             parentAttemptId: null,
@@ -171,15 +203,12 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
     private void OnChatWebViewScriptExecutionFailed(object? sender, string message)
     {
         var context = _runContextAccessor.Current;
-        var sessionId = context?.SessionId;
-        var runId = context?.RunId;
-
         var evt = new RuntimeDiagnosticEvent(
             eventId: "",
             ts: default,
             sequence: 0,
-            sessionId: sessionId,
-            runId: runId,
+            sessionId: context?.SessionId,
+            runId: context?.RunId,
             turnId: null,
             attemptId: null,
             parentAttemptId: null,
@@ -194,9 +223,8 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
         _ = _runtimeDiagnosticEventSink.EnqueueAsync(evt, CancellationToken.None);
     }
 
-    private void RegisterChatScrollService(ChatPageView chatPage)
+    private static void RegisterChatScrollService(WebChatView webChat)
     {
-        var webChat = ((IChatLayoutSurface)chatPage).ChatWebView;
         if (Application.Current is not App { Services: { } services })
         {
             return;
@@ -211,23 +239,29 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
         _viewModel.StopUpdatePolling();
-        CloseWorkspaceComposerOverlay();
         CloseComputerUseOverlay(restoreMainWindow: false);
-        if (_viewModel.CurrentPageView is ChatPageView chatPage)
+
+        UnifiedShellWebView.InitializationFailed -= OnChatWebViewInitializationFailed;
+        UnifiedShellWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
+        UnifiedShellWebView.ShellReady -= OnUnifiedShellReady;
+
+        if (_layoutBridge is not null)
         {
-            ((IChatLayoutSurface)chatPage).ChatWebView.InitializationFailed -= OnChatWebViewInitializationFailed;
-            ((IChatLayoutSurface)chatPage).ChatWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
+            _layoutBridge.NativeSlotChanged -= OnNativeSlotChanged;
+            _layoutBridge.Dispose();
+            _layoutBridge = null;
         }
-        _viewModel.ContextSidebarLayoutChanged -= _contextSidebarLayoutChangedHandler;
-        _viewModel.NavigationSidebarLayoutChanged -= _navigationSidebarLayoutChangedHandler;
+
+        _workspaceBridge?.Dispose();
+        _workspaceBridge = null;
+        _sidebarBridge?.Dispose();
+        _sidebarBridge = null;
+        _composerBridge?.Dispose();
+        _composerBridge = null;
+
         _viewModel.PropertyChanged -= _viewModelPropertyChangedHandler;
         Loaded -= _loadedHandler;
         Closing -= _closingHandler;
-        LocationChanged -= OnMainWindowBoundsChanged;
-        SizeChanged -= OnMainWindowBoundsChanged;
-        StateChanged -= OnMainWindowStateChanged;
-        DpiChanged -= OnMainWindowDpiChanged;
-        ContextSidebarPanel.LayoutUpdated -= OnContextSidebarLayoutUpdated;
     }
 
     internal void ShowShutdownOverlay() =>
@@ -246,204 +280,30 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
         }
 
         _shutdownInProgress = true;
-        CloseWorkspaceComposerOverlay();
         Application.Current.Shutdown();
     }
 
-    void IMainWindowLayoutHost.OnNavigationSidebarDragCompleted() =>
-        _layoutBinder.OnNavigationSidebarDragCompleted();
-
-    void IMainWindowLayoutHost.OnEditorPaneDragCompleted() =>
-        _layoutBinder.OnEditorPaneDragCompleted();
-
-    void IMainWindowLayoutHost.OnComposerDragCompleted() =>
-        _layoutBinder.OnComposerDragCompleted();
-
-    void IMainWindowLayoutHost.OnContextSidebarDragCompleted() =>
-        _layoutBinder.OnContextSidebarDragCompleted();
-
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainShellViewModel.CurrentPageView))
+        if (e.PropertyName is nameof(MainShellViewModel.CurrentPage)
+            or nameof(MainShellViewModel.CurrentPageView)
+            or nameof(MainShellViewModel.IsNavigationSidebarVisible)
+            or nameof(MainShellViewModel.NavigationSidebarWidth))
         {
-            if (_viewModel.CurrentPageView is ChatPageView chatPage)
-            {
-                _layoutBinder.BindChatSurface(chatPage);
-                _layoutBinder.ApplyEditorPane();
-                _layoutBinder.ApplyComposer();
-                ((IChatLayoutSurface)chatPage).ChatWebView.InitializationFailed += OnChatWebViewInitializationFailed;
-                ((IChatLayoutSurface)chatPage).ChatWebView.ScriptExecutionFailed += OnChatWebViewScriptExecutionFailed;
-                ((IChatLayoutSurface)chatPage).ChatWebView.TtsController = _chatTtsController;
-                _viewModel.AttachChatView(((IChatLayoutSurface)chatPage).ChatWebView);
-                RegisterChatScrollService(chatPage);
-            }
-        }
-
-        if (e.PropertyName == nameof(MainShellViewModel.HasChatMessages))
-        {
-            ExecuteOnUiThread(() => _layoutBinder.ApplyContextSidebarImmediate());
-        }
-
-        if (e.PropertyName == nameof(MainShellViewModel.NavigationSidebarWidth))
-        {
-            ExecuteOnUiThread(_layoutBinder.ApplyNavigationSidebarImmediate);
-        }
-
-        if (e.PropertyName == nameof(MainShellViewModel.HasOpenEditorTabs))
-        {
-            ExecuteOnUiThread(_layoutBinder.ApplyEditorPane);
-        }
-
-        if (e.PropertyName == nameof(MainShellViewModel.IsWorkspaceMaximized))
-        {
-            ExecuteOnUiThread(() =>
-            {
-                _layoutBinder.ApplyContextSidebarImmediate();
-                SyncWorkspaceComposerOverlay(focusComposer: _viewModel.IsWorkspaceMaximized);
-            });
+            ExecuteOnUiThread(SyncHostPageMode);
         }
 
         if (e.PropertyName == nameof(MainShellViewModel.IsComputerUseOverlayActive))
         {
-            ExecuteOnUiThread(() =>
-            {
-                SyncWorkspaceComposerOverlay();
-                SyncComputerUseOverlay();
-            });
+            ExecuteOnUiThread(SyncComputerUseOverlay);
         }
 
-        // Stay on the Computer Use overlay after a turn completes so the user can keep typing.
-        // Overlay closes only when the user dismisses it (or the shell ends CU mode).
         if (e.PropertyName == nameof(MainShellViewModel.IsBusy)
             && _viewModel.IsComputerUseOverlayActive
             && !_viewModel.IsBusy)
         {
             ExecuteOnUiThread(() => _computerUseOverlayWindow?.FocusComposer());
         }
-    }
-
-    private void OnMainWindowBoundsChanged(object? sender, EventArgs e) =>
-        ScheduleWorkspaceComposerPosition();
-
-    private void OnMainWindowStateChanged(object? sender, EventArgs e) =>
-        SyncWorkspaceComposerOverlay();
-
-    private void OnMainWindowDpiChanged(object sender, DpiChangedEventArgs e) =>
-        ScheduleWorkspaceComposerPosition();
-
-    private void OnContextSidebarLayoutUpdated(object? sender, EventArgs e) =>
-        ScheduleWorkspaceComposerPosition();
-
-    private void SyncWorkspaceComposerOverlay(bool focusComposer = false)
-    {
-        var shouldShow = IsLoaded
-            && !_shutdownInProgress
-            && WindowState != WindowState.Minimized
-            && _viewModel.IsWorkspaceMaximized
-            && _viewModel.IsContextSidebarVisible
-            && _viewModel.WorkspacePane.CanMaximizeActiveTab
-            && !_viewModel.IsComputerUseOverlayActive;
-
-        if (!shouldShow)
-        {
-            CloseWorkspaceComposerOverlay();
-            return;
-        }
-
-        if (_workspaceComposerOverlayWindow is not { IsLoaded: true })
-        {
-            var overlay = new Windows.WorkspaceComposerOverlayWindow(_viewModel, _clipboardImageReader)
-            {
-                Owner = this
-            };
-            overlay.SizeChanged += OnWorkspaceComposerSizeChanged;
-            overlay.Closed += OnWorkspaceComposerClosed;
-            _workspaceComposerOverlayWindow = overlay;
-            overlay.Show();
-            focusComposer = true;
-        }
-
-        ScheduleWorkspaceComposerPosition();
-        if (focusComposer)
-        {
-            _workspaceComposerOverlayWindow.FocusComposer();
-        }
-    }
-
-    private void ScheduleWorkspaceComposerPosition()
-    {
-        if (_workspaceComposerPositionPending
-            || _workspaceComposerOverlayWindow is not { IsLoaded: true })
-        {
-            return;
-        }
-
-        _workspaceComposerPositionPending = true;
-        Dispatcher.BeginInvoke(() =>
-        {
-            _workspaceComposerPositionPending = false;
-            PositionWorkspaceComposerOverlay();
-        }, DispatcherPriority.Render);
-    }
-
-    private void PositionWorkspaceComposerOverlay()
-    {
-        if (_workspaceComposerOverlayWindow is not { IsLoaded: true } overlay
-            || !ContextSidebarPanel.IsLoaded
-            || ContextSidebarPanel.ActualWidth <= 0
-            || ContextSidebarPanel.ActualHeight <= 0
-            || overlay.ActualHeight <= 0)
-        {
-            return;
-        }
-
-        var topLeftPixels = ContextSidebarPanel.PointToScreen(new Point(0, 0));
-        var fromDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice
-            ?? Matrix.Identity;
-        var topLeft = fromDevice.Transform(topLeftPixels);
-
-        var availableWidth = Math.Max(0, ContextSidebarPanel.ActualWidth - (WorkspaceComposerSideMargin * 2));
-        var targetWidth = Math.Min(WorkspaceComposerMaxWidth, availableWidth);
-        if (targetWidth <= 0)
-        {
-            return;
-        }
-
-        overlay.Width = targetWidth;
-        overlay.Left = topLeft.X + ((ContextSidebarPanel.ActualWidth - targetWidth) / 2);
-        overlay.Top = topLeft.Y
-            + ContextSidebarPanel.ActualHeight
-            - overlay.ActualHeight
-            - WorkspaceComposerBottomMargin;
-        overlay.Opacity = 1;
-    }
-
-    private void OnWorkspaceComposerSizeChanged(object sender, SizeChangedEventArgs e) =>
-        ScheduleWorkspaceComposerPosition();
-
-    private void OnWorkspaceComposerClosed(object? sender, EventArgs e)
-    {
-        if (_workspaceComposerOverlayWindow is not { } overlay)
-        {
-            return;
-        }
-
-        overlay.SizeChanged -= OnWorkspaceComposerSizeChanged;
-        overlay.Closed -= OnWorkspaceComposerClosed;
-        _workspaceComposerOverlayWindow = null;
-    }
-
-    private void CloseWorkspaceComposerOverlay()
-    {
-        if (_workspaceComposerOverlayWindow is not { } overlay)
-        {
-            return;
-        }
-
-        overlay.SizeChanged -= OnWorkspaceComposerSizeChanged;
-        overlay.Closed -= OnWorkspaceComposerClosed;
-        _workspaceComposerOverlayWindow = null;
-        overlay.CloseFromOwner();
     }
 
     private void SyncComputerUseOverlay()
@@ -466,7 +326,6 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
             return;
         }
 
-        // Remember Normal/Maximized so ending CU restores the pre-minimize state.
         _preComputerUseWindowState = WindowState == WindowState.Minimized
             ? WindowState.Normal
             : WindowState;
@@ -548,7 +407,6 @@ public partial class MainWindow : Window, IMainWindowLayoutHost
 
         var restore = _preComputerUseWindowState ?? WindowState.Normal;
         _preComputerUseWindowState = null;
-        // Never leave the shell minimized after CU; treat Minimized as Normal.
         WindowState = restore == WindowState.Minimized ? WindowState.Normal : restore;
         Activate();
     }

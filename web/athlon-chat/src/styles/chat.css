@@ -2429,3 +2429,76 @@ body,
     transform: rotate(360deg);
   }
 }
+
+/* ==================== Unified shell (sidebar | chat | workspace) ==================== */
+.shell-layout {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--chat-bg, #121215);
+}
+
+.shell-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-pane-chat {
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.shell-splitter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border, rgba(255, 255, 255, 0.08));
+  transition: background 120ms ease, width 120ms ease;
+}
+
+.shell-splitter:hover::after {
+  width: 2px;
+  background: var(--c-accent, #6d7cff);
+}
+
+.shell-splitter-spacer {
+  width: 0;
+  overflow: hidden;
+}
+
+.ws-native-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.shell-maximized-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-maximized-workspace > .ws-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.shell-maximized-workspace > .composer-dock,
+.shell-maximized-workspace > [class*="composer"] {
+  flex: 0 0 auto;
+}
