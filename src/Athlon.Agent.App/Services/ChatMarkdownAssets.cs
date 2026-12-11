@@ -33,7 +33,7 @@ internal static class ChatMarkdownAssets
         {
             try
             {
-                var css = Path.Combine(AssetsDirectory, "chat-shell.css");
+                var css = Path.Combine(AssetsDirectory, "chat-app.css");
                 var stamp = 0L;
                 if (File.Exists(css))
                 {

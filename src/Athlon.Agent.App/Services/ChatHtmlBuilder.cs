@@ -23,22 +23,12 @@ public sealed class ChatHtmlBuilder
             $"<link rel=\"stylesheet\" href=\"{assets}{ChatMarkdownAssets.GetHighlightStylesheet()}{cache}\"/>" +
             "<style id=\"chat-theme-tokens\">" + GetThemeTokenStyles() + "</style>" +
             "<style id=\"chat-code-syntax\">" + GetCodeSyntaxOverrideStyles() + "</style>" +
-            $"<link rel=\"stylesheet\" href=\"{assets}chat-shell.css{cache}\"/>" +
-            "</head><body><div id=\"chat-scroll\">" + BuildEmptyStateHtml(ssoDisplayName) +
-            "<div id=\"messages\"></div></div>" +
-            "<div id=\"image-lightbox\" class=\"image-lightbox\" hidden>" +
-            "<button type=\"button\" class=\"image-lightbox-backdrop\" aria-label=\"Close\"></button>" +
-            "<img class=\"image-lightbox-img\" alt=\"\"/>" +
-            "<button type=\"button\" class=\"image-lightbox-close\" aria-label=\"Close\">×</button>" +
-            "</div>" +
-            $"<script src=\"{assets}highlight.min.js{cache}\"></script>" +
+            $"<link rel=\"stylesheet\" href=\"{assets}chat-app.css{cache}\"/>" +
+            "</head><body><div id=\"chat-root\"></div>" +
             "<script>" + BuildI18nBootstrapScript() + "</script>" +
             "<script>" + BuildAssetConfigScript(atomicReplay) + "</script>" +
             "<script>" + BuildTtsConfigScript(ttsEnabled) + "</script>" +
-            $"<script src=\"{assets}timeline-state.js{cache}\"></script>" +
-            $"<script src=\"{assets}timeline-render.js{cache}\"></script>" +
-            $"<script src=\"{assets}timeline-cards.js{cache}\"></script>" +
-            $"<script src=\"{assets}timeline-protocol.js{cache}\"></script>" +
+            $"<script type=\"module\" src=\"{assets}chat-app.js{cache}\"></script>" +
             "</body></html>";
     }
 
@@ -117,7 +107,7 @@ public sealed class ChatHtmlBuilder
             ["mermaid"] = ChatMarkdownAssets.MermaidScriptFileName,
             ["cache"] = ChatMarkdownAssets.AssetCacheQuery,
             ["theme"] = ThemeHtmlStyles.GetMermaidPalette().MermaidTheme,
-            // "1" / "0" — timeline-state.js treats anything other than "0"/false as enabled.
+            // "1" / "0" — the chat bundle treats anything other than "0"/false as enabled.
             ["atomicReplay"] = atomicReplay ? "1" : "0",
         }) + ";";
 

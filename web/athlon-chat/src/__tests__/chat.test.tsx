@@ -1,0 +1,234 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { TimelineStore } from "../state/timelineStore";
+import { MarkdownContent } from "../components/MarkdownContent";
+import { TurnActivityCard } from "../components/TurnActivityCard";
+import { ToolCallCard } from "../components/ToolCallCard";
+import { PlanReadyCard } from "../components/PlanCards";
+import { type TurnActivityEntry, type ToolCallEntry, type PlanReadyEntry } from "../protocol/types";
+
+describe("TimelineStore", () => {
+  it("orders entries strictly by seq and appends streaming command output", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "rev-1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "ASSISTANT_STREAM_TEXT", messageId: "a1", text: "## Hello **world**", seq: 20 },
+          { type: "USER_MESSAGE", messageId: "u1", text: "go on", seq: 10 },
+          {
+            type: "TURN_ACTIVITY",
+            entryId: "act-1",
+            seq: 15,
+            commandCount: 1,
+            durationMs: 34000,
+            items: [
+              {
+                kind: "command",
+                verb: "Ran",
+                detail: "查看工作目录结构",
+                command: "ls -la",
+                toolCallId: "c1",
+                status: "running",
+              },
+            ],
+          },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleEvent({ type: "TURN_ACTIVITY_OUTPUT", toolCallId: "c1", delta: "src/\n" });
+
+    const snap = store.getSnapshot();
+    expect(snap.entries.map((e) => e.kind)).toEqual(["user", "turnActivity", "assistant"]);
+    const act = snap.entries[1] as TurnActivityEntry;
+    expect(act.items[0].body).toBe("src/\n");
+    expect(posted.some((p) => p.type === "replayComplete" && p.renderGeneration === 1)).toBe(true);
+  });
+
+  it("restores session snapshot on matching revision and misses on mismatch", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [{ type: "USER_MESSAGE", messageId: "u1", text: "hi", seq: 1 }],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s2", revision: "r2", renderGeneration: 2 },
+      (p) => posted.push(p)
+    );
+    expect(posted[posted.length - 1].type).toBe("snapshotMiss");
+
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s1", revision: "r1", renderGeneration: 3 },
+      (p) => posted.push(p)
+    );
+    expect(posted[posted.length - 1].type).toBe("snapshotRestored");
+    expect(store.getSnapshot().entries).toHaveLength(1);
+  });
+});
+
+describe("MarkdownContent", () => {
+  beforeEach(() => {
+    window.chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    };
+  });
+
+  it("renders streaming markdown headings, bold, tables, code blocks and intercepts links", () => {
+    const md = [
+      "## 标题",
+      "",
+      "这是 **Athlon Agent**，参考 [文档](https://example.com)。",
+      "",
+      "| Col1 | Col2 |",
+      "| --- | --- |",
+      "| A | B |",
+      "",
+      "```ts",
+      "const x = 1;",
+      "```",
+    ].join("\n");
+
+    render(<MarkdownContent content={md} streaming={true} />);
+
+    expect(screen.getByRole("heading", { level: 2, name: "标题" })).toBeInTheDocument();
+    expect(screen.getByText("Athlon Agent").tagName).toBe("STRONG");
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText("ts")).toBeInTheDocument();
+
+    const link = screen.getByRole("link", { name: "文档" });
+    fireEvent.click(link);
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "openUrl",
+      url: "https://example.com",
+    });
+  });
+});
+
+describe("TurnActivityCard", () => {
+  it("renders minimal tool count, external worked-for divider, expand-all and split command card", () => {
+    const entry: TurnActivityEntry = {
+      kind: "turnActivity",
+      key: "activity:1",
+      seq: 10,
+      editedFileCount: 0,
+      exploredFileCount: 1,
+      searchCount: 0,
+      commandCount: 1,
+      thoughtCount: 0,
+      totalAdded: 0,
+      totalRemoved: 0,
+      durationMs: 34000,
+      upsert: false,
+      items: [
+        {
+          kind: "command",
+          verb: "Ran",
+          detail: "查看工作目录结构",
+          command: "ls -la /repo",
+          body: "755 src/\n755 tests/",
+          status: "succeeded",
+          statusLabel: "Succeeded",
+          toolCallId: "c1",
+        },
+        {
+          kind: "read",
+          verb: "Read",
+          detail: "README.md",
+          status: "failed",
+          statusLabel: "Failed",
+          toolCallId: "c2",
+        },
+      ],
+    };
+
+    render(<TurnActivityCard entry={entry} />);
+
+    // Collapsed by default, but worked-for divider is always visible
+    expect(screen.getByText("2 tools used")).toBeInTheDocument();
+    expect(screen.getByText("Worked for 34s")).toBeInTheDocument();
+    expect(screen.queryByText("ls -la /repo")).not.toBeInTheDocument();
+
+    // Expand all opens both fold and command card
+    fireEvent.click(screen.getByRole("button", { name: /Expand all/i }));
+    expect(screen.getByText("Collapse all")).toBeInTheDocument();
+    expect(screen.getByText("ls -la /repo")).toBeInTheDocument();
+    expect(screen.getByText(/755 src\//)).toBeInTheDocument();
+
+    // Succeeded item omits status badge; failed item keeps status badge
+    expect(screen.queryByText("Succeeded")).not.toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+});
+
+describe("ToolCallCard & PlanReadyCard", () => {
+  beforeEach(() => {
+    window.chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    };
+  });
+
+  it("posts toolApproval on Approve click", () => {
+    const entry: ToolCallEntry = {
+      kind: "toolCall",
+      key: "tool:t1",
+      seq: 1,
+      toolCallId: "t1",
+      toolName: "execute_command",
+      args: "rm -rf tmp",
+      output: "",
+      resultMarkdown: "",
+      resultHtml: "",
+      images: [],
+      status: "running",
+      awaitingApproval: true,
+      approvalArgs: "rm -rf tmp",
+    };
+    render(<ToolCallCard entry={entry} themeVersion={0} />);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "toolApproval",
+      toolCallId: "t1",
+      approved: true,
+    });
+  });
+
+  it("posts planBuild on Build click", () => {
+    const entry: PlanReadyEntry = {
+      kind: "planReady",
+      key: "plan:r1",
+      seq: 2,
+      runId: "r1",
+      title: "Refactor Plan",
+      markdown: "- Step 1",
+    };
+    render(<PlanReadyCard entry={entry} themeVersion={0} />);
+    fireEvent.click(screen.getByRole("button", { name: "Build" }));
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "planBuild",
+      runId: "r1",
+    });
+  });
+});
