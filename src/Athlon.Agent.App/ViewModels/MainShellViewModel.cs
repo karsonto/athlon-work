@@ -765,8 +765,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
 
     public bool IsToolsNavExpanded => _appSettings.Ui.ToolsNavExpanded;
 
-    public string ToolsNavExpandGlyph => IsToolsNavExpanded ? "▾" : "▸";
-
     public const double ContextSidebarCollapseDragThreshold = UiLayoutConstraints.ContextSidebarCollapseDragThreshold;
 
     public ShellStatusFeedback StatusFeedback { get; } = new();

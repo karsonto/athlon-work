@@ -52,6 +52,26 @@ describe("NavigationSidebar", () => {
             },
           ],
         },
+        {
+          key: "ws-cloud",
+          title: "cloud-demo",
+          workspacePath: "cloud://demo",
+          hasWorkspace: true,
+          isRemote: true,
+          isExpanded: false,
+          hasRunningSessions: false,
+          runningSessionCount: 0,
+          items: [
+            {
+              id: "sess-cloud",
+              title: "Remote Chat",
+              metaText: "1d",
+              statusText: "",
+              isActive: false,
+              isRunning: false,
+            },
+          ],
+        },
       ],
       account: {
         isSsoUserVisible: true,
@@ -64,6 +84,9 @@ describe("NavigationSidebar", () => {
     render(<NavigationSidebar />);
 
     expect(screen.getByText("athlon-work")).toBeInTheDocument();
+    expect(screen.getByLabelText("Local workspace")).toBeInTheDocument();
+    expect(screen.getByText("cloud-demo")).toBeInTheDocument();
+    expect(screen.getByLabelText("Cloud workspace")).toBeInTheDocument();
     expect(screen.getByText("Refactor Chat")).toBeInTheDocument();
     expect(screen.getByText("10m")).toBeInTheDocument();
     expect(screen.getByText("3h")).toBeInTheDocument();

@@ -2888,6 +2888,15 @@ html[data-theme="light"] {
   background: var(--c-hover-tint);
 }
 
+.nav-group-kind-icon {
+  flex: 0 0 auto;
+  color: var(--c-muted, #a1a1aa);
+}
+
+.nav-group-kind-icon.is-remote {
+  color: color-mix(in srgb, var(--c-accent, #60a5fa) 85%, var(--c-muted, #a1a1aa));
+}
+
 .nav-group-title {
   overflow: hidden;
   text-overflow: ellipsis;

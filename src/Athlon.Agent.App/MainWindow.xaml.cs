@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly CancelEventHandler _closingHandler;
     private Windows.ComputerUseOverlayWindow? _computerUseOverlayWindow;
     private WindowState? _preComputerUseWindowState;
+    private RecordWindowHost? _recordWindowHost;
 
     private ComposerBridgeHandler? _composerBridge;
     private SidebarBridgeHandler? _sidebarBridge;
@@ -112,6 +113,10 @@ public partial class MainWindow : Window
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
             Dispatcher);
+        _recordWindowHost = new RecordWindowHost(
+            this,
+            (eventName, payload) => UnifiedShellWebView.PostHostEventAsync(eventName, payload));
+        _layoutBridge.RecordWindow = _recordWindowHost;
         _editorBridge = new EditorBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,

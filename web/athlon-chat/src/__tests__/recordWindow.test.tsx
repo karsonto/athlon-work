@@ -3,13 +3,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { ipcClient } from "../protocol/ipc";
 import {
   openRecordWindow,
-  RecordWindowToolbar,
-} from "../components/record/RecordWindowToolbar";
+  RecordWindowEngine,
+} from "../components/record/RecordWindowEngine";
 import { recordWindowStore } from "../state/recordWindowStore";
 import { NavigationSidebar } from "../components/sidebar/NavigationSidebar";
 import { sidebarStore } from "../state/sidebarStore";
 
-describe("Record Window toolbar", () => {
+describe("Record Window engine", () => {
   beforeEach(() => {
     ipcClient.resetForTests();
     recordWindowStore.resetForTests();
@@ -23,38 +23,33 @@ describe("Record Window toolbar", () => {
     };
   });
 
-  it("opens a floating toolbar from the sidebar … menu", () => {
+  it("opens the WPF toolbar via shell.openRecordWindow from the sidebar … menu", async () => {
+    const invoke = vi.spyOn(ipcClient, "invoke").mockResolvedValue({ ok: true });
+
     render(
       <>
         <NavigationSidebar />
-        <RecordWindowToolbar />
+        <RecordWindowEngine />
       </>
     );
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Record Window" }));
 
-    expect(screen.getByRole("dialog", { name: "Record Window" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Start/i })).toBeInTheDocument();
-  });
-
-  it("openRecordWindow shows Start / Save / Close controls", async () => {
-    render(<RecordWindowToolbar />);
-    act(() => {
-      openRecordWindow();
-    });
-
-    expect(screen.getByRole("dialog", { name: "Record Window" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Start/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Save/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Record Window" })).toBeNull();
+      expect(invoke).toHaveBeenCalledWith("shell.openRecordWindow");
     });
   });
 
-  it("starts recording via shell.captureWindow frames and can pause", async () => {
+  it("openRecordWindow invokes shell.openRecordWindow", async () => {
+    const invoke = vi.spyOn(ipcClient, "invoke").mockResolvedValue({ ok: true });
+    openRecordWindow();
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("shell.openRecordWindow");
+    });
+  });
+
+  it("starts recording on record.command and can pause", async () => {
     class FakeStream {}
     class FakeRecorder {
       state: "inactive" | "recording" | "paused" = "inactive";
@@ -125,17 +120,30 @@ describe("Record Window toolbar", () => {
       }
     );
 
-    render(<RecordWindowToolbar />);
-    act(() => openRecordWindow());
+    render(<RecordWindowEngine />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Start/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Pause/i })).toBeInTheDocument();
+    act(() => {
+      ipcClient.handleHostEvent({
+        command: "hostEvent",
+        event: "record.command",
+        payload: { action: "start", privacy: true },
+      });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Pause/i }));
-    expect(screen.getByRole("button", { name: /Resume/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(recordWindowStore.getSnapshot().phase).toBe("recording");
+    });
+    expect(document.documentElement.dataset.capturePrivacy).toBe("1");
+
+    act(() => {
+      ipcClient.handleHostEvent({
+        command: "hostEvent",
+        event: "record.command",
+        payload: { action: "pause" },
+      });
+    });
+
+    expect(recordWindowStore.getSnapshot().phase).toBe("paused");
     expect(recorder.state).toBe("paused");
   });
 });

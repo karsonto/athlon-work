@@ -8,7 +8,7 @@ import { CaptureWindowModal } from "../capture/CaptureWindowModal";
 import { EditorPane } from "../editor/EditorPane";
 import { ErrorBanner } from "../ErrorBanner";
 import { KnowledgePage } from "../knowledge/KnowledgePage";
-import { RecordWindowToolbar } from "../record/RecordWindowToolbar";
+import { RecordWindowEngine } from "../record/RecordWindowEngine";
 import { SettingsPage } from "../settings/SettingsPage";
 import { NavigationSidebar } from "../sidebar/NavigationSidebar";
 import { SkillHubPage } from "../skillhub/SkillHubPage";
@@ -75,7 +75,7 @@ export function ShellApp() {
       />
       <ErrorBanner />
       <CaptureWindowModal />
-      <RecordWindowToolbar />
+      <RecordWindowEngine />
     </div>
   );
 }

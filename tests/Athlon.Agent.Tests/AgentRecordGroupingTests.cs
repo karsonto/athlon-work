@@ -1,6 +1,5 @@
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
-using MaterialDesignThemes.Wpf;
 
 namespace Athlon.Agent.Tests;
 
@@ -30,13 +29,11 @@ public sealed class AgentRecordGroupingTests
         Assert.Equal("s1", athlon.Items[0].Id);
         Assert.True(athlon.IsExpanded);
         Assert.False(athlon.IsRemote);
-        Assert.Equal(PackIconKind.FolderOpenOutline, athlon.FolderIconKind);
 
         var openHarness = Assert.Single(groups, group => group.Title == "OpenHarness");
         Assert.Single(openHarness.Items);
         Assert.False(openHarness.IsExpanded);
         Assert.False(openHarness.IsRemote);
-        Assert.Equal(PackIconKind.FolderOutline, openHarness.FolderIconKind);
     }
 
     [Fact]
@@ -62,7 +59,7 @@ public sealed class AgentRecordGroupingTests
     }
 
     [Fact]
-    public void Build_marks_remote_workspace_with_cloud_glyph()
+    public void Build_marks_remote_workspace()
     {
         var now = DateTimeOffset.UtcNow;
         var entries = new[]
@@ -83,7 +80,6 @@ public sealed class AgentRecordGroupingTests
         Assert.True(remote.IsRemote);
         Assert.Equal("athlon-work", remote.Title);
         Assert.Equal("ssh-workspace-1", remote.ActiveWorkspaceId);
-        Assert.Equal(PackIconKind.CloudOutline, remote.FolderIconKind);
         Assert.StartsWith("ssh:ssh-workspace-1:", remote.Key, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -112,8 +108,6 @@ public sealed class AgentRecordGroupingTests
         Assert.Equal("demo", local.Title);
         Assert.Equal("demo", remote.Title);
         Assert.NotEqual(local.Key, remote.Key, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(PackIconKind.FolderOpenOutline, local.FolderIconKind);
-        Assert.Equal(PackIconKind.CloudOutline, remote.FolderIconKind);
     }
 
     [Fact]
@@ -127,7 +121,7 @@ public sealed class AgentRecordGroupingTests
     }
 
     [Fact]
-    public void Build_assigns_running_colors_across_workspaces()
+    public void Build_tracks_running_sessions_across_workspaces()
     {
         var now = DateTimeOffset.UtcNow;
         var entries = new[]
@@ -146,13 +140,12 @@ public sealed class AgentRecordGroupingTests
         var openHarness = Assert.Single(groups, group => group.Title == "OpenHarness");
         Assert.True(athlon.HasRunningSessions);
         Assert.True(openHarness.HasRunningSessions);
-        Assert.NotNull(athlon.Items[0].RunningBrushKey);
-        Assert.NotNull(openHarness.Items[0].RunningBrushKey);
-        Assert.NotEqual(athlon.RunningBrushKey, openHarness.RunningBrushKey);
+        Assert.Equal(1, athlon.RunningSessionCount);
+        Assert.Equal(1, openHarness.RunningSessionCount);
     }
 
     [Fact]
-    public void Build_assigns_distinct_running_colors_within_same_workspace()
+    public void Build_counts_running_sessions_within_same_workspace()
     {
         var now = DateTimeOffset.UtcNow;
         var entries = new[]
@@ -169,7 +162,6 @@ public sealed class AgentRecordGroupingTests
 
         var group = Assert.Single(groups);
         Assert.Equal(2, group.RunningSessionCount);
-        Assert.Equal(group.Items[0].RunningBrushKey, group.RunningBrushKey);
-        Assert.NotEqual(group.Items[0].RunningBrushKey, group.Items[1].RunningBrushKey);
+        Assert.True(group.HasRunningSessions);
     }
 }

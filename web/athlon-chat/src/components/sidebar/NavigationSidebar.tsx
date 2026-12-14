@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Edit3,
   ExternalLink,
+  Cloud,
   Folder,
   FolderOpen,
   LayoutGrid,
@@ -22,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { openCaptureWindow } from "../capture/CaptureWindowModal";
-import { openRecordWindow } from "../record/RecordWindowToolbar";
+import { openRecordWindow } from "../record/RecordWindowEngine";
 import { ActivitySparkIcon } from "../icons/ActivitySparkIcon";
 import { sidebarStore, type SidebarStateSnapshot } from "../../state/sidebarStore";
 import { ipcClient } from "../../protocol/ipc";
@@ -145,11 +146,33 @@ export function NavigationSidebar() {
                   <button
                     type="button"
                     className="nav-group-toggle"
-                    title={group.workspacePath || group.title}
+                    title={
+                      group.isRemote
+                        ? `Cloud · ${group.workspacePath || group.title}`
+                        : group.workspacePath || group.title
+                    }
                     onClick={() => call("sidebar.toggleGroup", { groupKey: group.key })}
                   >
                     {group.isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    {group.isExpanded ? <FolderOpen size={14} /> : <Folder size={14} />}
+                    {group.isRemote ? (
+                      <Cloud
+                        size={14}
+                        className="nav-group-kind-icon is-remote"
+                        aria-label="Cloud workspace"
+                      />
+                    ) : group.isExpanded ? (
+                      <FolderOpen
+                        size={14}
+                        className="nav-group-kind-icon is-local"
+                        aria-label="Local workspace"
+                      />
+                    ) : (
+                      <Folder
+                        size={14}
+                        className="nav-group-kind-icon is-local"
+                        aria-label="Local workspace"
+                      />
+                    )}
                     <span className="nav-group-title">{group.title}</span>
                     {group.hasRunningSessions ? (
                       <ActivitySparkIcon className="nav-running-spark" title="Running" />

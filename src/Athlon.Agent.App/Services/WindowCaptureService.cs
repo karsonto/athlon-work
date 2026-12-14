@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace Athlon.Agent.App.Services;
@@ -13,7 +14,9 @@ public static class WindowCaptureService
     private const int CaptureBlt = 0x40000000;
     private const int DwmExtendedFrameBounds = 9;
 
-    public static WindowCaptureResult CaptureMainWindow()
+    public readonly record struct ScreenRect(int Left, int Top, int Width, int Height);
+
+    public static WindowCaptureResult CaptureMainWindow(ScreenRect? excludeScreenRect = null)
     {
         var window = Application.Current?.MainWindow
             ?? throw new InvalidOperationException("Main window is not available.");
@@ -28,7 +31,21 @@ public static class WindowCaptureService
             throw new InvalidOperationException("Unable to resolve the main window bounds.");
         }
 
+        TryGetClientContentBounds(
+            handle,
+            left,
+            top,
+            out var contentLeft,
+            out var contentTop,
+            out var contentWidth,
+            out var contentHeight);
+
         var source = CaptureScreenRect(left, top, width, height);
+        if (excludeScreenRect is { } exclude)
+        {
+            source = MaskScreenRect(source, left, top, exclude);
+        }
+
         using var stream = new MemoryStream();
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(source));
@@ -36,7 +53,67 @@ public static class WindowCaptureService
         return new WindowCaptureResult(
             Convert.ToBase64String(stream.ToArray()),
             source.PixelWidth,
-            source.PixelHeight);
+            source.PixelHeight,
+            contentLeft,
+            contentTop,
+            contentWidth,
+            contentHeight);
+    }
+
+    /// <summary>Public wrapper for DWM/window screen bounds (used by floating chrome clamping).</summary>
+    public static bool TryGetWindowScreenBounds(
+        IntPtr handle,
+        out int left,
+        out int top,
+        out int width,
+        out int height) =>
+        TryGetVisibleBounds(handle, out left, out top, out width, out height);
+
+    private static BitmapSource MaskScreenRect(
+        BitmapSource source,
+        int captureLeft,
+        int captureTop,
+        ScreenRect exclude)
+    {
+        if (exclude.Width <= 0 || exclude.Height <= 0)
+        {
+            return source;
+        }
+
+        var x = exclude.Left - captureLeft;
+        var y = exclude.Top - captureTop;
+        var w = exclude.Width;
+        var h = exclude.Height;
+        // Expand slightly for shadow / DPI rounding.
+        x -= 4;
+        y -= 4;
+        w += 8;
+        h += 8;
+
+        if (x >= source.PixelWidth || y >= source.PixelHeight || x + w <= 0 || y + h <= 0)
+        {
+            return source;
+        }
+
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(source, new Rect(0, 0, source.PixelWidth, source.PixelHeight));
+            dc.DrawRectangle(
+                new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x15)),
+                null,
+                new Rect(x, y, w, h));
+        }
+
+        var bitmap = new RenderTargetBitmap(
+            source.PixelWidth,
+            source.PixelHeight,
+            source.DpiX <= 0 ? 96 : source.DpiX,
+            source.DpiY <= 0 ? 96 : source.DpiY,
+            PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     public static void CopyPngToClipboard(byte[] pngBytes)
@@ -133,6 +210,48 @@ public static class WindowCaptureService
         return true;
     }
 
+    /// <summary>
+    /// Maps the window client area into capture-bitmap coordinates so the WebView can
+    /// mask floating chrome (e.g. the record toolbar) without hiding it every frame.
+    /// </summary>
+    private static void TryGetClientContentBounds(
+        IntPtr handle,
+        int captureLeft,
+        int captureTop,
+        out int contentLeft,
+        out int contentTop,
+        out int contentWidth,
+        out int contentHeight)
+    {
+        contentLeft = 0;
+        contentTop = 0;
+        contentWidth = 0;
+        contentHeight = 0;
+
+        if (!GetClientRect(handle, out var client))
+        {
+            return;
+        }
+
+        contentWidth = client.Right - client.Left;
+        contentHeight = client.Bottom - client.Top;
+        if (contentWidth <= 0 || contentHeight <= 0)
+        {
+            return;
+        }
+
+        var topLeft = new NativePoint { X = client.Left, Y = client.Top };
+        if (!ClientToScreen(handle, ref topLeft))
+        {
+            contentWidth = 0;
+            contentHeight = 0;
+            return;
+        }
+
+        contentLeft = topLeft.X - captureLeft;
+        contentTop = topLeft.Y - captureTop;
+    }
+
     private static BitmapSource CaptureScreenRect(int left, int top, int width, int height)
     {
         var screenDc = GetDC(IntPtr.Zero);
@@ -198,9 +317,24 @@ public static class WindowCaptureService
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(IntPtr window, ref NativePoint point);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(
@@ -246,4 +380,11 @@ public static class WindowCaptureService
         int rop);
 }
 
-public readonly record struct WindowCaptureResult(string PngBase64, int Width, int Height);
+public readonly record struct WindowCaptureResult(
+    string PngBase64,
+    int Width,
+    int Height,
+    int ContentLeft,
+    int ContentTop,
+    int ContentWidth,
+    int ContentHeight);

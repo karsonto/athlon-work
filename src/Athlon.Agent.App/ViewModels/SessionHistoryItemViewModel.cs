@@ -21,11 +21,8 @@ public sealed partial class SessionHistoryItemViewModel : ObservableObject
         UpdatedAt = entry.UpdatedAt;
         UpdatedAtText = AppTimeZone.ToChina(entry.UpdatedAt).ToString("MM-dd HH:mm");
         RelativeTimeText = FormatRelativeTime(entry.UpdatedAt);
-        ActiveWorkspace = entry.ActiveWorkspace;
         IsActive = isActive;
         IsRunning = isRunning;
-        RunningBrushKey = isRunning ? RunningSessionPalette.GetBrushResourceKey(entry.Id) : null;
-        RunningColorIndex = isRunning ? RunningSessionPalette.GetColorIndex(entry.Id) : null;
         _stopSession = stopSession;
         _messageCount = entry.MessageCount ?? SessionMetaReader.TryReadMessageCount(entry.Path);
     }
@@ -35,31 +32,12 @@ public sealed partial class SessionHistoryItemViewModel : ObservableObject
     public DateTimeOffset UpdatedAt { get; }
     public string UpdatedAtText { get; }
     public string RelativeTimeText { get; }
-    public string? ActiveWorkspace { get; }
     public bool IsActive { get; }
 
     [ObservableProperty]
     private bool isRunning;
 
-    public int? RunningColorIndex { get; }
-
-    public string? RunningBrushKey { get; }
-
-    public void NotifyThemeBrushesChanged()
-    {
-        OnPropertyChanged(nameof(MetaForegroundBrushKey));
-        OnPropertyChanged(nameof(RunningBrushKey));
-    }
-
-    public string MetaForegroundBrushKey =>
-        IsRunning && RunningBrushKey is not null
-            ? RunningBrushKey
-            : "Brush.SubtleText";
-
     public bool CanStop => IsRunning;
-
-    /// <summary>True when the session index reports at least one message (for context-menu enablement).</summary>
-    public bool HasMessages => _messageCount > 0;
 
     /// <summary>Sidebar time column: always relative time (running uses spark, not this text).</summary>
     public string MetaText => RelativeTimeText;

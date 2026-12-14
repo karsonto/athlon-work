@@ -2,24 +2,6 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
 
-    <Style x:Key="NavPackIconStyle" TargetType="materialDesign:PackIcon">
-        <Setter Property="Width" Value="12" />
-        <Setter Property="Height" Value="12" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
-    <Style x:Key="SidebarPackIconStyle" TargetType="materialDesign:PackIcon" BasedOn="{StaticResource NavPackIconStyle}">
-        <Setter Property="Width" Value="13" />
-        <Setter Property="Height" Value="13" />
-    </Style>
-
-    <Style x:Key="SettingsPackIconStyle" TargetType="materialDesign:PackIcon">
-        <Setter Property="Width" Value="14" />
-        <Setter Property="Height" Value="14" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
     <Style x:Key="WorkspacePackIconStyle" TargetType="materialDesign:PackIcon">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
@@ -39,25 +21,6 @@
         <Setter Property="Height" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
-    <Style x:Key="ThemeTogglePackIconStyle" TargetType="materialDesign:PackIcon">
-        <Setter Property="Width" Value="18" />
-        <Setter Property="Height" Value="18" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <!-- Dark theme: pale-yellow sun (switch to light). -->
-        <Setter Property="Kind" Value="WhiteBalanceSunny" />
-        <Setter Property="Foreground" Value="#FFFDE68A" />
-        <Style.Triggers>
-            <!-- Light theme: blue moon (switch to dark). -->
-            <!-- Resolve via Window so Chat (shell DC) and Teams (TeamsPageVm DC) both work. -->
-            <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}"
-                         Value="True">
-                <Setter Property="Kind" Value="WeatherNight" />
-                <Setter Property="Foreground" Value="#FF2563EB" />
-            </DataTrigger>
-        </Style.Triggers>
     </Style>
 
     <DataTemplate x:Key="WorkspaceMaximizeIconTemplate">

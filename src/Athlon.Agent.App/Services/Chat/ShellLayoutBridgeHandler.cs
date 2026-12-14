@@ -50,6 +50,9 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         }
     }
 
+    /// <summary>Optional WPF floating record toolbar host (set by MainWindow after construction).</summary>
+    public RecordWindowHost? RecordWindow { get; set; }
+
     /// <summary>Last rectangle reported by the page for the native slot.</summary>
     public NativeSlotRect NativeSlot { get; private set; } = new(false, 0, 0, 0, 0);
 
@@ -100,14 +103,57 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
 
         bridge.RegisterSync("shell.captureWindow", _ =>
         {
-            var capture = WindowCaptureService.CaptureMainWindow();
+            WindowCaptureService.ScreenRect? exclude = null;
+            if (RecordWindow is not null
+                && RecordWindow.TryGetExcludeScreenRect(out var l, out var t, out var w, out var h))
+            {
+                exclude = new WindowCaptureService.ScreenRect(l, t, w, h);
+            }
+
+            var capture = WindowCaptureService.CaptureMainWindow(exclude);
             return new
             {
                 pngBase64 = capture.PngBase64,
                 width = capture.Width,
                 height = capture.Height,
+                contentLeft = capture.ContentLeft,
+                contentTop = capture.ContentTop,
+                contentWidth = capture.ContentWidth,
+                contentHeight = capture.ContentHeight,
                 mimeType = "image/png"
             };
+        });
+
+        bridge.RegisterSync("shell.openRecordWindow", _ =>
+        {
+            _dispatcher.Invoke(() => RecordWindow?.Open());
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("shell.reportRecordState", parameters =>
+        {
+            var phase = GetString(parameters, "phase") ?? "idle";
+            var error = GetString(parameters, "error");
+            long elapsedMs = 0;
+            if (parameters.HasValue
+                && parameters.Value.ValueKind == JsonValueKind.Object
+                && parameters.Value.TryGetProperty("elapsedMs", out var elapsedEl)
+                && elapsedEl.TryGetInt64(out var elapsed))
+            {
+                elapsedMs = elapsed;
+            }
+
+            var hasRecording = false;
+            if (parameters.HasValue
+                && parameters.Value.ValueKind == JsonValueKind.Object
+                && parameters.Value.TryGetProperty("hasRecording", out var hasEl)
+                && (hasEl.ValueKind == JsonValueKind.True || hasEl.ValueKind == JsonValueKind.False))
+            {
+                hasRecording = hasEl.GetBoolean();
+            }
+
+            _dispatcher.Invoke(() => RecordWindow?.ApplyState(phase, elapsedMs, error, hasRecording));
+            return new { ok = true };
         });
 
         bridge.RegisterSync("shell.saveCapturePng", parameters =>
@@ -255,5 +301,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
 
         _disposed = true;
         _shell.PropertyChanged -= OnShellPropertyChanged;
+        RecordWindow?.Dispose();
+        RecordWindow = null;
     }
 }

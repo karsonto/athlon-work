@@ -625,7 +625,6 @@ public partial class MainShellViewModel
     {
         _appSettings.Ui.ToolsNavExpanded = !_appSettings.Ui.ToolsNavExpanded;
         OnPropertyChanged(nameof(IsToolsNavExpanded));
-        OnPropertyChanged(nameof(ToolsNavExpandGlyph));
         await _layout.PersistNowAsync().ConfigureAwait(true);
     }
 
@@ -874,10 +873,6 @@ public partial class MainShellViewModel
     private void OnAppThemeChanged(object? sender, EventArgs e)
     {
         NotifyThemeToggleStateChanged();
-        foreach (var group in AgentRecordGroups)
-        {
-            group.NotifyThemeBrushesChanged();
-        }
     }
 
     private void NotifyThemeToggleStateChanged()

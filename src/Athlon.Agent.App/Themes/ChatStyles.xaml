@@ -8,7 +8,6 @@
          order, so StaticResource/DynamicResource resolution and key lookup are unchanged. -->
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="ChatStyles.Composer.xaml" />
-        <ResourceDictionary Source="ChatStyles.Panels.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
 </ResourceDictionary>
