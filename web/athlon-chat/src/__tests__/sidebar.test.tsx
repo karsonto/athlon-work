@@ -18,12 +18,11 @@ describe("NavigationSidebar", () => {
     };
   });
 
-  it("renders session groups, tools nav, account bar and dispatches sidebar RPCs", () => {
+  it("renders session groups, account bar and dispatches sidebar RPCs", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     sidebarStore.applyPatch(1, {
       enabled: true,
       hasAgentRecords: true,
-      isToolsNavExpanded: true,
       groups: [
         {
           key: "ws-1",
@@ -38,10 +37,18 @@ describe("NavigationSidebar", () => {
             {
               id: "sess-1",
               title: "Refactor Chat",
-              metaText: "10m ago",
+              metaText: "10m",
               statusText: "Running",
               isActive: true,
               isRunning: true,
+            },
+            {
+              id: "sess-2",
+              title: "New Chat",
+              metaText: "3h",
+              statusText: "",
+              isActive: false,
+              isRunning: false,
             },
           ],
         },
@@ -58,8 +65,10 @@ describe("NavigationSidebar", () => {
 
     expect(screen.getByText("athlon-work")).toBeInTheDocument();
     expect(screen.getByText("Refactor Chat")).toBeInTheDocument();
-    expect(screen.getByText("Knowledge")).toBeInTheDocument();
+    expect(screen.getByText("10m")).toBeInTheDocument();
+    expect(screen.getByText("3h")).toBeInTheDocument();
     expect(screen.getByText("Karson")).toBeInTheDocument();
+    expect(screen.queryByText("Knowledge")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /New Agent/i }));
     expect(postMock).toHaveBeenCalledWith(
@@ -82,12 +91,57 @@ describe("NavigationSidebar", () => {
       })
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete New Chat" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sidebar.deleteSession",
+        params: { sessionId: "sess-2" },
+      })
+    );
+  });
+
+  it("opens bottom ... menu with Capture Window, Settings, Athlon Teams, and Athlon Web", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    sidebarStore.applyPatch(1, {
+      enabled: true,
+      account: {
+        isSsoUserVisible: false,
+        avatarInitial: "A",
+        title: "Athlon",
+        subtitle: "",
+      },
+    });
+
+    render(<NavigationSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Capture Window" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Athlon Teams" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Athlon Web" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "sidebar.navigate",
         params: { target: "Settings" },
       })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Athlon Teams" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sidebar.navigate",
+        params: { target: "Teams" },
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Athlon Web" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "sidebar.openAthlonWeb" })
     );
   });
 });

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Athlon.Agent.App.Localization;
 using Athlon.Agent.Core;
 using Athlon.Agent.Infrastructure;
@@ -19,8 +18,10 @@ public sealed partial class SkillHubViewModel : ObservableObject
     private readonly ILocalizationService _localization;
     private readonly IUserNotifier _notifier;
     private Action _onSkillsInstalled = () => { };
-    private Action _navigateToSettings = () => { };
     private IReadOnlyList<RemoteSkillDto> _items = [];
+    private IReadOnlyList<object> _wireItems = [];
+    private string? _emptyMessage;
+    private string? _catalogError;
 
     public SkillHubViewModel(
         ISkillHubClient client,
@@ -38,19 +39,28 @@ public sealed partial class SkillHubViewModel : ObservableObject
         _notifier = notifier;
     }
 
-    public void Configure(Action onSkillsInstalled, Action navigateToSettings)
+    public void Configure(Action onSkillsInstalled)
     {
         _onSkillsInstalled = onSkillsInstalled;
-        _navigateToSettings = navigateToSettings;
     }
 
-    public event EventHandler<string>? CatalogJsonReady;
+    /// <summary>Raised when catalog wire items change (for React statePatch).</summary>
+    public event EventHandler? CatalogChanged;
 
     [ObservableProperty]
     private bool isLoading;
 
     [ObservableProperty]
     private string? lastError;
+
+    public object BuildStateSnapshot() => new
+    {
+        isLoading = IsLoading,
+        error = _catalogError ?? LastError,
+        emptyMessage = _emptyMessage ?? _localization["SkillHub_Empty"],
+        items = _wireItems,
+        installed = Array.Empty<string>(),
+    };
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
@@ -76,61 +86,90 @@ public sealed partial class SkillHubViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    public async Task HandleWebMessageAsync(string json, CancellationToken cancellationToken = default)
+    public async Task<object> InstallByIdAsync(
+        string skillId,
+        string? mode,
+        CancellationToken cancellationToken = default)
     {
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        // Host may pass an already-unwrapped object; tolerate a stringified payload too.
-        if (root.ValueKind == JsonValueKind.String)
+        var fullDownload = !string.Equals(mode, SkillInstallClassifier.Update, StringComparison.OrdinalIgnoreCase);
+        var skill = _items.FirstOrDefault(item =>
+            string.Equals(item.Id, skillId, StringComparison.Ordinal)
+            || string.Equals(item.EnglishName, skillId, StringComparison.OrdinalIgnoreCase));
+        if (skill is null)
         {
-            var inner = root.GetString();
-            if (string.IsNullOrWhiteSpace(inner))
+            var notFound = _localization["SkillHub_SkillNotFound"];
+            _notifier.WarningText("SkillHub_Title", notFound);
+            return new { ok = false, id = skillId, error = notFound };
+        }
+
+        try
+        {
+            await _installer.InstallAsync(skill, fullDownload, cancellationToken).ConfigureAwait(true);
+            _catalog.Reload();
+            _notifier.InfoText("SkillHub_Title", _localization.Format("SkillHub_InstallSuccess", skill.Name));
+            try
             {
-                return;
+                _onSkillsInstalled();
+            }
+            catch (Exception ex)
+            {
+                App.StartupTrace($"SkillHub post-install refresh failed: {ex.Message}");
             }
 
-            await HandleWebMessageAsync(inner, cancellationToken).ConfigureAwait(true);
-            return;
-        }
+            var availability = await ClassifyAllAsync(cancellationToken).ConfigureAwait(true);
+            EmitCatalog(availability);
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
 
-        if (!root.TryGetProperty("type", out var typeEl))
-        {
-            return;
-        }
-
-        var type = typeEl.GetString();
-        if (string.Equals(type, "ready", StringComparison.Ordinal))
-        {
-            await RefreshAsync(cancellationToken).ConfigureAwait(true);
-            return;
-        }
-
-        if (string.Equals(type, "manage", StringComparison.Ordinal))
-        {
-            _navigateToSettings();
-            return;
-        }
-
-        if (string.Equals(type, "add", StringComparison.Ordinal))
-        {
-            var id = ReadWireId(root);
-            if (string.IsNullOrWhiteSpace(id))
+            return new
             {
-                EmitInstallResult("", ok: false, error: _localization["SkillHub_SkillNotFound"]);
-                _notifier.WarningText("SkillHub_Title", _localization["SkillHub_SkillNotFound"]);
-                return;
-            }
-
-            var fullDownload = !root.TryGetProperty("mode", out var modeEl)
-                || !string.Equals(modeEl.GetString(), SkillInstallClassifier.Update, StringComparison.OrdinalIgnoreCase);
-            await InstallAsync(id, fullDownload, cancellationToken).ConfigureAwait(true);
+                ok = true,
+                id = skillId,
+                englishName = skill.EnglishName,
+                name = skill.Name
+            };
+        }
+        catch (Exception ex)
+        {
+            _notifier.WarningText("SkillHub_Title", ex.Message);
+            return new
+            {
+                ok = false,
+                id = skillId,
+                error = ex.Message,
+                englishName = skill.EnglishName,
+                name = skill.Name
+            };
         }
     }
 
-    /// <summary>Reads <c>id</c> from a web message whether it is a JSON string or number.</summary>
+    /// <summary>Unwraps a WebView2 message that may be a JSON string literal wrapping an object.</summary>
+    public static string UnwrapWebMessageJson(string webMessageAsJson)
+    {
+        if (string.IsNullOrWhiteSpace(webMessageAsJson))
+        {
+            return webMessageAsJson;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(webMessageAsJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.String)
+            {
+                return doc.RootElement.GetString() ?? webMessageAsJson;
+            }
+        }
+        catch (JsonException)
+        {
+            // return raw
+        }
+
+        return webMessageAsJson;
+    }
+
     public static string? ReadWireId(JsonElement root)
     {
         if (!root.TryGetProperty("id", out var idEl))
@@ -145,42 +184,6 @@ public sealed partial class SkillHubViewModel : ObservableObject
             JsonValueKind.True or JsonValueKind.False => idEl.GetRawText(),
             _ => idEl.ToString()
         };
-    }
-
-    private async Task InstallAsync(string skillId, bool fullDownload, CancellationToken cancellationToken)
-    {
-        var skill = _items.FirstOrDefault(item =>
-            string.Equals(item.Id, skillId, StringComparison.Ordinal)
-            || string.Equals(item.EnglishName, skillId, StringComparison.OrdinalIgnoreCase));
-        if (skill is null)
-        {
-            var notFound = _localization["SkillHub_SkillNotFound"];
-            EmitInstallResult(skillId, ok: false, error: notFound);
-            _notifier.WarningText("SkillHub_Title", notFound);
-            return;
-        }
-
-        try
-        {
-            await _installer.InstallAsync(skill, fullDownload, cancellationToken).ConfigureAwait(true);
-            _catalog.Reload();
-            // Notify WebView before sidebar refresh so Adding cannot stick if UI work is slow.
-            EmitInstallResult(skillId, ok: true, englishName: skill.EnglishName, name: skill.Name);
-            _notifier.InfoText("SkillHub_Title", _localization.Format("SkillHub_InstallSuccess", skill.Name));
-            try
-            {
-                _onSkillsInstalled();
-            }
-            catch (Exception ex)
-            {
-                App.StartupTrace($"SkillHub post-install refresh failed: {ex.Message}");
-            }
-        }
-        catch (Exception ex)
-        {
-            EmitInstallResult(skillId, ok: false, error: ex.Message, englishName: skill.EnglishName, name: skill.Name);
-            _notifier.WarningText("SkillHub_Title", ex.Message);
-        }
     }
 
     private async Task<IReadOnlyDictionary<string, string>> ClassifyAllAsync(CancellationToken cancellationToken)
@@ -220,47 +223,21 @@ public sealed partial class SkillHubViewModel : ObservableObject
 
     private void EmitCatalog(IReadOnlyDictionary<string, string> availability)
     {
-        var payload = new
-        {
-            type = "catalog",
-            items = _items.Select(item => ToWireItem(
+        _catalogError = null;
+        _emptyMessage = _localization["SkillHub_Empty"];
+        _wireItems = _items
+            .Select(item => ToWireItem(
                 item,
-                availability.TryGetValue(item.Id, out var action) ? action : SkillInstallClassifier.Use)),
-            installed = Array.Empty<string>(),
-            emptyMessage = _localization["SkillHub_Empty"]
-        };
-        CatalogJsonReady?.Invoke(this, JsonSerializer.Serialize(payload, AppJson.Options));
+                availability.TryGetValue(item.Id, out var action) ? action : SkillInstallClassifier.Use))
+            .ToArray();
+        CatalogChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void EmitCatalogError(string error)
     {
-        var payload = new
-        {
-            type = "catalog",
-            items = Array.Empty<object>(),
-            installed = Array.Empty<string>(),
-            error
-        };
-        CatalogJsonReady?.Invoke(this, JsonSerializer.Serialize(payload, AppJson.Options));
-    }
-
-    private void EmitInstallResult(
-        string id,
-        bool ok,
-        string? error = null,
-        string? englishName = null,
-        string? name = null)
-    {
-        var payload = new
-        {
-            type = "installResult",
-            id,
-            ok,
-            error,
-            englishName,
-            name
-        };
-        CatalogJsonReady?.Invoke(this, JsonSerializer.Serialize(payload, AppJson.Options));
+        _catalogError = error;
+        _wireItems = [];
+        CatalogChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private static object ToWireItem(RemoteSkillDto item, string availability) =>

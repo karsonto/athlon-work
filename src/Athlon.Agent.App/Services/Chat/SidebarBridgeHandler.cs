@@ -164,6 +164,16 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.Register("sidebar.openAthlonWeb", async _ =>
+        {
+            if (_shell.OpenAthlonWebCommand.CanExecute(null))
+            {
+                await _shell.OpenAthlonWebCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            return new { ok = true };
+        });
+
         bridge.Register("sidebar.deleteTaskPlan", async _ =>
         {
             if (_shell.ComposerHarness.DeleteTaskPlanCommand.CanExecute(null))
@@ -323,8 +333,9 @@ public sealed class SidebarBridgeHandler : IDisposable
                 noAgentRecords = Strings.Get("Nav_NoAgentRecords"),
                 more = Strings.Get("Nav_More"),
                 knowledge = Strings.Get("Nav_Knowledge"),
-                schedule = Strings.Get("Nav_Schedule"),
-                teams = "Teams",
+                teams = Strings.Get("Shell_ChatRoom"),
+                athlonWeb = Strings.Get("Shell_AthlonWeb"),
+                settings = Strings.Get("Chat_SettingsTooltip"),
                 settingsTooltip = Strings.Get("Chat_SettingsTooltip"),
                 logoutTooltip = Strings.Get("Sso_LogoutTooltip")
             },

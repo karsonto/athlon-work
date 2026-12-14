@@ -44,7 +44,6 @@ public sealed class NavigationCoordinator
     public void HandlePageChanged(
         string page,
         SettingsViewModel settings,
-        ScheduleViewModel schedule,
         KnowledgeViewModel knowledge,
         SkillHubViewModel skillHub,
         TeamsPageViewModel? teams = null)
@@ -52,10 +51,6 @@ public sealed class NavigationCoordinator
         if (string.Equals(page, "Settings", StringComparison.Ordinal))
         {
             settings.SyncSkillsFromCatalog();
-        }
-        else if (string.Equals(page, "Schedule", StringComparison.Ordinal))
-        {
-            schedule.SyncFromSettings();
         }
         else if (string.Equals(page, "Knowledge", StringComparison.Ordinal))
         {

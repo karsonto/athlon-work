@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AtCompletionItem } from "../../state/composerStore";
 import { ipcClient } from "../../protocol/ipc";
+import {
+  detectCompletionMode,
+  getActiveExcludeRange,
+  getSerializedCaretOffset,
+  hydrateEditor,
+  normalizeInsertKey,
+  serializeEditor,
+  setSerializedCaretOffset,
+  skillChipLabel,
+  tryGetAtQuerySpan,
+  tryGetSlashQuerySpan,
+} from "./composerMentions";
 
 interface CompletionResponse {
   isOpen: boolean;
@@ -25,6 +37,84 @@ export interface ComposerEditorProps {
   onFilesDrop: (files: File[]) => void;
 }
 
+interface CompletionSection {
+  id: string;
+  label: string;
+  scope?: string;
+  items: Array<{ item: AtCompletionItem; index: number }>;
+}
+
+function completionItemLabel(item: AtCompletionItem, mode: "at" | "slash" | null): string {
+  if (item.kind === "skill") {
+    return skillChipLabel(item.displayText);
+  }
+  if (mode === "slash" && item.kind === "slashcommand") {
+    return `/${item.displayText}`;
+  }
+  return item.displayText;
+}
+
+function inferCompletionMode(
+  text: string,
+  caretIndex: number,
+  items: AtCompletionItem[]
+): "at" | "slash" | null {
+  const detected = detectCompletionMode(text, caretIndex);
+  if (detected) return detected;
+
+  const kinds = items.map((item) => (item.kind || "").toLowerCase());
+  if (kinds.some((kind) => kind === "skill" || kind === "mcp" || kind === "slashcommand")) {
+    return "slash";
+  }
+  if (kinds.some((kind) => kind === "file" || kind === "folder")) {
+    return "at";
+  }
+  return null;
+}
+
+function buildCompletionSections(
+  items: AtCompletionItem[],
+  mode: "at" | "slash" | null
+): CompletionSection[] {
+  const effectiveMode =
+    mode ??
+    (items.some((item) =>
+      ["skill", "mcp", "slashcommand"].includes((item.kind || "").toLowerCase())
+    )
+      ? "slash"
+      : "at");
+
+  const buckets: CompletionSection[] =
+    effectiveMode === "slash"
+      ? [
+          { id: "skills", label: "Skills", items: [] },
+          { id: "mcp", label: "MCP", items: [] },
+          { id: "commands", label: "Commands", items: [] },
+        ]
+      : [
+          { id: "files", label: "FILE", scope: "this project", items: [] },
+          { id: "other", label: "Other", items: [] },
+        ];
+
+  items.forEach((item, index) => {
+    const kind = (item.kind || "").toLowerCase();
+    if (effectiveMode === "slash") {
+      if (kind === "skill") buckets[0].items.push({ item, index });
+      else if (kind === "mcp") buckets[1].items.push({ item, index });
+      else buckets[2].items.push({ item, index });
+      return;
+    }
+
+    if (kind === "file" || kind === "folder") {
+      buckets[0].items.push({ item, index });
+    } else {
+      buckets[1].items.push({ item, index });
+    }
+  });
+
+  return buckets.filter((section) => section.items.length > 0);
+}
+
 export function ComposerEditor({
   value,
   valueVersion,
@@ -35,16 +125,20 @@ export function ComposerEditor({
   onSubmit,
   onFilesDrop,
 }: ComposerEditorProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
+  const syncingDomRef = useRef(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydrateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVersionRef = useRef(valueVersion);
   const lastEmittedRef = useRef(value);
+  const displayOverridesRef = useRef(new Map<string, string>());
 
   const [completionOpen, setCompletionOpen] = useState(false);
   const [completionItems, setCompletionItems] = useState<AtCompletionItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [completionMode, setCompletionMode] = useState<"at" | "slash" | null>(null);
 
   const cancelPendingSync = useCallback(() => {
     if (syncTimerRef.current) {
@@ -53,8 +147,8 @@ export function ComposerEditor({
     }
   }, []);
 
-  const resizeTextarea = useCallback(() => {
-    const el = textareaRef.current;
+  const resizeEditor = useCallback(() => {
+    const el = editorRef.current;
     if (!el) return;
     el.style.height = "auto";
     const minH = isEmptyLayout ? 68 : 28;
@@ -63,25 +157,46 @@ export function ComposerEditor({
     el.style.height = `${next}px`;
   }, [isEmptyLayout]);
 
-  useEffect(() => {
-    resizeTextarea();
-  }, [value, isEmptyLayout, resizeTextarea]);
+  const applyDom = useCallback(
+    (text: string, caretIndex?: number) => {
+      const el = editorRef.current;
+      if (!el) return;
+      const caret =
+        caretIndex ??
+        (document.activeElement === el ? getSerializedCaretOffset(el) : text.length);
+      const exclude = getActiveExcludeRange(text, caret);
+      syncingDomRef.current = true;
+      hydrateEditor(el, text, displayOverridesRef.current, exclude);
+      setSerializedCaretOffset(el, caret);
+      syncingDomRef.current = false;
+      resizeEditor();
+    },
+    [resizeEditor]
+  );
 
-  // Host / optimistic clear changed the value — drop any pending setText so it
-  // cannot resurrect the previous draft after send.
   useEffect(() => {
-    if (value === lastEmittedRef.current) return;
-    lastEmittedRef.current = value;
-    cancelPendingSync();
-    if (valueVersion !== lastVersionRef.current) {
-      lastVersionRef.current = valueVersion;
+    if (composingRef.current) return;
+    if (value === lastEmittedRef.current && valueVersion === lastVersionRef.current) {
+      // Still ensure DOM exists on first mount / empty clear.
+      const el = editorRef.current;
+      if (el && serializeEditor(el) !== value) {
+        applyDom(value);
+      }
+      return;
     }
-    resizeTextarea();
-  }, [value, valueVersion, cancelPendingSync, resizeTextarea]);
+    lastEmittedRef.current = value;
+    lastVersionRef.current = valueVersion;
+    cancelPendingSync();
+    applyDom(value);
+  }, [value, valueVersion, applyDom, cancelPendingSync]);
+
+  useEffect(() => {
+    resizeEditor();
+  }, [value, isEmptyLayout, resizeEditor]);
 
   useEffect(() => {
     return ipcClient.subscribeEvent("composer.focus", () => {
-      textareaRef.current?.focus();
+      editorRef.current?.focus();
     });
   }, []);
 
@@ -89,17 +204,19 @@ export function ComposerEditor({
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+      if (hydrateTimerRef.current) clearTimeout(hydrateTimerRef.current);
     };
   }, []);
 
   const scheduleCompletion = (text: string, caretIndex: number) => {
     if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
-    // Quick bailout when neither '@' nor leading '/' is present
-    const hasTrigger = text.includes("@") || text.trimStart().startsWith("/");
+    const mode = detectCompletionMode(text, caretIndex);
+    const hasTrigger = mode !== null || text.includes("@") || text.trimStart().startsWith("/");
     if (!hasTrigger) {
       if (completionOpen) {
         setCompletionOpen(false);
         setCompletionItems([]);
+        setCompletionMode(null);
         void ipcClient.invoke("composer.closeCompletion").catch(() => {});
       }
       return;
@@ -112,6 +229,7 @@ export function ComposerEditor({
           if (res && res.isOpen && res.items.length > 0) {
             setCompletionOpen(true);
             setCompletionItems(res.items);
+            setCompletionMode(inferCompletionMode(text, caretIndex, res.items));
             setSelectedIndex(
               res.selectedIndex >= 0 && res.selectedIndex < res.items.length
                 ? res.selectedIndex
@@ -120,13 +238,14 @@ export function ComposerEditor({
           } else {
             setCompletionOpen(false);
             setCompletionItems([]);
+            setCompletionMode(null);
           }
         })
         .catch(() => {});
     }, 60);
   };
 
-  const handleTextChange = (nextText: string, caretIndex: number) => {
+  const emitTextChange = (nextText: string, caretIndex: number, rehydrate = false) => {
     lastEmittedRef.current = nextText;
     onChange(nextText);
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -135,34 +254,68 @@ export function ComposerEditor({
       void ipcClient.invoke("composer.setText", { text: nextText }).catch(() => {});
     }, 80);
     scheduleCompletion(nextText, caretIndex);
+
+    if (rehydrate) {
+      if (hydrateTimerRef.current) clearTimeout(hydrateTimerRef.current);
+      hydrateTimerRef.current = setTimeout(() => {
+        hydrateTimerRef.current = null;
+        if (!composingRef.current) {
+          applyDom(nextText, caretIndex);
+        }
+      }, 0);
+    }
+  };
+
+  const readEditorState = () => {
+    const el = editorRef.current;
+    if (!el) return { text: value, caretIndex: value.length };
+    const text = serializeEditor(el);
+    const caretIndex = getSerializedCaretOffset(el);
+    return { text, caretIndex };
   };
 
   const acceptCompletion = async (idx: number) => {
-    const el = textareaRef.current;
-    const caretIndex = el?.selectionStart ?? value.length;
+    const { text, caretIndex } = readEditorState();
+    const selected = completionItems[idx];
     try {
       const res = await ipcClient.invoke<AcceptCompletionResponse>("composer.acceptCompletion", {
-        text: value,
+        text,
         caretIndex,
         index: idx,
       });
       setCompletionOpen(false);
       setCompletionItems([]);
+      setCompletionMode(null);
       if (res?.accepted) {
+        if (selected) {
+          displayOverridesRef.current.set(
+            normalizeInsertKey(selected.insertText),
+            selected.displayText
+          );
+        }
+        lastEmittedRef.current = res.text;
         onChange(res.text);
         requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            textareaRef.current.focus();
-            textareaRef.current.setSelectionRange(res.caretIndex, res.caretIndex);
-          }
+          applyDom(res.text, res.caretIndex);
+          editorRef.current?.focus();
         });
       }
     } catch {
       setCompletionOpen(false);
+      setCompletionMode(null);
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleInput = () => {
+    if (syncingDomRef.current || composingRef.current) return;
+    const { text, caretIndex } = readEditorState();
+    const shouldHydrate =
+      Boolean(getActiveExcludeRange(text, caretIndex)) === false &&
+      (text.includes("@") || text.includes("//skill:") || text.includes("//mcp:"));
+    emitTextChange(text, caretIndex, shouldHydrate);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const native = e.nativeEvent as KeyboardEvent;
     const isImeComposing =
       composingRef.current || native.isComposing || native.keyCode === 229;
@@ -191,6 +344,7 @@ export function ComposerEditor({
         e.preventDefault();
         setCompletionOpen(false);
         setCompletionItems([]);
+        setCompletionMode(null);
         void ipcClient.invoke("composer.closeCompletion").catch(() => {});
         return;
       }
@@ -199,41 +353,76 @@ export function ComposerEditor({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       cancelPendingSync();
-      onSubmit(value);
+      const { text } = readEditorState();
+      onSubmit(text);
     }
-  };
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.kind === "file" && item.type.startsWith("image/")) {
-        const file = item.getAsFile();
-        if (!file) continue;
+    // Backspace on/near a chip deletes the whole chip atomically.
+    if (e.key === "Backspace") {
+      const el = editorRef.current;
+      const sel = window.getSelection();
+      if (!el || !sel || !sel.isCollapsed || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      const node = range.startContainer;
+      const chipBefore =
+        range.startOffset === 0
+          ? findChipBefore(node, el)
+          : node.nodeType === Node.ELEMENT_NODE && range.startOffset > 0
+            ? ((node as HTMLElement).childNodes[range.startOffset - 1] as HTMLElement | null)
+            : null;
+      const chip =
+        chipBefore && chipBefore.nodeType === Node.ELEMENT_NODE && (chipBefore as HTMLElement).hasAttribute?.("data-mention-insert")
+          ? (chipBefore as HTMLElement)
+          : null;
+      if (chip) {
         e.preventDefault();
-        const reader = new FileReader();
-        reader.onload = () => {
-          const result = typeof reader.result === "string" ? reader.result : "";
-          const comma = result.indexOf(",");
-          const base64 = comma >= 0 ? result.slice(comma + 1) : result;
-          if (base64) {
-            void ipcClient
-              .invoke("composer.pasteImageBase64", {
-                base64,
-                mimeType: file.type || "image/png",
-                fileName: file.name || "clipboard.png",
-              })
-              .catch(() => {});
-          }
-        };
-        reader.readAsDataURL(file);
-        return;
+        chip.remove();
+        handleInput();
       }
     }
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const items = e.clipboardData?.items;
+    if (items) {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (!file) continue;
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = typeof reader.result === "string" ? reader.result : "";
+            const comma = result.indexOf(",");
+            const base64 = comma >= 0 ? result.slice(comma + 1) : result;
+            if (base64) {
+              void ipcClient
+                .invoke("composer.pasteImageBase64", {
+                  base64,
+                  mimeType: file.type || "image/png",
+                  fileName: file.name || "clipboard.png",
+                })
+                .catch(() => {});
+            }
+          };
+          reader.readAsDataURL(file);
+          return;
+        }
+      }
+    }
+
+    // Prefer plain text paste so we can hydrate mention tokens.
+    const plain = e.clipboardData?.getData("text/plain");
+    if (plain != null) {
+      e.preventDefault();
+      document.execCommand("insertText", false, plain);
+      const { text, caretIndex } = readEditorState();
+      emitTextChange(text, caretIndex, true);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     const files = e.dataTransfer?.files;
     if (files && files.length > 0) {
       e.preventDefault();
@@ -241,47 +430,81 @@ export function ComposerEditor({
     }
   };
 
+  const sections = useMemo(
+    () => buildCompletionSections(completionItems, completionMode),
+    [completionItems, completionMode]
+  );
+
+  const popupTitle =
+    completionMode === "slash"
+      ? "Skills"
+      : completionMode === "at"
+        ? "Reference anything"
+        : "Suggestions";
+
+  const isEmpty = !value;
+
   return (
     <div className="composer-editor-wrap">
       {completionOpen && completionItems.length > 0 ? (
-        <div className="composer-completion-popup" role="listbox">
-          {completionItems.map((item, idx) => (
-            <button
-              key={`${item.kind}-${item.insertText}-${idx}`}
-              type="button"
-              role="option"
-              aria-selected={idx === selectedIndex}
-              className={`composer-completion-item${idx === selectedIndex ? " is-selected" : ""}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                void acceptCompletion(idx);
-              }}
-            >
-              <span className="composer-completion-primary">{item.displayText}</span>
-              {item.detail ? (
-                <span className="composer-completion-secondary">{item.detail}</span>
+        <div className="composer-completion-popup" role="listbox" aria-label={popupTitle}>
+          <div className="composer-completion-title">{popupTitle}</div>
+          {sections.map((section) => (
+            <div key={section.id} className="composer-completion-section">
+              {section.label !== popupTitle || section.scope || sections.length > 1 ? (
+                <div className="composer-completion-section-header">
+                  <span className="composer-completion-section-label">{section.label}</span>
+                  {section.scope ? (
+                    <span className="composer-completion-section-scope">{section.scope}</span>
+                  ) : null}
+                </div>
               ) : null}
-              {item.badge ? <span className="composer-completion-badge">{item.badge}</span> : null}
-            </button>
+              {section.items.map(({ item, index }) => (
+                <button
+                  key={`${item.kind}-${item.insertText}-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === selectedIndex}
+                  className={`composer-completion-item${index === selectedIndex ? " is-selected" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    void acceptCompletion(index);
+                  }}
+                >
+                  <span className={`composer-completion-kind kind-${(item.kind || "file").toLowerCase()}`}>
+                    {(item.kind || "file").slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="composer-completion-primary">
+                    {completionItemLabel(item, completionMode)}
+                  </span>
+                  {item.detail ? (
+                    <span className="composer-completion-secondary">{item.detail}</span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       ) : null}
 
-      <textarea
-        ref={textareaRef}
-        className={`composer-textarea${isEmptyLayout ? " is-empty-layout" : ""}`}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        rows={1}
-        onChange={(e) => handleTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+      <div
+        ref={editorRef}
+        className={`composer-editor${isEmptyLayout ? " is-empty-layout" : ""}${isEmpty ? " is-empty" : ""}`}
+        contentEditable={!disabled}
+        role="textbox"
+        aria-multiline="true"
+        aria-placeholder={placeholder}
+        data-placeholder={placeholder}
+        data-value={value}
+        suppressContentEditableWarning
+        onInput={handleInput}
         onCompositionStart={() => {
           composingRef.current = true;
         }}
-        onCompositionEnd={(e) => {
+        onCompositionEnd={() => {
           composingRef.current = false;
-          const target = e.currentTarget;
-          handleTextChange(target.value, target.selectionStart ?? target.value.length);
+          const { text, caretIndex } = readEditorState();
+          emitTextChange(text, caretIndex, true);
         }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
@@ -291,7 +514,53 @@ export function ComposerEditor({
           }
         }}
         onDrop={handleDrop}
+        onClick={() => {
+          // Keep completion query in sync with caret moves.
+          if (!completionOpen) return;
+          const { text, caretIndex } = readEditorState();
+          const mode =
+            tryGetAtQuerySpan(text, caretIndex) != null
+              ? "at"
+              : tryGetSlashQuerySpan(text, caretIndex) != null
+                ? "slash"
+                : null;
+          setCompletionMode(mode);
+        }}
       />
     </div>
   );
+}
+
+function findChipBefore(node: Node, root: HTMLElement): HTMLElement | null {
+  let current: Node | null = node;
+  if (current === root) return null;
+
+  if (current.nodeType === Node.TEXT_NODE) {
+    const prev = current.previousSibling;
+    if (prev && prev.nodeType === Node.ELEMENT_NODE && (prev as HTMLElement).hasAttribute("data-mention-insert")) {
+      return prev as HTMLElement;
+    }
+    current = current.parentNode;
+  }
+
+  while (current && current !== root) {
+    const prev = current.previousSibling;
+    if (prev) {
+      if (prev.nodeType === Node.ELEMENT_NODE && (prev as HTMLElement).hasAttribute("data-mention-insert")) {
+        return prev as HTMLElement;
+      }
+      // Walk into previous element's last chip if nested.
+      let probe: Node | null = prev;
+      while (probe && probe.lastChild) probe = probe.lastChild;
+      if (
+        probe &&
+        probe.nodeType === Node.ELEMENT_NODE &&
+        (probe as HTMLElement).hasAttribute("data-mention-insert")
+      ) {
+        return probe as HTMLElement;
+      }
+    }
+    current = current.parentNode;
+  }
+  return null;
 }

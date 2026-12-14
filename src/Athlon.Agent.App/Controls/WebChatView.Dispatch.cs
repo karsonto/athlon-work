@@ -63,13 +63,14 @@ public partial class WebChatView
         ChatMessageViewModel message,
         bool streaming = false,
         int? responseDurationMs = null,
-        IReadOnlyList<ImageAttachment>? browserScreenshots = null)
+        IReadOnlyList<ImageAttachment>? browserScreenshots = null,
+        long? seq = null)
     {
         // Streaming display uses ASSISTANT_STREAM_TEXT (line blur-fade). Markdown HTML is reserved
         // for finalize / replay so we do not Markdig on every token flush.
         if (streaming)
         {
-            return ApplyAssistantStreamTextAsync(message.MessageId, message.Content ?? string.Empty);
+            return ApplyAssistantStreamTextAsync(message.MessageId, message.Content ?? string.Empty, seq);
         }
 
         // Drop any queued stream-text follow-up; finalize owns the bubble from here.
@@ -87,7 +88,8 @@ public partial class WebChatView
                     message,
                     Streaming: false,
                     responseDurationMs,
-                    browserScreenshots);
+                    browserScreenshots,
+                    seq);
                 return Task.CompletedTask;
             default:
                 _queuedAssistantMarkdown = null;
@@ -95,11 +97,12 @@ public partial class WebChatView
                     message,
                     streaming: false,
                     responseDurationMs,
-                    browserScreenshots);
+                    browserScreenshots,
+                    seq);
         }
     }
 
-    public Task ApplyAssistantStreamTextAsync(string messageId, string text)
+    public Task ApplyAssistantStreamTextAsync(string messageId, string text, long? seq = null)
     {
         var decision = _assistantStreamTextCoalesce.TryBegin(messageId, text ?? string.Empty, streaming: true);
         switch (decision)
@@ -107,19 +110,19 @@ public partial class WebChatView
             case CoalesceDecision.SkipUnchanged:
                 return Task.CompletedTask;
             case CoalesceDecision.Queued:
-                _queuedAssistantStreamText = new AssistantStreamTextQueueItem(messageId, text ?? string.Empty);
+                _queuedAssistantStreamText = new AssistantStreamTextQueueItem(messageId, text ?? string.Empty, seq);
                 return Task.CompletedTask;
             default:
                 _queuedAssistantStreamText = null;
-                return PostAssistantStreamTextCoalescedAsync(messageId, text ?? string.Empty);
+                return PostAssistantStreamTextCoalescedAsync(messageId, text ?? string.Empty, seq);
         }
     }
 
-    private async Task PostAssistantStreamTextCoalescedAsync(string messageId, string text)
+    private async Task PostAssistantStreamTextCoalescedAsync(string messageId, string text, long? seq = null)
     {
         try
         {
-            var json = ChatEventSerializer.SerializeAssistantStreamText(messageId, text);
+            var json = ChatEventSerializer.SerializeAssistantStreamText(messageId, text, seq);
             await PostTimelineEventAsync(json).ConfigureAwait(true);
         }
         catch
@@ -143,7 +146,8 @@ public partial class WebChatView
             streaming: true);
         if (followDecision == CoalesceDecision.PostNow)
         {
-            await PostAssistantStreamTextCoalescedAsync(queued.MessageId, queued.Text).ConfigureAwait(true);
+            await PostAssistantStreamTextCoalescedAsync(queued.MessageId, queued.Text, queued.Seq)
+                .ConfigureAwait(true);
         }
     }
 
@@ -151,7 +155,8 @@ public partial class WebChatView
         ChatMessageViewModel message,
         bool streaming,
         int? responseDurationMs,
-        IReadOnlyList<ImageAttachment>? browserScreenshots)
+        IReadOnlyList<ImageAttachment>? browserScreenshots,
+        long? seq = null)
     {
         try
         {
@@ -159,6 +164,7 @@ public partial class WebChatView
                 message,
                 streaming,
                 responseDurationMs,
+                seq,
                 browserScreenshots: browserScreenshots);
             await PostTimelineEventAsync(json).ConfigureAwait(true);
         }
@@ -187,7 +193,8 @@ public partial class WebChatView
                     queued.Message,
                     queued.Streaming,
                     queued.ResponseDurationMs,
-                    queued.BrowserScreenshots)
+                    queued.BrowserScreenshots,
+                    queued.Seq)
                 .ConfigureAwait(true);
         }
     }
@@ -196,9 +203,10 @@ public partial class WebChatView
         ChatMessageViewModel Message,
         bool Streaming,
         int? ResponseDurationMs,
-        IReadOnlyList<ImageAttachment>? BrowserScreenshots);
+        IReadOnlyList<ImageAttachment>? BrowserScreenshots,
+        long? Seq);
 
-    private sealed record AssistantStreamTextQueueItem(string MessageId, string Text);
+    private sealed record AssistantStreamTextQueueItem(string MessageId, string Text, long? Seq);
 
     public Task ApplyToolResultMarkdownAsync(ChatMessageViewModel message)
     {
@@ -206,9 +214,9 @@ public partial class WebChatView
         return Task.CompletedTask;
     }
 
-    public Task DispatchUserMessageAsync(ChatMessageViewModel message)
+    public Task DispatchUserMessageAsync(ChatMessageViewModel message, long? seq = null)
     {
-        PostTimelineEvent(ChatEventSerializer.SerializeUserMessage(message));
+        PostTimelineEvent(ChatEventSerializer.SerializeUserMessage(message, seq));
         return Task.CompletedTask;
     }
 
@@ -237,7 +245,8 @@ public partial class WebChatView
         TurnActivitySummary summary,
         bool upsert = true,
         string? turnAnchorId = null,
-        int activityBlockIndex = 0)
+        int activityBlockIndex = 0,
+        long? seq = null)
     {
         if (!summary.HasContent)
         {
@@ -247,6 +256,7 @@ public partial class WebChatView
         PostTimelineEvent(ChatEventSerializer.SerializeTurnActivity(
             summary,
             upsert,
+            seq: seq,
             turnAnchorId: turnAnchorId,
             activityBlockIndex: activityBlockIndex));
         return Task.CompletedTask;

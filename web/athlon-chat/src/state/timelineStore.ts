@@ -21,10 +21,15 @@ interface SessionSnapshot {
   entries: Map<string, TimelineEntry>;
   liveTurn: number;
   liveContentOrdinal: number;
+  maxSeq: number;
   scrollTop: number;
 }
 
 const MAX_SESSION_SNAPSHOTS = 8;
+
+/** Matches host TimelineOrderPolicy turn band so live + replay seq share one namespace. */
+const TURN_BAND = 1_000_000;
+const BLOCK_OFFSET = 2_000;
 
 type Listener = () => void;
 
@@ -35,6 +40,8 @@ class TimelineStore {
 
   private liveTurn = 0;
   private liveContentOrdinal = 0;
+  /** Highest seq committed so far; live fallbacks must not land before it. */
+  private maxSeq = 0;
   private batchDepth = 0;
   private dirty = false;
   private replayStartAt = 0;
@@ -192,6 +199,7 @@ class TimelineStore {
     this.entriesMap.clear();
     this.liveTurn = 0;
     this.liveContentOrdinal = 0;
+    this.maxSeq = 0;
     this.renderedRevision = null;
     this.state = {
       ...this.state,
@@ -213,6 +221,7 @@ class TimelineStore {
       entries: new Map(this.entriesMap),
       liveTurn: this.liveTurn,
       liveContentOrdinal: this.liveContentOrdinal,
+      maxSeq: this.maxSeq,
       scrollTop: this.currentScrollTop,
     });
     while (this.snapshots.size > MAX_SESSION_SNAPSHOTS) {
@@ -239,6 +248,7 @@ class TimelineStore {
     this.entriesMap = new Map(snap.entries);
     this.liveTurn = snap.liveTurn;
     this.liveContentOrdinal = snap.liveContentOrdinal;
+    this.maxSeq = snap.maxSeq ?? this.computeMaxSeqFromEntries();
     this.state = {
       ...this.state,
       entries: this.sortedEntries(),
@@ -367,7 +377,12 @@ class TimelineStore {
         this.liveContentOrdinal = 0;
         const messageId = event.messageId || `user-${this.liveTurn}`;
         const key = `msg:${messageId}`;
-        const seq = this.resolveSeq(event.seq, this.liveTurn * 10000);
+        // Replay assigns User(0), User(2), … — even segment indices. liveTurn is 1-based.
+        const userTurnIndex = Math.max(0, (this.liveTurn - 1) * 2);
+        const band = userTurnIndex * TURN_BAND;
+        // After a policy-banded replay, never insert the next user before prior-turn content/files.
+        const fallback = this.maxSeq > 0 ? Math.max(band, this.maxSeq + 1) : band;
+        const seq = this.resolveSeq(event.seq, fallback);
         const entry: UserEntry = {
           kind: "user",
           key,
@@ -751,11 +766,25 @@ class TimelineStore {
 
   private nextLiveSeq(): number {
     this.liveContentOrdinal++;
-    return this.liveTurn * 10000 + this.liveContentOrdinal * 10;
+    // Content segments are odd indices (1, 3, …) between user segments (0, 2, …).
+    const contentTurnIndex = Math.max(0, this.liveTurn * 2 - 1);
+    return contentTurnIndex * TURN_BAND + BLOCK_OFFSET + this.liveContentOrdinal;
   }
 
   private resolveSeq(seq: number | null | undefined, fallback: number): number {
-    return typeof seq === "number" && Number.isFinite(seq) ? seq : fallback;
+    const resolved = typeof seq === "number" && Number.isFinite(seq) ? seq : fallback;
+    if (resolved >= this.maxSeq) {
+      this.maxSeq = resolved;
+    }
+    return resolved;
+  }
+
+  private computeMaxSeqFromEntries(): number {
+    let max = 0;
+    for (const entry of this.entriesMap.values()) {
+      if (entry.seq > max) max = entry.seq;
+    }
+    return max;
   }
 
   private sortedEntries(): TimelineEntry[] {

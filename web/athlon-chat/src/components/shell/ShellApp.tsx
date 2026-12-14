@@ -4,14 +4,19 @@ import { ipcClient } from "../../protocol/ipc";
 import { editorStore } from "../../state/editorStore";
 import { layoutStore, type LayoutStateSnapshot } from "../../state/layoutStore";
 import { sidebarStore } from "../../state/sidebarStore";
+import { CaptureWindowModal } from "../capture/CaptureWindowModal";
 import { EditorPane } from "../editor/EditorPane";
 import { ErrorBanner } from "../ErrorBanner";
+import { KnowledgePage } from "../knowledge/KnowledgePage";
+import { SettingsPage } from "../settings/SettingsPage";
 import { NavigationSidebar } from "../sidebar/NavigationSidebar";
+import { SkillHubPage } from "../skillhub/SkillHubPage";
+import { TeamsPage } from "../teams/TeamsPage";
 import { ShellLayout } from "./ShellLayout";
 
 /**
- * Unified shell for the chat WebView: React navigation sidebar + chat (+ optional editor).
- * The right workspace tools pane stays native WPF (Files / Skills / Browser / Terminal / Changes).
+ * Unified shell for the chat WebView: React navigation sidebar + page content
+ * (Chat / SkillHub / Settings / Knowledge / Teams). Workspace tools pane stays native WPF.
  */
 export function ShellApp() {
   const layout = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot, layoutStore.getSnapshot);
@@ -29,7 +34,8 @@ export function ShellApp() {
       .catch(() => {});
   }, []);
 
-  const chatMode = layout.mode === "chat";
+  const contentVisible = layout.mode === "chat";
+  const page = layout.page;
 
   const chatNode = editor.hasOpenTabs ? (
     <div className="shell-chat-with-editor">
@@ -42,15 +48,21 @@ export function ShellApp() {
     <App />
   );
 
+  let contentNode = chatNode;
+  if (page === "SkillHub") contentNode = <SkillHubPage />;
+  else if (page === "Settings") contentNode = <SettingsPage />;
+  else if (page === "Knowledge") contentNode = <KnowledgePage />;
+  else if (page === "Teams") contentNode = <TeamsPage />;
+
   return (
     <div className="shell-app-root">
       <ShellLayout
         sidebar={<NavigationSidebar />}
-        chat={chatNode}
+        chat={contentNode}
         workspace={null}
         sidebarVisible={layout.sidebarVisible && sidebar.isNavigationSidebarVisible !== false}
         sidebarWidth={layout.sidebarWidth}
-        chatVisible={chatMode}
+        chatVisible={contentVisible}
         workspaceVisible={false}
         workspaceWidth={layout.workspaceWidth}
         workspaceMaximized={false}
@@ -61,6 +73,7 @@ export function ShellApp() {
         }
       />
       <ErrorBanner />
+      <CaptureWindowModal />
     </div>
   );
 }

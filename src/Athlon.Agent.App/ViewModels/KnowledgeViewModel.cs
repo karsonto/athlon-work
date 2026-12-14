@@ -612,7 +612,7 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanViewGraph), FlowExceptionsToTaskScheduler = true)]
-    private async Task ViewGraphAsync()
+    public async Task ViewGraphAsync()
     {
         if (SelectedModule is null)
         {
@@ -765,6 +765,139 @@ public sealed partial class KnowledgeViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(Modules));
         OnPropertyChanged(nameof(DocumentTree));
+    }
+
+    /// <summary>Re-reads the selected document preview for the React bridge.</summary>
+    public string GetDocumentPreview()
+    {
+        DocumentPreview = ReadDocumentPreview(SelectedDocument?.Document);
+        return DocumentPreview;
+    }
+
+    /// <summary>Full snapshot pushed on the <c>knowledge</c> state topic.</summary>
+    public object BuildStateSnapshot()
+    {
+        var modules = new List<object>();
+        var tree = new List<object>();
+        foreach (var node in DocumentTree)
+        {
+            if (node.Module is not { } moduleItem)
+            {
+                continue;
+            }
+
+            var children = new List<object>();
+            var treeChildren = new List<object>();
+            foreach (var child in node.Children)
+            {
+                if (child.Document is not { } docItem)
+                {
+                    continue;
+                }
+
+                var doc = docItem.Document;
+                children.Add(new
+                {
+                    id = doc.Id,
+                    name = doc.FileName,
+                    moduleId = doc.ModuleId,
+                    status = doc.Status.ToString(),
+                    metaText = child.MetaText,
+                    fileType = doc.FileType,
+                    chunkCount = doc.ChunkCount,
+                    updatedAt = doc.UpdatedAt.ToString("yyyy-MM-dd HH:mm")
+                });
+                treeChildren.Add(new
+                {
+                    id = doc.Id,
+                    name = doc.FileName,
+                    displayName = child.DisplayName,
+                    metaText = child.MetaText,
+                    isModule = false,
+                    moduleId = doc.ModuleId,
+                    documentId = doc.Id,
+                    children = Array.Empty<object>()
+                });
+            }
+
+            modules.Add(new
+            {
+                id = moduleItem.Module.Id,
+                name = moduleItem.Module.Name,
+                description = moduleItem.Module.Description,
+                metaText = node.MetaText,
+                documentCount = moduleItem.DocumentCount,
+                chunkCount = moduleItem.ChunkCount,
+                children
+            });
+            tree.Add(new
+            {
+                id = moduleItem.Module.Id,
+                name = moduleItem.Module.Name,
+                displayName = node.DisplayName,
+                metaText = node.MetaText,
+                isModule = true,
+                moduleId = moduleItem.Module.Id,
+                documentId = "",
+                children = treeChildren
+            });
+        }
+
+        var selectedModule = SelectedModule;
+        var selectedDocument = SelectedDocument;
+        return new
+        {
+            isLoading = IsLoading,
+            statusText = StatusText,
+            moduleName = ModuleName,
+            moduleDescription = ModuleDescription,
+            hasModuleSelected = HasModuleSelected,
+            ocrEnabled = OcrEnabled,
+            splitByPageEnabled = SplitByPageEnabled,
+            graphEnabled = GraphEnabled,
+            entityTypesText = EntityTypesText,
+            options = new
+            {
+                ocrEnabled = OcrEnabled,
+                splitByPageEnabled = SplitByPageEnabled,
+                graphEnabled = GraphEnabled,
+                entityTypesText = EntityTypesText
+            },
+            isIndexing = IsIndexing,
+            indexingProgress = IndexingProgress,
+            indexingProgressText = IndexingProgressText,
+            searchQuery = SearchQuery,
+            searchResults = SearchResults,
+            documentPreview = DocumentPreview,
+            canViewGraph = CanViewGraph(),
+            canRebuildGraph = CanRebuildGraph(),
+            selectedModuleId = selectedModule?.Module.Id ?? "",
+            selectedDocumentId = selectedDocument?.Document.Id ?? "",
+            selectedModule = new
+            {
+                id = selectedModule?.Module.Id ?? "",
+                name = selectedModule?.Module.Name ?? "",
+                description = selectedModule?.Module.Description ?? "",
+                documentCount = selectedModule?.DocumentCount ?? 0,
+                chunkCount = selectedModule?.ChunkCount ?? 0,
+                metaText = selectedModule?.MetaText ?? ""
+            },
+            selectedDocument = new
+            {
+                id = selectedDocument?.Document.Id ?? "",
+                moduleId = selectedDocument?.Document.ModuleId ?? "",
+                name = selectedDocument?.Document.FileName ?? "",
+                status = selectedDocument is null ? "" : selectedDocument.Document.Status.ToString(),
+                metaText = selectedDocument?.MetaText ?? "",
+                fileType = selectedDocument?.Document.FileType ?? "",
+                chunkCount = selectedDocument?.Document.ChunkCount ?? 0,
+                updatedAt = selectedDocument is null
+                    ? ""
+                    : selectedDocument.Document.UpdatedAt.ToString("yyyy-MM-dd HH:mm")
+            },
+            modules,
+            tree
+        };
     }
 
     public void Dispose()

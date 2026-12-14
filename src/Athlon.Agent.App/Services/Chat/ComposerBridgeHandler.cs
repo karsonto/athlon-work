@@ -102,6 +102,8 @@ public sealed class ComposerBridgeHandler : IDisposable
 
             if (await _shell.ChatPage.TryExecuteSlashCommandAsync().ConfigureAwait(true))
             {
+                // Slash handlers may leave residual text; only force-clear the exact sent draft.
+                EnsureComposerClearedAfterSend();
                 SchedulePushState();
                 return new { sent = true, slash = true };
             }
@@ -109,6 +111,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             if (_shell.ChatPage.SendCommand.CanExecute(null))
             {
                 await _shell.ChatPage.SendCommand.ExecuteAsync(null).ConfigureAwait(true);
+                EnsureComposerClearedAfterSend();
                 SchedulePushState();
                 return new { sent = true };
             }
@@ -679,6 +682,28 @@ public sealed class ComposerBridgeHandler : IDisposable
     private void OnSubPropertyChanged(object? sender, PropertyChangedEventArgs e) => SchedulePushState();
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
+
+    /// <summary>
+    /// After a send, make sure the draft cannot linger in the React composer. Clears when the box
+    /// still holds the exact sent text (failed early-return paths), and always bumps the text
+    /// version once empty so the web view's optimistic clear receives an authoritative ack.
+    /// </summary>
+    private void EnsureComposerClearedAfterSend()
+    {
+        var current = _shell.ChatPage.ComposerText ?? string.Empty;
+        if (_ignoreSetTextExact is not null
+            && string.Equals(current, _ignoreSetTextExact, StringComparison.Ordinal)
+            && current.Length > 0)
+        {
+            _shell.ChatPage.ComposerText = string.Empty;
+            return;
+        }
+
+        if (string.IsNullOrEmpty(current))
+        {
+            _composerTextVersion++;
+        }
+    }
 
     public void SchedulePushState()
     {

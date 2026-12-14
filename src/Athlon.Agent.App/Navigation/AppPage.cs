@@ -5,7 +5,6 @@ public enum AppPage
     Chat,
     Settings,
     Knowledge,
-    Schedule,
     SkillHub,
     Teams
 }
@@ -17,9 +16,10 @@ public static class AppPageExtensions
         {
             nameof(AppPage.Settings) => AppPage.Settings,
             nameof(AppPage.Knowledge) => AppPage.Knowledge,
-            nameof(AppPage.Schedule) => AppPage.Schedule,
             nameof(AppPage.SkillHub) => AppPage.SkillHub,
             nameof(AppPage.Teams) => AppPage.Teams,
+            // Legacy settings / deep-links that still say "Schedule" land on Chat.
+            "Schedule" => AppPage.Chat,
             _ => AppPage.Chat
         };
 

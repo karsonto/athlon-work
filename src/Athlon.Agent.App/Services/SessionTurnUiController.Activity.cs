@@ -210,7 +210,8 @@ public sealed partial class SessionTurnUiController
                 summary,
                 upsert: true,
                 turnAnchorId: _turnLifecycle.TurnAnchorId,
-                activityBlockIndex: _turnLifecycle.ActivityBlockIndex);
+                activityBlockIndex: _turnLifecycle.ActivityBlockIndex,
+                seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
         }
     }
 

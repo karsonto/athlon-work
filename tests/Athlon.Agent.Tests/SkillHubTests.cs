@@ -393,10 +393,10 @@ public sealed class SkillHubTests
     public void UnwrapWebMessageJson_unwraps_stringified_payload()
     {
         var wrapped = JsonSerializer.Serialize("""{"type":"add","id":"s1"}""");
-        var unwrapped = Athlon.Agent.App.Views.SkillHubPageView.UnwrapWebMessageJson(wrapped);
+        var unwrapped = Athlon.Agent.App.ViewModels.SkillHubViewModel.UnwrapWebMessageJson(wrapped);
         Assert.Equal("""{"type":"add","id":"s1"}""", unwrapped);
 
         var objectJson = """{"type":"ready"}""";
-        Assert.Equal(objectJson, Athlon.Agent.App.Views.SkillHubPageView.UnwrapWebMessageJson(objectJson));
+        Assert.Equal(objectJson, Athlon.Agent.App.ViewModels.SkillHubViewModel.UnwrapWebMessageJson(objectJson));
     }
 }

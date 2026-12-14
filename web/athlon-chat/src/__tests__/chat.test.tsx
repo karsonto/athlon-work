@@ -60,6 +60,76 @@ describe("TimelineStore", () => {
     expect(posted.some((p) => p.type === "replayComplete" && p.renderGeneration === 1)).toBe(true);
   });
 
+  it("places a live second turn after a policy-banded first-turn replay", () => {
+    const store = new TimelineStore();
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u1", text: "first", seq: 0 },
+          {
+            type: "TURN_ACTIVITY",
+            entryId: "activity:u1:0",
+            seq: 1_002_000,
+            exploredFileCount: 1,
+            items: [{ kind: "read", verb: "Read", detail: "a.ts", toolCallId: "t1" }],
+          },
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a1",
+            markdown: "done turn 1",
+            seq: 1_002_001,
+          },
+          {
+            type: "FILES_CHANGED",
+            entryId: "files:u1",
+            seq: 1_800_000,
+            files: [{ path: "a.ts", added: 1, removed: 0 }],
+          },
+        ],
+      },
+      () => {}
+    );
+
+    // Live second turn without host seq — must still sort after turn 1.
+    store.handleEvent({ type: "USER_MESSAGE", messageId: "u2", text: "second" });
+    store.handleEvent({
+      type: "TURN_ACTIVITY",
+      entryId: "activity:u2:0",
+      items: [{ kind: "command", verb: "Ran", detail: "echo hi", toolCallId: "c2" }],
+    });
+    store.handleEvent({
+      type: "ASSISTANT_STREAM_TEXT",
+      messageId: "a2",
+      text: "done turn 2",
+    });
+
+    const kinds = store.getSnapshot().entries.map((e) => e.kind);
+    expect(kinds).toEqual([
+      "user",
+      "turnActivity",
+      "assistant",
+      "filesChanged",
+      "user",
+      "turnActivity",
+      "assistant",
+    ]);
+    expect(store.getSnapshot().entries.map((e) => (e as { messageId?: string }).messageId || e.key)).toEqual([
+      "u1",
+      "activity:u1:0",
+      "a1",
+      "files:u1",
+      "u2",
+      "activity:u2:0",
+      "a2",
+    ]);
+  });
+
   it("restores session snapshot on matching revision and misses on mismatch", () => {
     const store = new TimelineStore();
     const posted: Record<string, unknown>[] = [];

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows.Threading;
 using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.ViewModels;
+using Athlon.Agent.App.Services;
 
 namespace Athlon.Agent.App.Services.Chat;
 
@@ -96,6 +97,44 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         });
 
         bridge.RegisterSync("shell.getLayout", _ => BuildStateSnapshot());
+
+        bridge.RegisterSync("shell.captureWindow", _ =>
+        {
+            var capture = WindowCaptureService.CaptureMainWindow();
+            return new
+            {
+                pngBase64 = capture.PngBase64,
+                width = capture.Width,
+                height = capture.Height,
+                mimeType = "image/png"
+            };
+        });
+
+        bridge.RegisterSync("shell.saveCapturePng", parameters =>
+        {
+            var base64 = GetString(parameters, "pngBase64");
+            if (string.IsNullOrWhiteSpace(base64))
+            {
+                return new { ok = false, error = "missing pngBase64" };
+            }
+
+            var bytes = Convert.FromBase64String(base64);
+            var suggested = GetString(parameters, "fileName");
+            var saved = WindowCaptureService.TrySavePngWithDialog(bytes, suggested, out var path);
+            return new { ok = saved, path };
+        });
+
+        bridge.RegisterSync("shell.copyCapturePng", parameters =>
+        {
+            var base64 = GetString(parameters, "pngBase64");
+            if (string.IsNullOrWhiteSpace(base64))
+            {
+                return new { ok = false, error = "missing pngBase64" };
+            }
+
+            WindowCaptureService.CopyPngToClipboard(Convert.FromBase64String(base64));
+            return new { ok = true };
+        });
     }
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -135,15 +174,22 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         }));
     }
 
-    public object BuildStateSnapshot() => new
+    public object BuildStateSnapshot()
     {
-        mode = _shell.CurrentPage == AppPage.Chat ? "chat" : "sidebarOnly",
-        sidebarVisible = _shell.IsNavigationSidebarVisible,
-        sidebarWidth = _shell.NavigationSidebarWidth,
-        workspaceVisible = _shell.IsContextSidebarVisible,
-        workspaceWidth = _shell.ContextSidebarWidth,
-        workspaceMaximized = _shell.IsWorkspaceMaximized,
-    };
+        var page = _shell.CurrentPage;
+        var reactHosted = ReactHostedPages.Contains(page);
+        return new
+        {
+            mode = reactHosted ? "chat" : "sidebarOnly",
+            page = page.ToPageKey(),
+            sidebarVisible = _shell.IsNavigationSidebarVisible,
+            sidebarWidth = _shell.NavigationSidebarWidth,
+            // Workspace pane only applies on Chat; other React pages hide it.
+            workspaceVisible = page == AppPage.Chat && _shell.IsContextSidebarVisible,
+            workspaceWidth = _shell.ContextSidebarWidth,
+            workspaceMaximized = page == AppPage.Chat && _shell.IsWorkspaceMaximized,
+        };
+    }
 
     private static bool TryGetDouble(JsonElement? parameters, string name, out double value)
     {
@@ -171,6 +217,18 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
 
         value = false;
         return false;
+    }
+
+    private static string? GetString(JsonElement? parameters, string name)
+    {
+        if (parameters is { ValueKind: JsonValueKind.Object } p
+            && p.TryGetProperty(name, out var el)
+            && el.ValueKind == JsonValueKind.String)
+        {
+            return el.GetString();
+        }
+
+        return null;
     }
 
     public void Dispose()

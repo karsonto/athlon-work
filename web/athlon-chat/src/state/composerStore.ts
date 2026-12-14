@@ -257,6 +257,8 @@ type Listener = () => void;
 class ComposerStore {
   private state: ComposerStateSnapshot = DEFAULT_COMPOSER_STATE;
   private version = 0;
+  /** After send, reject non-empty host text until the host acknowledges an empty composer. */
+  private pendingClearAfterSend = false;
   private listeners = new Set<Listener>();
 
   subscribe = (listener: Listener): (() => void) => {
@@ -277,11 +279,31 @@ class ComposerStore {
     // hydrate). Unrelated pushes and stale setText echoes that never bump the
     // version must not clobber local typing or an optimistic clear-after-send.
     const incomingTextVer = incoming.composerTextVersion;
-    const takeHostText =
+    let takeHostText =
       incoming.composerText !== undefined &&
       (isFirstPatch ||
         (incomingTextVer !== undefined &&
           incomingTextVer > this.state.composerTextVersion));
+
+    if (
+      this.pendingClearAfterSend &&
+      takeHostText &&
+      typeof incoming.composerText === "string" &&
+      incoming.composerText.length > 0
+    ) {
+      // Host still echoing the just-sent draft (or a mid-send snapshot) — keep empty.
+      takeHostText = false;
+    }
+
+    if (
+      this.pendingClearAfterSend &&
+      typeof incoming.composerText === "string" &&
+      incoming.composerText.length === 0
+    ) {
+      this.pendingClearAfterSend = false;
+      takeHostText = true;
+    }
+
     const composerText = takeHostText
       ? (incoming.composerText as string)
       : this.state.composerText;
@@ -301,6 +323,9 @@ class ComposerStore {
   }
 
   setLocalText(text: string): void {
+    if (text.length > 0) {
+      this.pendingClearAfterSend = false;
+    }
     if (this.state.composerText === text) return;
     this.state = {
       ...this.state,
@@ -313,9 +338,22 @@ class ComposerStore {
     this.emit();
   }
 
+  /** Optimistic clear used by send — keeps the box empty until host confirms. */
+  clearAfterSend(): void {
+    this.pendingClearAfterSend = true;
+    this.state = {
+      ...this.state,
+      composerText: "",
+      canSend:
+        this.state.pendingImages.length > 0 || this.state.pendingDocuments.length > 0,
+    };
+    this.emit();
+  }
+
   resetForTests(): void {
     this.state = DEFAULT_COMPOSER_STATE;
     this.version = 0;
+    this.pendingClearAfterSend = false;
     this.emit();
   }
 

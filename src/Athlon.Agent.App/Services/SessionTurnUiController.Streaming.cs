@@ -177,7 +177,8 @@ public sealed partial class SessionTurnUiController
                     _ = ChatView.ApplyAssistantMarkdownAsync(
                         lastAssistant,
                         streaming: false,
-                        browserScreenshots: BrowserScreenshotsSoFar());
+                        browserScreenshots: BrowserScreenshotsSoFar(),
+                        seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
                 }
 
                 lastAssistant = message;
@@ -190,7 +191,8 @@ public sealed partial class SessionTurnUiController
                 lastAssistant,
                 streaming: false,
                 responseDurationMs: ResolveTurnResponseDurationMs(lastAssistant),
-                browserScreenshots: BrowserScreenshotsSoFar());
+                browserScreenshots: BrowserScreenshotsSoFar(),
+                seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
         }
     }
 
@@ -302,7 +304,8 @@ public sealed partial class SessionTurnUiController
                 _ = ChatView.ApplyAssistantMarkdownAsync(
                     assistant,
                     streaming: false,
-                    browserScreenshots: BrowserScreenshotsSoFar());
+                    browserScreenshots: BrowserScreenshotsSoFar(),
+                    seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
             }
 
             return;
@@ -353,7 +356,8 @@ public sealed partial class SessionTurnUiController
             {
                 _ = ChatView.ApplyAssistantStreamTextAsync(
                     assistant.MessageId,
-                    assistant.Content);
+                    assistant.Content,
+                    ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
             }
         }
 
@@ -433,7 +437,7 @@ public sealed partial class SessionTurnUiController
             return;
         }
 
-        _ = ChatView.DispatchUserMessageAsync(message);
+        _ = ChatView.DispatchUserMessageAsync(message, ResolveLiveUserSeq(message.MessageId));
     }
 
     private bool ShouldDispatchToChatView(AgentStreamEvent streamEvent)

@@ -233,7 +233,6 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ChatPageViewModel>();
 
-        services.AddSingleton<ScheduleViewModel>();
 
         services.AddSingleton<TeamRunController>();
 

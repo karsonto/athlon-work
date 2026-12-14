@@ -24,32 +24,24 @@ public sealed class PageViewFactory
     private static UserControl CreateView(AppPage page) =>
         page switch
         {
+            // Chat and all migrated pages render inside UnifiedShellWebView (React).
+            // Keep a lightweight placeholder so CurrentPageView binding stays non-null
+            // if PageHost is briefly visible during transitions.
             AppPage.Chat => new ChatPageView(),
-            AppPage.Settings => new SettingsPageView(),
-            AppPage.Knowledge => new KnowledgePageView(),
-            AppPage.Schedule => new SchedulePageView(),
-            AppPage.SkillHub => new SkillHubPageView(),
-            AppPage.Teams => CreateTeamsPageSafely(),
+            AppPage.Settings => CreateReactHostedPlaceholder("Settings"),
+            AppPage.Knowledge => CreateReactHostedPlaceholder("Knowledge"),
+            AppPage.SkillHub => CreateReactHostedPlaceholder("SkillHub"),
+            AppPage.Teams => CreateReactHostedPlaceholder("Teams"),
             _ => new ChatPageView()
         };
 
-    private static UserControl CreateTeamsPageSafely()
-    {
-        try
+    private static UserControl CreateReactHostedPlaceholder(string pageName) =>
+        new()
         {
-            return new TeamsPageView();
-        }
-        catch (Exception ex)
-        {
-            return new UserControl
+            Content = new TextBlock
             {
-                Content = new TextBlock
-                {
-                    Text = "Failed to open Teams page:\n" + ex.Message,
-                    Margin = new Thickness(40),
-                    TextWrapping = TextWrapping.Wrap
-                }
-            };
-        }
-    }
+                Text = pageName,
+                Visibility = Visibility.Collapsed
+            }
+        };
 }

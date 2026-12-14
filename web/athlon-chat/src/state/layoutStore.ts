@@ -8,14 +8,18 @@ export const WORKSPACE_PANE_BOUNDS = { min: 220, max: 960, initial: 320 } as con
 export const SPLITTER_THICKNESS = 6;
 
 /**
- * "chat": the page owns sidebar | chat | workspace.
- * "sidebarOnly": a native WPF page (Settings etc.) is shown; the page only renders the sidebar,
+ * "chat": the page owns sidebar | content (chat or React-hosted native page) | workspace.
+ * "sidebarOnly": a still-WPF page is shown; the page only renders the sidebar,
  * which fills the left column of the host and is resized with its right-edge splitter.
  */
 export type ShellMode = "chat" | "sidebarOnly";
 
+export type ShellPage = "Chat" | "Settings" | "Knowledge" | "SkillHub" | "Teams";
+
 export interface LayoutStateSnapshot {
   mode: ShellMode;
+  /** Current AppPage key from the host. */
+  page: ShellPage;
   sidebarVisible: boolean;
   sidebarWidth: number;
   workspaceVisible: boolean;
@@ -25,6 +29,7 @@ export interface LayoutStateSnapshot {
 
 export const DEFAULT_LAYOUT_STATE: LayoutStateSnapshot = {
   mode: "chat",
+  page: "Chat",
   sidebarVisible: true,
   sidebarWidth: NAVIGATION_SIDEBAR_BOUNDS.initial,
   workspaceVisible: true,
@@ -41,6 +46,19 @@ export function clampSidebarWidth(width: number): number {
 
 export function clampWorkspaceWidth(width: number): number {
   return Math.min(WORKSPACE_PANE_BOUNDS.max, Math.max(WORKSPACE_PANE_BOUNDS.min, Math.round(width)));
+}
+
+function normalizePage(page: unknown): ShellPage {
+  switch (page) {
+    case "Settings":
+    case "Knowledge":
+    case "SkillHub":
+    case "Teams":
+    case "Chat":
+      return page;
+    default:
+      return "Chat";
+  }
 }
 
 type Listener = () => void;
@@ -65,6 +83,7 @@ class LayoutStore {
     this.state = {
       ...this.state,
       ...incoming,
+      page: normalizePage(incoming.page ?? this.state.page),
       sidebarWidth: clampSidebarWidth(incoming.sidebarWidth ?? this.state.sidebarWidth),
       workspaceWidth: clampWorkspaceWidth(incoming.workspaceWidth ?? this.state.workspaceWidth),
     };

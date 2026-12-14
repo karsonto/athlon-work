@@ -11,6 +11,10 @@ import { sidebarStore, type SidebarStateSnapshot } from "../state/sidebarStore";
 import { workspaceStore, type WorkspaceStateSnapshot } from "../state/workspaceStore";
 import { layoutStore, type LayoutStateSnapshot } from "../state/layoutStore";
 import { editorStore, type EditorStateSnapshot } from "../state/editorStore";
+import { skillHubStore, type SkillHubStateSnapshot } from "../state/skillHubStore";
+import { settingsStore, type SettingsStateSnapshot } from "../state/settingsStore";
+import { knowledgeStore, type KnowledgeStateSnapshot } from "../state/knowledgeStore";
+import { teamsStore, type TeamsStateSnapshot } from "../state/teamsStore";
 
 declare global {
   interface Window {
@@ -91,6 +95,14 @@ function dispatchHostMessage(data: Record<string, unknown>) {
       layoutStore.applyPatch(patch.version || 0, patch.state as Partial<LayoutStateSnapshot>);
     } else if (patch.topic === "editor" && patch.state && typeof patch.state === "object") {
       editorStore.applyPatch(patch.version || 0, patch.state as Partial<EditorStateSnapshot>);
+    } else if (patch.topic === "skillhub" && patch.state && typeof patch.state === "object") {
+      skillHubStore.applyPatch(patch.version || 0, patch.state as Partial<SkillHubStateSnapshot>);
+    } else if (patch.topic === "settings" && patch.state && typeof patch.state === "object") {
+      settingsStore.applyPatch(patch.version || 0, patch.state as Partial<SettingsStateSnapshot>);
+    } else if (patch.topic === "knowledge" && patch.state && typeof patch.state === "object") {
+      knowledgeStore.applyPatch(patch.version || 0, patch.state as Partial<KnowledgeStateSnapshot>);
+    } else if (patch.topic === "teams" && patch.state && typeof patch.state === "object") {
+      teamsStore.applyPatch(patch.version || 0, patch.state as Partial<TeamsStateSnapshot>);
     }
     return;
   }

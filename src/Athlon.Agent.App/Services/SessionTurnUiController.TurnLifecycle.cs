@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows.Threading;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
@@ -159,7 +160,8 @@ public sealed partial class SessionTurnUiController
                 summary,
                 upsert: false,
                 turnAnchorId: _turnLifecycle.TurnAnchorId,
-                activityBlockIndex: _turnLifecycle.ActivityBlockIndex);
+                activityBlockIndex: _turnLifecycle.ActivityBlockIndex,
+                seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
             // The block index tracks emitted activity folds, matching the replay's numbering, so it
             // only advances when a fold actually exists.
             _turnLifecycle.IncrementActivityBlock();
@@ -186,7 +188,8 @@ public sealed partial class SessionTurnUiController
             summary,
             upsert: upsert,
             turnAnchorId: _turnLifecycle.TurnAnchorId,
-            activityBlockIndex: _turnLifecycle.ActivityBlockIndex);
+            activityBlockIndex: _turnLifecycle.ActivityBlockIndex,
+            seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
     }
 
     /// <summary>
@@ -230,30 +233,85 @@ public sealed partial class SessionTurnUiController
     /// </summary>
     private long? CurrentTurnFilesSeq()
     {
-        if (string.IsNullOrWhiteSpace(_turnLifecycle.TurnAnchorId))
+        var contentTurn = ResolveLiveContentTurnIndex(_turnLifecycle.TurnAnchorId);
+        return contentTurn is { } index ? TimelineOrderPolicy.Files(index) : null;
+    }
+
+    /// <summary>
+    /// Live user-message seq matching replay's <see cref="TimelineOrderPolicy.User"/> slot for that
+    /// segment, so a second turn cannot fall back to a small frontend band and sort above turn 1.
+    /// </summary>
+    private long? ResolveLiveUserSeq(string messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
         {
             return null;
         }
 
-        var projected = ProjectActivitySourceViewModels(BuildReplayActivitySource());
-        var segments = ChatTimelineProjector.BuildSegments(projected, _showToolCalls());
+        var segments = ChatTimelineProjector.BuildSegments(Messages.ToList(), _showToolCalls());
         long turnIndex = -1;
-        long? filesTurn = null;
         foreach (var segment in segments)
         {
             turnIndex++;
-            if (!string.Equals(segment.TurnAnchorId, _turnLifecycle.TurnAnchorId, StringComparison.Ordinal))
+            if (segment.UserMessages.Any(user =>
+                    string.Equals(user.MessageId, messageId, StringComparison.Ordinal)))
+            {
+                return TimelineOrderPolicy.User(turnIndex);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Live block seq (activity fold / assistant bubble) for the current turn anchor.
+    /// </summary>
+    private long? ResolveLiveBlockSeq(int ordinal)
+    {
+        var contentTurn = ResolveLiveContentTurnIndex(_turnLifecycle.TurnAnchorId);
+        return contentTurn is { } index ? TimelineOrderPolicy.Block(index, ordinal) : null;
+    }
+
+    /// <summary>
+    /// Replay assigns a separate segment index to the content half of a turn (user at N, content at
+    /// N+1). Prefer the content segment when it exists; otherwise use the user segment index + 1.
+    /// </summary>
+    private long? ResolveLiveContentTurnIndex(string? turnAnchorId)
+    {
+        if (string.IsNullOrWhiteSpace(turnAnchorId))
+        {
+            return null;
+        }
+
+        var segments = ChatTimelineProjector.BuildSegments(Messages.ToList(), _showToolCalls());
+        long turnIndex = -1;
+        long? userTurn = null;
+        long? contentTurn = null;
+        foreach (var segment in segments)
+        {
+            turnIndex++;
+            if (!string.Equals(segment.TurnAnchorId, turnAnchorId, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (segment.FileEdits.Count > 0 || segment.Blocks.Count > 0)
+            if (segment.UserMessages.Count > 0)
             {
-                filesTurn = turnIndex;
+                userTurn = turnIndex;
+            }
+
+            if (segment.FileEdits.Count > 0 || segment.Blocks.Count > 0 || segment.HasPlanPublish)
+            {
+                contentTurn = turnIndex;
             }
         }
 
-        return filesTurn is { } index ? TimelineOrderPolicy.Files(index) : null;
+        if (contentTurn is { } content)
+        {
+            return content;
+        }
+
+        return userTurn is { } user ? user + 1 : null;
     }
 
     private void ProcessUiStreamEvents(AgentStreamEvent streamEvent, bool notifyTracker)

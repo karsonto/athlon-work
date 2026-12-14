@@ -35,6 +35,10 @@ public partial class MainWindow : Window
     private WorkspaceBridgeHandler? _workspaceBridge;
     private ShellLayoutBridgeHandler? _layoutBridge;
     private EditorBridgeHandler? _editorBridge;
+    private SkillHubBridgeHandler? _skillHubBridge;
+    private SettingsBridgeHandler? _settingsBridge;
+    private KnowledgeBridgeHandler? _knowledgeBridge;
+    private TeamsBridgeHandler? _teamsBridge;
 
     public MainWindow(
         MainShellViewModel viewModel,
@@ -114,6 +118,30 @@ public partial class MainWindow : Window
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
             Dispatcher);
+        _skillHubBridge = new SkillHubBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _settingsBridge = new SettingsBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _knowledgeBridge = new KnowledgeBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
+        _teamsBridge = new TeamsBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            UnifiedShellWebView.PostRawJsonAsync,
+            () => UnifiedShellWebView.IsShellInitialized,
+            _viewModel,
+            Dispatcher);
 
         _viewModel.AttachChatView(UnifiedShellWebView);
         RegisterChatScrollService(UnifiedShellWebView);
@@ -128,12 +156,18 @@ public partial class MainWindow : Window
         _workspaceBridge?.SchedulePushState();
         _layoutBridge?.SchedulePushState();
         _editorBridge?.SchedulePushState();
+        _skillHubBridge?.SchedulePushState();
+        _settingsBridge?.SchedulePushState();
+        _knowledgeBridge?.SchedulePushState();
+        _teamsBridge?.SchedulePushState();
+
     }
 
     private void SyncHostPageMode()
     {
-        var isChat = _viewModel.CurrentPage == AppPage.Chat;
-        if (isChat)
+        var page = _viewModel.CurrentPage;
+        var reactHosted = ReactHostedPages.Contains(page);
+        if (reactHosted)
         {
             MainWorkspaceCard.Visibility = Visibility.Collapsed;
             NativePageSidebarSplitter.Visibility = Visibility.Collapsed;
@@ -142,13 +176,14 @@ public partial class MainWindow : Window
             NavigationSidebarColumn.MaxWidth = MainShellViewModel.NavigationSidebarMaxWidth;
             NavigationSidebarColumn.Width = new GridLength(0);
 
-            // React shell draws sidebar|chat inside the main column; workspace is native WPF.
+            // React shell draws sidebar|content inside the main column; workspace is native WPF (Chat only).
             // Critical: keep ColumnSpan=1 so WebView2 never covers column 2.
             Grid.SetColumn(UnifiedShellWebView, 1);
             Grid.SetColumnSpan(UnifiedShellWebView, 1);
 
-            var workspaceVisible = _viewModel.IsContextSidebarVisible;
-            var maximized = _viewModel.IsWorkspaceMaximized && workspaceVisible;
+            var isChat = page == AppPage.Chat;
+            var workspaceVisible = isChat && _viewModel.IsContextSidebarVisible;
+            var maximized = isChat && _viewModel.IsWorkspaceMaximized && workspaceVisible;
             if (maximized)
             {
                 // Hide the chat WebView2 so its HWND cannot paint over the maximized browser/terminal.
@@ -185,13 +220,14 @@ public partial class MainWindow : Window
                 ContextSidebarColumn.Width = new GridLength(0);
                 ContextSidebarPanel.Visibility = Visibility.Collapsed;
                 ContextSidebarSplitter.Visibility = Visibility.Collapsed;
-                ContextSidebarCollapsedRail.Visibility = Visibility.Visible;
+                // Collapsed rail only for Chat (workspace tools). Other React pages hide workspace entirely.
+                ContextSidebarCollapsedRail.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
             }
 
             return;
         }
 
-        // Settings / Knowledge / ... : React sidebar in column 0, WPF page in column 1, hide workspace.
+        // Still-WPF pages: React sidebar in column 0, WPF page in column 1, hide workspace.
         ContextSidebarPanel.Visibility = Visibility.Collapsed;
         ContextSidebarSplitter.Visibility = Visibility.Collapsed;
         ContextSidebarCollapsedRail.Visibility = Visibility.Collapsed;
@@ -223,7 +259,7 @@ public partial class MainWindow : Window
 
     private void NativePageSidebarSplitter_OnDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        if (_viewModel.CurrentPage == AppPage.Chat || !_viewModel.IsNavigationSidebarVisible)
+        if (ReactHostedPages.Contains(_viewModel.CurrentPage) || !_viewModel.IsNavigationSidebarVisible)
         {
             return;
         }
@@ -332,6 +368,14 @@ public partial class MainWindow : Window
 
         _editorBridge?.Dispose();
         _editorBridge = null;
+        _skillHubBridge?.Dispose();
+        _skillHubBridge = null;
+        _settingsBridge?.Dispose();
+        _settingsBridge = null;
+        _knowledgeBridge?.Dispose();
+        _knowledgeBridge = null;
+        _teamsBridge?.Dispose();
+        _teamsBridge = null;
         _workspaceBridge?.Dispose();
         _workspaceBridge = null;
         _sidebarBridge?.Dispose();

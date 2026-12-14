@@ -137,7 +137,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         SshWorkspaceCoordinator sshWorkspace,
         PageViewFactory pageViewFactory,
         ChatPageViewModel chatPage,
-        ScheduleViewModel schedulePageVm,
         TeamsPageViewModel teamsPageVm,
         SkillHubViewModel skillHubVm,
         ILocalizationService localization,
@@ -196,12 +195,9 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _sessionTurns.TurnHost.TurnStateChanged += OnTurnStateChanged;
         _sessionTurns.QueuedTurnPresenter.QueueChanged += OnQueuedTurnsChanged;
         Settings = settingsViewModel;
-        SchedulePageVm = schedulePageVm;
         TeamsPageVm = teamsPageVm;
         SkillHubVm = skillHubVm;
-        SkillHubVm.Configure(
-            onSkillsInstalled: OnSkillConfigurationChanged,
-            navigateToSettings: () => CurrentPage = AppPage.Settings);
+        SkillHubVm.Configure(onSkillsInstalled: OnSkillConfigurationChanged);
         KnowledgePageVm = knowledgePageVm;
         KnowledgePageVm.KnowledgeDataChanged += OnKnowledgeDataChanged;
         _taskListChangedNotifier.TaskListChanged += OnTaskListChanged;
@@ -344,7 +340,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         watcher.Attach(ChatPage);
         watcher.Attach(KnowledgePageVm);
         watcher.Attach(Settings);
-        watcher.Attach(SchedulePageVm);
         watcher.Attach(TeamsPageVm);
         watcher.Attach(SkillHubVm);
         watcher.Attach(UpdateBanner);
@@ -837,7 +832,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     public bool HasSessionWorkspace =>
         !string.IsNullOrWhiteSpace(_session.ActiveWorkspace);
 
-    public ScheduleViewModel SchedulePageVm { get; }
     public TeamsPageViewModel TeamsPageVm { get; }
     public KnowledgeViewModel KnowledgePageVm { get; }
     public SkillHubViewModel SkillHubVm { get; }
@@ -1168,7 +1162,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _navigation.HandlePageChanged(
             newValue.ToPageKey(),
             Settings,
-            SchedulePageVm,
             KnowledgePageVm,
             SkillHubVm,
             TeamsPageVm);

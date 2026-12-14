@@ -111,6 +111,22 @@ describe("ComposerDock", () => {
     expect(document.querySelector(".composer-dock.is-docked")).toBeTruthy();
   });
 
+  it("centers the empty hero for a New Chat placeholder title", () => {
+    render(
+      <ComposerDock
+        state={makeState({
+          hasChatMessages: false,
+          currentSessionTitle: "New Chat",
+          welcomeTitle: "Welcome to Athlon",
+          welcomeDescription: "Start a conversation",
+        })}
+      />
+    );
+
+    expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
+    expect(document.querySelector(".composer-dock.is-empty")).toBeTruthy();
+  });
+
   it("keeps composer docked after clear-context when the session still has a title", () => {
     render(
       <ComposerDock
@@ -191,20 +207,71 @@ describe("ComposerDock", () => {
     );
   });
 
+  it("collapses and expands the task panel", () => {
+    render(
+      <ComposerDock
+        state={makeState({
+          showTaskPanel: true,
+          tasks: [
+            { id: "t1", title: "Ship design parity", status: "completed" },
+            { id: "t2", title: "Wire collapse", status: "in_progress" },
+          ],
+        })}
+      />
+    );
+
+    expect(document.querySelector(".composer-task-list")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse tasks" }));
+    expect(document.querySelector(".composer-task-list")).toBeNull();
+    expect(screen.getByText(/1\/2 · Wire collapse/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expand tasks" }));
+    expect(document.querySelector(".composer-task-list")).toBeTruthy();
+    expect(screen.getByText("Wire collapse")).toBeInTheDocument();
+  });
+
   it("clears composer text immediately on send", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     composerStore.applyPatch(1, makeState({ composerText: "hello", composerTextVersion: 1 }));
     render(<ComposerDockFromStore />);
 
-    const textarea = screen.getByPlaceholderText("Ask anything...") as HTMLTextAreaElement;
-    expect(textarea.value).toBe("hello");
-    fireEvent.keyDown(textarea, { key: "Enter" });
+    const editor = screen.getByRole("textbox");
+    expect(editor).toHaveAttribute("data-value", "hello");
+    fireEvent.keyDown(editor, { key: "Enter" });
 
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({ method: "composer.send", params: { text: "hello" } })
     );
     expect(composerStore.getSnapshot().composerText).toBe("");
-    expect(textarea.value).toBe("");
+    expect(editor).toHaveAttribute("data-value", "");
+  });
+
+  it("keeps composer empty when host re-pushes the sent draft after clear", () => {
+    composerStore.applyPatch(1, makeState({ composerText: "hello", composerTextVersion: 1 }));
+    composerStore.clearAfterSend();
+    expect(composerStore.getSnapshot().composerText).toBe("");
+
+    // Mid-send / delayed host snapshot still carrying the draft must not resurrect it.
+    composerStore.applyPatch(2, {
+      composerText: "hello",
+      composerTextVersion: 3,
+      statusText: "streaming",
+    });
+    expect(composerStore.getSnapshot().composerText).toBe("");
+    expect(composerStore.getSnapshot().statusText).toBe("streaming");
+
+    // Authoritative empty ack releases the guard.
+    composerStore.applyPatch(3, {
+      composerText: "",
+      composerTextVersion: 4,
+    });
+    expect(composerStore.getSnapshot().composerText).toBe("");
+
+    // Later host drafts (user typing elsewhere / restore) can apply again.
+    composerStore.applyPatch(4, {
+      composerText: "next",
+      composerTextVersion: 5,
+    });
+    expect(composerStore.getSnapshot().composerText).toBe("next");
   });
 
   it("does not restore local text from same-version host patches", () => {
@@ -226,19 +293,143 @@ describe("ComposerDock", () => {
   it("protects Chinese IME composition from accidental Enter submit", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     render(<ComposerDock state={makeState({ composerText: "你好" })} />);
-    const textarea = screen.getByPlaceholderText("Ask anything...");
+    const editor = screen.getByRole("textbox");
 
-    fireEvent.compositionStart(textarea);
-    fireEvent.keyDown(textarea, { key: "Enter" });
+    fireEvent.compositionStart(editor);
+    fireEvent.keyDown(editor, { key: "Enter" });
     expect(postMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ method: "composer.send" })
     );
 
-    fireEvent.compositionEnd(textarea);
-    fireEvent.keyDown(textarea, { key: "Enter" });
+    fireEvent.compositionEnd(editor);
+    fireEvent.keyDown(editor, { key: "Enter" });
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: "rpcRequest", method: "composer.send" })
     );
+  });
+
+  it("renders skill/file mention chips from token text", () => {
+    composerStore.applyPatch(
+      1,
+      makeState({
+        composerText: "run //skill:clone on @src/App.tsx ",
+        composerTextVersion: 1,
+      })
+    );
+    render(<ComposerDockFromStore />);
+
+    const editor = screen.getByRole("textbox");
+    expect(editor.querySelectorAll(".composer-mention-chip")).toHaveLength(2);
+    expect(editor.querySelector(".kind-skill")?.textContent).toContain("/skills:clone");
+    expect(editor.querySelector(".kind-file")?.textContent).toContain("App.tsx");
+    expect(editor).toHaveAttribute("data-value", "run //skill:clone on @src/App.tsx ");
+  });
+
+  it("shows grouped Skills popup and inserts a skill chip on accept", async () => {
+    vi.useFakeTimers();
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    const { ComposerEditor } = await import("../components/composer/ComposerEditor");
+    let value = "/";
+    const onChange = vi.fn((next: string) => {
+      value = next;
+    });
+
+    const view = render(
+      <ComposerEditor
+        value={value}
+        valueVersion={1}
+        placeholder="Ask anything..."
+        isEmptyLayout={false}
+        onChange={onChange}
+        onSubmit={() => {}}
+        onFilesDrop={() => {}}
+      />
+    );
+
+    const editor = screen.getByRole("textbox");
+    editor.focus();
+    editor.textContent = "/";
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    fireEvent.input(editor);
+    act(() => {
+      vi.advanceTimersByTime(80);
+    });
+
+    const completeReq = postMock.mock.calls.find(
+      (call) => (call[0] as { method?: string }).method === "composer.complete"
+    )?.[0] as { id: string; method: string };
+
+    expect(completeReq?.method).toBe("composer.complete");
+    ipcClient.handleRpcResponse({
+      command: "rpcResponse",
+      id: completeReq.id,
+      ok: true,
+      result: {
+        isOpen: true,
+        selectedIndex: 0,
+        items: [
+          {
+            kind: "skill",
+            displayText: "clone",
+            insertText: "//skill:clone",
+            detail: "clone",
+            badge: "Skill",
+          },
+        ],
+      },
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("listbox", { name: "Skills" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /\/skills:clone/i })).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("option", { name: /\/skills:clone/i }));
+    const acceptReq = postMock.mock.calls.find(
+      (call) => (call[0] as { method?: string }).method === "composer.acceptCompletion"
+    )?.[0] as { id: string };
+
+    ipcClient.handleRpcResponse({
+      command: "rpcResponse",
+      id: acceptReq.id,
+      ok: true,
+      result: {
+        accepted: true,
+        text: "//skill:clone ",
+        caretIndex: "//skill:clone ".length,
+      },
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onChange).toHaveBeenCalledWith("//skill:clone ");
+    view.rerender(
+      <ComposerEditor
+        value={value}
+        valueVersion={2}
+        placeholder="Ask anything..."
+        isEmptyLayout={false}
+        onChange={onChange}
+        onSubmit={() => {}}
+        onFilesDrop={() => {}}
+      />
+    );
+
+    expect(
+      screen.getByRole("textbox").querySelector(".composer-mention-chip.kind-skill")?.textContent
+    ).toContain("/skills:clone");
+
+    vi.useRealTimers();
   });
 
   it("supports short-press send and 400ms long-press speech capture", () => {

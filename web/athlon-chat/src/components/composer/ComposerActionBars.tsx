@@ -1,5 +1,14 @@
-import { useEffect, useState } from "react";
-import { Check, CheckCircle2, Circle, Edit3, Loader2, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Circle,
+  Edit3,
+  Loader2,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   type DebugBarState,
   type PlanBarState,
@@ -192,11 +201,45 @@ export function TaskPanelBar({
   tasks: SessionTaskItem[];
   visible: boolean;
 }) {
+  const [expanded, setExpanded] = useState(true);
+
+  const { doneCount, activeTitle } = useMemo(() => {
+    let done = 0;
+    let active: string | null = null;
+    for (const task of tasks) {
+      const status = task.status.toLowerCase();
+      if (status === "completed") done++;
+      else if (
+        !active &&
+        (status === "in_progress" || status === "inprogress")
+      ) {
+        active = task.title;
+      }
+    }
+    return { doneCount: done, activeTitle: active };
+  }, [tasks]);
+
   if (!visible || tasks.length === 0) return null;
+
+  const summary =
+    activeTitle && !expanded
+      ? `${doneCount}/${tasks.length} · ${activeTitle}`
+      : `${doneCount}/${tasks.length}`;
+
   return (
-    <div className="composer-task-panel">
+    <div className={`composer-task-panel${expanded ? " is-expanded" : " is-collapsed"}`}>
       <div className="composer-task-header">
-        <span className="composer-task-header-title">Tasks</span>
+        <button
+          type="button"
+          className="composer-task-toggle"
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse tasks" : "Expand tasks"}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          <ChevronDown size={13} className="composer-task-chevron" aria-hidden="true" />
+          <span className="composer-task-header-title">Tasks</span>
+          <span className="composer-task-summary">{summary}</span>
+        </button>
         <button
           type="button"
           className="composer-icon-btn"
@@ -207,25 +250,27 @@ export function TaskPanelBar({
           <Trash2 size={12} />
         </button>
       </div>
-      <div className="composer-task-list">
-        {tasks.map((task) => {
-          const status = task.status.toLowerCase();
-          const isDone = status === "completed";
-          const isActive = status === "in_progress" || status === "inprogress";
-          return (
-            <div key={task.id} className={`composer-task-row${isDone ? " is-done" : ""}`}>
-              {isDone ? (
-                <CheckCircle2 size={13} className="task-icon done" />
-              ) : isActive ? (
-                <Loader2 size={13} className="task-icon active spin" />
-              ) : (
-                <Circle size={13} className="task-icon pending" />
-              )}
-              <span className="composer-task-title">{task.title}</span>
-            </div>
-          );
-        })}
-      </div>
+      {expanded ? (
+        <div className="composer-task-list">
+          {tasks.map((task) => {
+            const status = task.status.toLowerCase();
+            const isDone = status === "completed";
+            const isActive = status === "in_progress" || status === "inprogress";
+            return (
+              <div key={task.id} className={`composer-task-row${isDone ? " is-done" : ""}`}>
+                {isDone ? (
+                  <CheckCircle2 size={13} className="task-icon done" />
+                ) : isActive ? (
+                  <Loader2 size={13} className="task-icon active spin" />
+                ) : (
+                  <Circle size={13} className="task-icon pending" />
+                )}
+                <span className="composer-task-title">{task.title}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

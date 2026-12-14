@@ -111,6 +111,10 @@ public partial class App : Application
                 StartupTrace("SubAgentBackgroundExecutor started");
             }
 
+            // Schedule page UI is gone; keep the background executor for existing tasks.
+            _services.GetRequiredService<SchedulerService>().Start();
+            StartupTrace("SchedulerService started");
+
             var settings = _services.GetRequiredService<AppSettings>();
             AppCultureManager.ApplyFromSettings(settings.Ui);
             AppThemeManager.ApplyFromSettings(settings.Ui);

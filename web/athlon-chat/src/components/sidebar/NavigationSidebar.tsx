@@ -1,15 +1,17 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUpCircle,
   BookOpen,
-  CalendarClock,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
   Edit3,
+  ExternalLink,
   Folder,
   FolderOpen,
   LayoutGrid,
+  MoreHorizontal,
   PanelLeft,
   Plus,
   Send,
@@ -19,6 +21,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { openCaptureWindow } from "../capture/CaptureWindowModal";
+import { ActivitySparkIcon } from "../icons/ActivitySparkIcon";
 import { sidebarStore, type SidebarStateSnapshot } from "../../state/sidebarStore";
 import { ipcClient } from "../../protocol/ipc";
 
@@ -30,6 +34,8 @@ export function NavigationSidebar() {
   );
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
   const [queueDraft, setQueueDraft] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void ipcClient
@@ -42,8 +48,45 @@ export function NavigationSidebar() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!moreWrapRef.current?.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
   const call = (method: string, params?: Record<string, unknown>) => {
     void ipcClient.invoke(method, params).catch(() => {});
+  };
+
+  const navigateAndClose = (target: string) => {
+    setMoreOpen(false);
+    call("sidebar.navigate", { target });
+  };
+
+  const openAthlonWeb = () => {
+    setMoreOpen(false);
+    call("sidebar.openAthlonWeb");
+  };
+
+  const openCapture = () => {
+    setMoreOpen(false);
+    void openCaptureWindow();
   };
 
   return (
@@ -97,12 +140,14 @@ export function NavigationSidebar() {
                     {group.isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     {group.isExpanded ? <FolderOpen size={14} /> : <Folder size={14} />}
                     <span className="nav-group-title">{group.title}</span>
-                    {group.hasRunningSessions ? <span className="nav-running-dot" /> : null}
+                    {group.hasRunningSessions ? (
+                      <ActivitySparkIcon className="nav-running-spark" title="Running" />
+                    ) : null}
                   </button>
                   {group.hasWorkspace ? (
                     <button
                       type="button"
-                      className="nav-mini-btn"
+                      className="nav-group-action"
                       title={state.labels.newSessionTooltip}
                       aria-label={`New session in ${group.title}`}
                       onClick={() =>
@@ -119,7 +164,9 @@ export function NavigationSidebar() {
                     {group.items.map((item) => (
                       <div
                         key={item.id}
-                        className={`nav-session-row${item.isActive ? " is-active" : ""}`}
+                        className={`nav-session-row${item.isActive ? " is-active" : ""}${
+                          item.isRunning ? " is-running" : ""
+                        }`}
                       >
                         <button
                           type="button"
@@ -127,34 +174,36 @@ export function NavigationSidebar() {
                           title={item.statusText || item.title}
                           onClick={() => call("sidebar.loadSession", { sessionId: item.id })}
                         >
-                          {item.isRunning ? <span className="nav-running-dot" /> : null}
-                          <div className="nav-session-text">
-                            <div className="nav-session-title">{item.title}</div>
-                            {item.metaText ? (
-                              <div className="nav-session-meta">{item.metaText}</div>
-                            ) : null}
-                          </div>
+                          {item.isRunning ? (
+                            <ActivitySparkIcon className="nav-running-spark" title="Running" />
+                          ) : null}
+                          <span className="nav-session-title">{item.title}</span>
                         </button>
+                        {item.metaText ? (
+                          <span className="nav-session-time" aria-hidden={item.isRunning}>
+                            {item.metaText}
+                          </span>
+                        ) : null}
                         <div className="nav-session-actions">
                           {item.isRunning ? (
                             <button
                               type="button"
-                              className="nav-mini-btn is-danger"
+                              className="nav-session-stop"
                               title="Stop"
                               aria-label={`Stop ${item.title}`}
                               onClick={() => call("sidebar.stopSession", { sessionId: item.id })}
                             >
-                              <Square size={11} fill="currentColor" />
+                              <Square size={10} fill="currentColor" />
                             </button>
                           ) : null}
                           <button
                             type="button"
-                            className="nav-mini-btn"
+                            className="nav-session-delete"
                             title="Delete"
                             aria-label={`Delete ${item.title}`}
                             onClick={() => call("sidebar.deleteSession", { sessionId: item.id })}
                           >
-                            <Trash2 size={12} />
+                            <X size={11} strokeWidth={2.4} />
                           </button>
                         </div>
                       </div>
@@ -239,46 +288,72 @@ export function NavigationSidebar() {
         </div>
       ) : null}
 
-      <div className="nav-tools-section">
-        <button
-          type="button"
-          className="nav-more-btn"
-          onClick={() => call("sidebar.toggleToolsNav")}
-        >
-          {state.isToolsNavExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <span>{state.labels.more}</span>
-        </button>
-        {state.isToolsNavExpanded ? (
-          <div className="nav-tools-list">
-            <button
-              type="button"
-              className="nav-primary-btn"
-              onClick={() => call("sidebar.navigate", { target: "Knowledge" })}
-            >
-              <BookOpen size={14} />
-              <span>{state.labels.knowledge}</span>
-            </button>
-            <button
-              type="button"
-              className="nav-primary-btn"
-              onClick={() => call("sidebar.navigate", { target: "Schedule" })}
-            >
-              <CalendarClock size={14} />
-              <span>{state.labels.schedule}</span>
-            </button>
-            <button
-              type="button"
-              className="nav-primary-btn"
-              onClick={() => call("sidebar.navigate", { target: "Teams" })}
-            >
-              <Users size={14} />
-              <span>{state.labels.teams}</span>
-            </button>
-          </div>
-        ) : null}
-      </div>
-
       <div className="nav-account-bar">
+        <div className="nav-more-wrap" ref={moreWrapRef}>
+          <button
+            type="button"
+            className={`nav-more-trigger${moreOpen ? " is-open" : ""}`}
+            title={state.labels.more}
+            aria-label={state.labels.more}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            <MoreHorizontal size={16} />
+          </button>
+
+          {moreOpen ? (
+            <div className="nav-more-menu" role="menu">
+              <button
+                type="button"
+                className="nav-more-item"
+                role="menuitem"
+                onClick={openCapture}
+              >
+                <Camera size={15} />
+                <span>Capture Window</span>
+              </button>
+              <button
+                type="button"
+                className="nav-more-item"
+                role="menuitem"
+                onClick={() => navigateAndClose("Knowledge")}
+              >
+                <BookOpen size={15} />
+                <span>{state.labels.knowledge}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-more-item"
+                role="menuitem"
+                onClick={() => navigateAndClose("Teams")}
+              >
+                <Users size={15} />
+                <span>{state.labels.teams}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-more-item"
+                role="menuitem"
+                onClick={openAthlonWeb}
+              >
+                <ExternalLink size={15} />
+                <span>{state.labels.athlonWeb}</span>
+              </button>
+              <div className="nav-more-separator" role="separator" />
+              <button
+                type="button"
+                className="nav-more-item"
+                role="menuitem"
+                onClick={() => navigateAndClose("Settings")}
+              >
+                <Settings size={15} />
+                <span>{state.labels.settings || state.labels.settingsTooltip}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
         <button
           type="button"
           className="nav-account-identity"
@@ -294,6 +369,7 @@ export function NavigationSidebar() {
             ) : null}
           </span>
         </button>
+
         {state.update?.visible ? (
           <button
             type="button"
@@ -310,15 +386,6 @@ export function NavigationSidebar() {
             </span>
           </button>
         ) : null}
-        <button
-          type="button"
-          className="nav-icon-btn"
-          title={state.labels.settingsTooltip}
-          aria-label={state.labels.settingsTooltip}
-          onClick={() => call("sidebar.navigate", { target: "Settings" })}
-        >
-          <Settings size={15} />
-        </button>
       </div>
     </aside>
   );

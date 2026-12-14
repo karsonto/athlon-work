@@ -3,6 +3,7 @@ import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Wrench } from "lucide-reac
 import { type TurnActivityEntry, type TurnActivityItem } from "../protocol/types";
 import { postToHost } from "../protocol/bridge";
 import { formatWorkedFor, t } from "../utils/i18n";
+import { ThinkingOrbIcon } from "./icons/ThinkingOrbIcon";
 import { DiffLinesView } from "./DiffLinesView";
 import { FileWriteStreamView, countContentLines } from "./FileWriteStreamView";
 
@@ -38,7 +39,7 @@ function isFileWriteItem(item: TurnActivityItem): boolean {
   return item.kind === "edited" && Boolean(item.body);
 }
 
-function getSummaryText(entry: TurnActivityEntry): string {
+function countTools(entry: TurnActivityEntry): number {
   let toolCount = 0;
   for (const item of entry.items) {
     if (item && item.kind !== "thought") toolCount++;
@@ -50,6 +51,11 @@ function getSummaryText(entry: TurnActivityEntry): string {
       entry.commandCount +
       entry.editedFileCount;
   }
+  return toolCount;
+}
+
+function getSummaryText(entry: TurnActivityEntry): string {
+  const toolCount = countTools(entry);
   if (toolCount === 1) return t("toolsUsedOne", "1 tool used");
   if (toolCount > 1) return t("toolsUsedMany", "{0} tools used").replace("{0}", String(toolCount));
   if (entry.thoughtCount === 1) return t("thoughtsOne", "Thought");
@@ -57,6 +63,16 @@ function getSummaryText(entry: TurnActivityEntry): string {
     return t("thoughtsMany", "{0} thoughts").replace("{0}", String(entry.thoughtCount));
   }
   return t("thinking", "Working…");
+}
+
+/** Pure model-thinking phase: no tools yet, waiting on the model. */
+function isThinkingPhase(entry: TurnActivityEntry): boolean {
+  if (countTools(entry) > 0) return false;
+  if (entry.items.some((item) => item.status === "running" || item.status === "preparing")) {
+    return true;
+  }
+  // Early placeholder / thoughts not finalized into a countable summary yet.
+  return entry.thoughtCount === 0;
 }
 
 function mapStatusClass(status?: string | null): string {
@@ -261,36 +277,53 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   };
 
   const workedFor = formatWorkedFor(entry.durationMs);
+  const thinking = isThinkingPhase(entry);
+  // Ellipsis is animated via CSS (::after); strip trailing dots from i18n copy.
+  const summaryText = thinking
+    ? t("thinking", "Thinking").replace(/[.…]+$/u, "")
+    : getSummaryText(entry);
 
   return (
     <div className="message-row assistant turn-activity-host">
-      <div className="turn-activity-toolbar">
-        <button
-          type="button"
-          className={`turn-activity-toggle-all${allExpanded ? " is-expanded" : ""}`}
-          aria-expanded={allExpanded}
-          onClick={handleToggleAll}
-        >
-          {allExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
-          <span className="turn-activity-toggle-label">
-            {allExpanded ? t("collapseAll", "Collapse all") : t("expandAll", "Expand all")}
-          </span>
-        </button>
-      </div>
+      {!thinking ? (
+        <div className="turn-activity-toolbar">
+          <button
+            type="button"
+            className={`turn-activity-toggle-all${allExpanded ? " is-expanded" : ""}`}
+            aria-expanded={allExpanded}
+            onClick={handleToggleAll}
+          >
+            {allExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+            <span className="turn-activity-toggle-label">
+              {allExpanded ? t("collapseAll", "Collapse all") : t("expandAll", "Expand all")}
+            </span>
+          </button>
+        </div>
+      ) : null}
 
-      <div className={`turn-activity${foldOpen ? " is-expanded" : ""}`}>
+      <div className={`turn-activity${foldOpen && !thinking ? " is-expanded" : ""}${thinking ? " is-thinking" : ""}`}>
         <button
           type="button"
           className="turn-activity-summary"
           aria-expanded={foldOpen}
-          onClick={() => setFoldOpen((prev) => !prev)}
+          onClick={() => {
+            if (!thinking) setFoldOpen((prev) => !prev);
+          }}
         >
-          <Wrench size={14} className="turn-activity-wrench" aria-hidden="true" />
-          <span className="turn-activity-summary-text">{getSummaryText(entry)}</span>
-          <ChevronDown size={13} className="turn-activity-chevron" aria-hidden="true" />
+          {thinking ? (
+            <ThinkingOrbIcon className="turn-activity-thinking-orb" />
+          ) : (
+            <Wrench size={14} className="turn-activity-wrench" aria-hidden="true" />
+          )}
+          <span className={`turn-activity-summary-text${thinking ? " is-thinking-text" : ""}`}>
+            {summaryText}
+          </span>
+          {!thinking ? (
+            <ChevronDown size={13} className="turn-activity-chevron" aria-hidden="true" />
+          ) : null}
         </button>
 
-        {foldOpen ? (
+        {foldOpen && !thinking ? (
           <div className="turn-activity-body">
             {entry.items.map((item, idx) => {
               const key = getItemKey(item, idx);
@@ -307,7 +340,7 @@ export const TurnActivityCard = memo(function TurnActivityCard({
         ) : null}
       </div>
 
-      {workedFor ? (
+      {workedFor && !thinking ? (
         <div className="turn-activity-divider">
           <span className="turn-activity-duration">{workedFor}</span>
         </div>

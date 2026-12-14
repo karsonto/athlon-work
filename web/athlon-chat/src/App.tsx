@@ -5,9 +5,11 @@ import { postToHost } from "./protocol/bridge";
 import { ipcClient } from "./protocol/ipc";
 import { type TimelineEntry, type TurnActivityEntry, type TurnActivityItem } from "./protocol/types";
 import { t } from "./utils/i18n";
+import { shouldShowEmptyComposerHero } from "./utils/sessionTitle";
 import { UserMessageRow } from "./components/UserMessageRow";
 import { AssistantMessageRow } from "./components/AssistantMessageRow";
 import { TurnActivityCard } from "./components/TurnActivityCard";
+import { ThinkingIndicator } from "./components/ThinkingIndicator";
 import { FilesChangedCard } from "./components/FilesChangedCard";
 import { ToolCallCard } from "./components/ToolCallCard";
 import { PlanClarifyCard, PlanReadyCard } from "./components/PlanCards";
@@ -16,6 +18,25 @@ import { ImageLightbox } from "./components/ImageLightbox";
 import { ComposerDock } from "./components/composer/ComposerDock";
 import { ChatHeader } from "./components/ChatHeader";
 import { StatusFooter } from "./components/StatusFooter";
+
+/** True when the timeline already shows a live thinking/working affordance. */
+function hasLiveWorkingIndicator(entries: TimelineEntry[]): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry.kind === "user" || entry.kind === "compaction") break;
+    if (entry.kind === "assistant" && entry.streaming) return true;
+    if (entry.kind === "turnActivity") {
+      const hasTools = entry.items.some((item) => item.kind !== "thought");
+      const hasLive = entry.items.some(
+        (item) => item.status === "running" || item.status === "preparing"
+      );
+      if (!hasTools || hasLive || entry.thoughtCount === 0) return true;
+      break;
+    }
+    if (entry.kind === "toolCall" && entry.status === "running") return true;
+  }
+  return false;
+}
 
 function mergeActivityItems(
   base: TurnActivityItem[],
@@ -183,13 +204,15 @@ export function App() {
     }
   };
 
-  // Keep the composer docked after clear-context (messages empty but session is still active).
-  // Centered empty-hero only for a brand-new session with no title yet.
+  // Centered empty-hero for New Chat / untitled empties. Clear-context keeps a real
+  // session title so the composer stays docked at the bottom.
   const isEmptyWithComposer =
     composerState.enabled &&
-    !composerState.hasChatMessages &&
     displayEntries.length === 0 &&
-    !composerState.currentSessionTitle;
+    shouldShowEmptyComposerHero(
+      composerState.hasChatMessages,
+      composerState.currentSessionTitle
+    );
 
   return (
     <div className={`chat-shell${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
@@ -225,6 +248,9 @@ export function App() {
                   state.themeVersion
                 )
               )}
+              {composerState.isBusy && !hasLiveWorkingIndicator(displayEntries) ? (
+                <ThinkingIndicator />
+              ) : null}
             </div>
           </div>
         ) : null}

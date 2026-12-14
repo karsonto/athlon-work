@@ -4,15 +4,20 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  Clock,
   FileText,
+  Folder,
   ImagePlus,
   Mic,
+  MoreHorizontal,
   Plus,
   Square,
   X,
 } from "lucide-react";
 import { type ComposerStateSnapshot, composerStore } from "../../state/composerStore";
+import { scheduledSendStore } from "../../state/scheduledSendStore";
 import { ipcClient } from "../../protocol/ipc";
+import { shouldShowEmptyComposerHero } from "../../utils/sessionTitle";
 import { ComposerEditor } from "./ComposerEditor";
 import {
   DebugActionBar,
@@ -21,12 +26,14 @@ import {
   QueuedTurnsBar,
   TaskPanelBar,
 } from "./ComposerActionBars";
+import { ScheduleSendModal } from "./ScheduleSendModal";
+import { ScheduledSendBanner } from "./ScheduledSendBanner";
 
 const LONG_PRESS_SPEECH_MS = 400;
 const MODES = ["Agent", "Plan", "Debug", "Teams", "Ask"] as const;
 
 export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
-  const [openMenu, setOpenMenu] = useState<null | "plus" | "mode" | "context">(null);
+  const [openMenu, setOpenMenu] = useState<null | "plus" | "more" | "mode" | "context">(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const dockRef = useRef<HTMLDivElement>(null);
@@ -55,8 +62,8 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     return null;
   }
 
-  // Match App empty-hero rule: stay docked after clear-context when the session still has a title.
-  const isEmpty = !state.hasChatMessages && !state.currentSessionTitle;
+  // Centered hero for New Chat / untitled empties. Clear-context keeps a real title → stay docked.
+  const isEmpty = shouldShowEmptyComposerHero(state.hasChatMessages, state.currentSessionTitle);
   const selectedKnowledge = state.knowledgeCollections.filter((k) => k.selected);
 
   const handleSubmit = (text: string) => {
@@ -68,9 +75,9 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     ) {
       return;
     }
-    // Clear immediately so the input empties even if a delayed setText echo
-    // races with the host clear.
-    composerStore.setLocalText("");
+    // Clear immediately and hold empty until the host acknowledges, so mid-send
+    // state patches / delayed setText echoes cannot resurrect the draft.
+    composerStore.clearAfterSend();
     void ipcClient.invoke("composer.send", { text }).catch(() => {});
   };
 
@@ -145,6 +152,11 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   const ringPercent = Math.max(0, Math.min(100, state.contextMeter.percent || 0));
   const ringDashOffset = ringCircumference * (1 - ringPercent / 100);
 
+  const workspaceLabel =
+    state.currentSessionTitle?.trim() ||
+    state.runOnDisplayName?.trim() ||
+    "Athlon";
+
   const plusMenu = (
     <>
       <button
@@ -191,6 +203,43 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               ))}
             </>
           ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+
+  const moreMenu = (
+    <>
+      <button
+        type="button"
+        className={`composer-tool-btn${openMenu === "more" ? " is-active" : ""}`}
+        title="More"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={openMenu === "more"}
+        onClick={() => setOpenMenu((prev) => (prev === "more" ? null : "more"))}
+      >
+        <MoreHorizontal size={15} />
+      </button>
+      {openMenu === "more" ? (
+        <div className="composer-popover composer-more-popover" role="menu">
+          <div className="composer-more-workspace">
+            <Folder size={14} />
+            <span>{workspaceLabel}</span>
+          </div>
+          <div className="composer-menu-divider" />
+          <button
+            type="button"
+            className="composer-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setOpenMenu(null);
+              scheduledSendStore.openModal(state.composerText);
+            }}
+          >
+            <Clock size={14} />
+            <span className="composer-menu-item-label">Schedule a send…</span>
+          </button>
         </div>
       ) : null}
     </>
@@ -448,6 +497,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
         <QuestionBar state={state.questionBar} />
         <TaskPanelBar tasks={state.tasks} visible={state.showTaskPanel} />
         <QueuedTurnsBar turns={state.queuedTurns} />
+        <ScheduledSendBanner />
 
         <div
           className={`composer-card${isDragOver ? " is-drag-over" : ""}${
@@ -530,6 +580,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
           <div className="composer-footer">
             <div className="composer-footer-left">
               <div className="composer-menu-anchor">{plusMenu}</div>
+              <div className="composer-menu-anchor">{moreMenu}</div>
 
               {state.runOnDisplayName ? (
                 <button
@@ -584,6 +635,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
           ) : null}
         </div>
       </div>
+      <ScheduleSendModal />
     </div>
   );
 }
