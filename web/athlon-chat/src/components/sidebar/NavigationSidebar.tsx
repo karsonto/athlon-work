@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUpCircle,
-  BookOpen,
   Camera,
   Check,
   ChevronDown,
@@ -19,9 +18,11 @@ import {
   Square,
   Trash2,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { openCaptureWindow } from "../capture/CaptureWindowModal";
+import { openRecordWindow } from "../record/RecordWindowToolbar";
 import { ActivitySparkIcon } from "../icons/ActivitySparkIcon";
 import { sidebarStore, type SidebarStateSnapshot } from "../../state/sidebarStore";
 import { ipcClient } from "../../protocol/ipc";
@@ -84,9 +85,19 @@ export function NavigationSidebar() {
     call("sidebar.openAthlonWeb");
   };
 
+  const openChatRoom = () => {
+    setMoreOpen(false);
+    call("sidebar.openChatRoom");
+  };
+
   const openCapture = () => {
     setMoreOpen(false);
     void openCaptureWindow();
+  };
+
+  const openRecord = () => {
+    setMoreOpen(false);
+    openRecordWindow();
   };
 
   return (
@@ -317,16 +328,16 @@ export function NavigationSidebar() {
                 type="button"
                 className="nav-more-item"
                 role="menuitem"
-                onClick={() => navigateAndClose("Knowledge")}
+                onClick={openRecord}
               >
-                <BookOpen size={15} />
-                <span>{state.labels.knowledge}</span>
+                <Video size={15} />
+                <span>Record Window</span>
               </button>
               <button
                 type="button"
                 className="nav-more-item"
                 role="menuitem"
-                onClick={() => navigateAndClose("Teams")}
+                onClick={openChatRoom}
               >
                 <Users size={15} />
                 <span>{state.labels.teams}</span>

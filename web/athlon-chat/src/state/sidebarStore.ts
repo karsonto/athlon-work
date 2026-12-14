@@ -54,6 +54,7 @@ export interface SidebarLabels {
   noAgentRecords: string;
   more: string;
   knowledge: string;
+  agentTeams: string;
   teams: string;
   athlonWeb: string;
   settings: string;
@@ -89,6 +90,7 @@ const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
     noAgentRecords: "No conversations yet",
     more: "More",
     knowledge: "Knowledge",
+    agentTeams: "Agent Teams",
     teams: "Athlon Teams",
     athlonWeb: "Athlon Web",
     settings: "Settings",

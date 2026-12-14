@@ -435,3 +435,21 @@ describe("ToolCallCard & PlanReadyCard", () => {
     });
   });
 });
+
+describe("formatWorkedFor i18n", () => {
+  it("fills Chat_Seconds / Chat_WorkedFor {0} templates from the host", async () => {
+    const { formatWorkedFor } = await import("../utils/i18n");
+    const prev = window.__chatI18n;
+    window.__chatI18n = {
+      seconds: "{0}秒",
+      workedFor: "工作了 {0}",
+    };
+    expect(formatWorkedFor(34000)).toBe("工作了 34秒");
+    window.__chatI18n = {
+      seconds: "{0}s",
+      workedFor: "Worked for {0}",
+    };
+    expect(formatWorkedFor(34000)).toBe("Worked for 34s");
+    window.__chatI18n = prev;
+  });
+});

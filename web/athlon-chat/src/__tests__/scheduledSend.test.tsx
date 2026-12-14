@@ -45,7 +45,28 @@ describe("Schedule a send", () => {
     render(<ComposerDock state={composerStore.getSnapshot()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Knowledge" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Agent Teams" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Schedule a send/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Knowledge" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sidebar.navigate",
+        params: { target: "Knowledge" },
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Agent Teams" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sidebar.navigate",
+        params: { target: "Teams" },
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Schedule a send/i }));
 
     expect(screen.getByRole("dialog", { name: "Schedule a send" })).toBeInTheDocument();

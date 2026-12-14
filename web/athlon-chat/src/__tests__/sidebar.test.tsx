@@ -117,9 +117,13 @@ describe("NavigationSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Capture Window" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Record Window" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Athlon Teams" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Athlon Web" })).toBeInTheDocument();
+    // Knowledge / Agent Teams live in the composer … menu now.
+    expect(screen.queryByRole("menuitem", { name: "Knowledge" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Agent Teams" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     expect(postMock).toHaveBeenCalledWith(
@@ -132,10 +136,7 @@ describe("NavigationSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Athlon Teams" }));
     expect(postMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: "sidebar.navigate",
-        params: { target: "Teams" },
-      })
+      expect.objectContaining({ method: "sidebar.openChatRoom" })
     );
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));

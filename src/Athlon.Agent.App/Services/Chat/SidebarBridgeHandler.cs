@@ -174,6 +174,17 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        // Athlon Teams = chat room (Shell_ChatRoom), not the Agent Teams config page.
+        bridge.Register("sidebar.openChatRoom", async _ =>
+        {
+            if (_shell.OpenChatRoomCommand.CanExecute(null))
+            {
+                await _shell.OpenChatRoomCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            return new { ok = true };
+        });
+
         bridge.Register("sidebar.deleteTaskPlan", async _ =>
         {
             if (_shell.ComposerHarness.DeleteTaskPlanCommand.CanExecute(null))
@@ -333,6 +344,7 @@ public sealed class SidebarBridgeHandler : IDisposable
                 noAgentRecords = Strings.Get("Nav_NoAgentRecords"),
                 more = Strings.Get("Nav_More"),
                 knowledge = Strings.Get("Nav_Knowledge"),
+                agentTeams = Strings.Get("Teams_Title"),
                 teams = Strings.Get("Shell_ChatRoom"),
                 athlonWeb = Strings.Get("Shell_AthlonWeb"),
                 settings = Strings.Get("Chat_SettingsTooltip"),

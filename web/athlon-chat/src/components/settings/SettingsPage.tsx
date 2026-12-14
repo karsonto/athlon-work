@@ -31,18 +31,17 @@ function flushPending(): Promise<void> {
     work.push(ipcClient.invoke("settings.setSecret", { which, value }).catch(() => {}));
   }
   if (work.length === 0) return flushChain;
-  flushChain = flushChain.then(() => Promise.all(work).then(() => undefined));
+  // Autosave after each flushed change — no explicit Save button / status banner.
+  flushChain = flushChain.then(async () => {
+    await Promise.all(work);
+    await ipcClient.invoke("settings.save").catch(() => {});
+  });
   return flushChain;
 }
 
 function patch(fields: Record<string, unknown>) {
   for (const [key, value] of Object.entries(fields)) queueField(key, value);
   void flushPending();
-}
-
-async function saveSettings() {
-  await flushPending();
-  await ipcClient.invoke("settings.save").catch(() => {});
 }
 
 function Field({
@@ -223,7 +222,7 @@ export function SettingsPage() {
   const bool = (k: string) => Boolean(s[k]);
 
   return (
-    <div className="native-page" data-testid="settings-page">
+    <div className="native-page settings-page" data-testid="settings-page">
       <header className="native-page-header">
         <div className="native-page-header-lead">
           <button
@@ -235,13 +234,6 @@ export function SettingsPage() {
           </button>
           <h1 className="native-page-title">{t("settings", "设置")}</h1>
         </div>
-        <button
-          type="button"
-          className="native-btn native-btn-primary"
-          onClick={() => void saveSettings()}
-        >
-          {t("save", "保存")}
-        </button>
       </header>
 
       <div className="native-form">
@@ -479,17 +471,6 @@ export function SettingsPage() {
           />
         </section>
       </div>
-
-      <footer className="native-footer">
-        <span className="skillhub-card-meta">{str("settingsStatus")}</span>
-        <button
-          type="button"
-          className="native-btn native-btn-primary"
-          onClick={() => void saveSettings()}
-        >
-          {t("save", "保存")}
-        </button>
-      </footer>
     </div>
   );
 }

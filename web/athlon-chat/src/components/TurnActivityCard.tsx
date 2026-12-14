@@ -75,6 +75,44 @@ function isThinkingPhase(entry: TurnActivityEntry): boolean {
   return entry.thoughtCount === 0;
 }
 
+function hasRunningActivity(entry: TurnActivityEntry): boolean {
+  return entry.items.some((item) => item.status === "running" || item.status === "preparing");
+}
+
+/** Live wall-clock ms while the fold is still open; frozen host value once sealed. */
+function useLiveDurationMs(entry: TurnActivityEntry, isLive: boolean): number {
+  const startedAtRef = useRef<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isLive) {
+      startedAtRef.current = null;
+      return;
+    }
+    const hostBasedStart = Date.now() - Math.max(0, entry.durationMs);
+    if (startedAtRef.current == null) {
+      startedAtRef.current = hostBasedStart;
+      return;
+    }
+    const localElapsed = Date.now() - startedAtRef.current;
+    // Host duration can jump ahead between tool events — resync if it leads.
+    if (entry.durationMs > localElapsed + 500) {
+      startedAtRef.current = hostBasedStart;
+    }
+  }, [isLive, entry.durationMs, entry.key]);
+
+  useEffect(() => {
+    if (!isLive) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isLive, entry.key]);
+
+  if (!isLive) return entry.durationMs;
+  const startedAt = startedAtRef.current ?? Date.now() - Math.max(0, entry.durationMs);
+  return Math.max(entry.durationMs, nowMs - startedAt);
+}
+
 function mapStatusClass(status?: string | null): string {
   if (!status || status === "succeeded") return "";
   if (status === "failed" || status === "approval_denied" || status === "cancelled") {
@@ -276,8 +314,12 @@ export const TurnActivityCard = memo(function TurnActivityCard({
     });
   };
 
-  const workedFor = formatWorkedFor(entry.durationMs);
   const thinking = isThinkingPhase(entry);
+  const isLive = entry.upsert || thinking || hasRunningActivity(entry);
+  const durationMs = useLiveDurationMs(entry, isLive);
+  // Show a ticking "Worked for Xs" while live (including thinking); freeze when sealed.
+  // Live folds start at 1s so the label appears immediately (formatSeconds already floors to ≥1).
+  const workedFor = formatWorkedFor(isLive ? Math.max(durationMs, 1) : durationMs);
   // Ellipsis is animated via CSS (::after); strip trailing dots from i18n copy.
   const summaryText = thinking
     ? t("thinking", "Thinking").replace(/[.…]+$/u, "")
@@ -340,9 +382,11 @@ export const TurnActivityCard = memo(function TurnActivityCard({
         ) : null}
       </div>
 
-      {workedFor && !thinking ? (
+      {workedFor ? (
         <div className="turn-activity-divider">
-          <span className="turn-activity-duration">{workedFor}</span>
+          <span className="turn-activity-duration" aria-live={isLive ? "polite" : undefined}>
+            {workedFor}
+          </span>
         </div>
       ) : null}
     </div>

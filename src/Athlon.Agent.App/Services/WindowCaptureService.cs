@@ -74,6 +74,37 @@ public static class WindowCaptureService
         return true;
     }
 
+    public static bool TrySaveVideoWithDialog(
+        byte[] videoBytes,
+        string? suggestedFileName,
+        string? mimeType,
+        out string? savedPath)
+    {
+        ArgumentNullException.ThrowIfNull(videoBytes);
+        savedPath = null;
+        var isMp4 = mimeType?.Contains("mp4", StringComparison.OrdinalIgnoreCase) == true;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save Recording",
+            Filter = isMp4
+                ? "MP4 video (*.mp4)|*.mp4|WebM video (*.webm)|*.webm"
+                : "WebM video (*.webm)|*.webm|MP4 video (*.mp4)|*.mp4",
+            DefaultExt = isMp4 ? ".mp4" : ".webm",
+            FileName = string.IsNullOrWhiteSpace(suggestedFileName)
+                ? $"athlon-record-{DateTime.Now:yyyyMMdd-HHmmss}.{(isMp4 ? "mp4" : "webm")}"
+                : suggestedFileName
+        };
+
+        if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.FileName))
+        {
+            return false;
+        }
+
+        File.WriteAllBytes(dialog.FileName, videoBytes);
+        savedPath = dialog.FileName;
+        return true;
+    }
+
     private static bool TryGetVisibleBounds(IntPtr handle, out int left, out int top, out int width, out int height)
     {
         left = top = width = height = 0;

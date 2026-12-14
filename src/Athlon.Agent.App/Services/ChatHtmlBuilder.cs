@@ -294,42 +294,92 @@ public sealed class ChatHtmlBuilder
 
     private static string GetCodeSyntaxOverrideStyles()
     {
-        if (AppThemeManager.CurrentKind != AppThemeKind.Light)
+        if (AppThemeManager.CurrentKind == AppThemeKind.Light)
         {
-            return string.Empty;
+            return """
+                .code-block pre,
+                .code-block pre code,
+                .code-block pre code.hljs {
+                  color: #24292F !important;
+                  background: #F8FAFC !important;
+                }
+                .code-block .hljs-comment,
+                .code-block .hljs-quote {
+                  color: #57606A !important;
+                }
+                .code-block .hljs-keyword,
+                .code-block .hljs-selector-tag,
+                .code-block .hljs-subst {
+                  color: #CF222E !important;
+                }
+                .code-block .hljs-string,
+                .code-block .hljs-doctag,
+                .code-block .hljs-regexp {
+                  color: #0A3069 !important;
+                }
+                .code-block .hljs-title,
+                .code-block .hljs-section,
+                .code-block .hljs-selector-id {
+                  color: #8250DF !important;
+                }
+                .code-block .hljs-variable,
+                .code-block .hljs-template-variable,
+                .code-block .hljs-attribute,
+                .code-block .hljs-name {
+                  color: #953800 !important;
+                }
+                .code-block .hljs-number,
+                .code-block .hljs-literal,
+                .code-block .hljs-type,
+                .code-block .hljs-built_in,
+                .code-block .hljs-builtin-name,
+                .code-block .hljs-symbol,
+                .code-block .hljs-bullet {
+                  color: #0550AE !important;
+                }
+                """;
         }
 
+        // Dark: black canvas, near-white default text, VS Code–like token colors.
         return """
+            .code-block,
             .code-block pre,
             .code-block pre code,
             .code-block pre code.hljs {
-              color: #24292F !important;
-              background: #F8FAFC !important;
+              color: #F5F5F5 !important;
+              background: #000000 !important;
+            }
+            .code-block-header {
+              background: #0A0A0A !important;
+              border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+              color: #A3A3A3 !important;
             }
             .code-block .hljs-comment,
             .code-block .hljs-quote {
-              color: #57606A !important;
+              color: #6A9955 !important;
             }
             .code-block .hljs-keyword,
             .code-block .hljs-selector-tag,
             .code-block .hljs-subst {
-              color: #CF222E !important;
+              color: #C586C0 !important;
             }
             .code-block .hljs-string,
             .code-block .hljs-doctag,
             .code-block .hljs-regexp {
-              color: #0A3069 !important;
+              color: #CE9178 !important;
             }
             .code-block .hljs-title,
             .code-block .hljs-section,
-            .code-block .hljs-selector-id {
-              color: #8250DF !important;
+            .code-block .hljs-selector-id,
+            .code-block .hljs-function .hljs-title {
+              color: #DCDCAA !important;
             }
             .code-block .hljs-variable,
             .code-block .hljs-template-variable,
             .code-block .hljs-attribute,
-            .code-block .hljs-name {
-              color: #953800 !important;
+            .code-block .hljs-name,
+            .code-block .hljs-attr {
+              color: #9CDCFE !important;
             }
             .code-block .hljs-number,
             .code-block .hljs-literal,
@@ -338,7 +388,17 @@ public sealed class ChatHtmlBuilder
             .code-block .hljs-builtin-name,
             .code-block .hljs-symbol,
             .code-block .hljs-bullet {
-              color: #0550AE !important;
+              color: #B5CEA8 !important;
+            }
+            .code-block .hljs-meta,
+            .code-block .hljs-meta .hljs-keyword {
+              color: #569CD6 !important;
+            }
+            .code-block .hljs-deletion {
+              color: #F85149 !important;
+            }
+            .code-block .hljs-addition {
+              color: #3FB950 !important;
             }
             """;
     }

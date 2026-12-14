@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUp,
   BookOpen,
@@ -12,10 +12,12 @@ import {
   MoreHorizontal,
   Plus,
   Square,
+  Users,
   X,
 } from "lucide-react";
 import { type ComposerStateSnapshot, composerStore } from "../../state/composerStore";
 import { scheduledSendStore } from "../../state/scheduledSendStore";
+import { sidebarStore } from "../../state/sidebarStore";
 import { ipcClient } from "../../protocol/ipc";
 import { shouldShowEmptyComposerHero } from "../../utils/sessionTitle";
 import { ComposerEditor } from "./ComposerEditor";
@@ -35,6 +37,11 @@ const MODES = ["Agent", "Plan", "Debug", "Teams", "Ask"] as const;
 export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   const [openMenu, setOpenMenu] = useState<null | "plus" | "more" | "mode" | "context">(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const sidebarLabels = useSyncExternalStore(
+    sidebarStore.subscribe,
+    () => sidebarStore.getSnapshot().labels,
+    () => sidebarStore.getSnapshot().labels
+  );
 
   const dockRef = useRef<HTMLDivElement>(null);
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -227,6 +234,37 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
             <Folder size={14} />
             <span>{workspaceLabel}</span>
           </div>
+          <div className="composer-menu-divider" />
+          <button
+            type="button"
+            className="composer-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setOpenMenu(null);
+              void ipcClient
+                .invoke("sidebar.navigate", { target: "Knowledge" })
+                .catch(() => {});
+            }}
+          >
+            <BookOpen size={14} />
+            <span className="composer-menu-item-label">
+              {sidebarLabels.knowledge || "Knowledge"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="composer-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setOpenMenu(null);
+              void ipcClient.invoke("sidebar.navigate", { target: "Teams" }).catch(() => {});
+            }}
+          >
+            <Users size={14} />
+            <span className="composer-menu-item-label">
+              {sidebarLabels.agentTeams || "Agent Teams"}
+            </span>
+          </button>
           <div className="composer-menu-divider" />
           <button
             type="button"

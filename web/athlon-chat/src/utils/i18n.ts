@@ -8,8 +8,13 @@ export function t(key: string, fallback = ""): string {
 
 export function formatSeconds(durationMs: number): string {
   const secs = Math.max(1, Math.round(durationMs / 1000));
-  const unit = t("seconds", "s");
-  return `${secs}${unit === "seconds" ? "s" : unit}`;
+  // Host i18n (`Chat_Seconds`) is a format template like "{0}秒" / "{0}s".
+  const template = t("seconds", "{0}s");
+  if (template.includes("{0}")) {
+    return template.replace("{0}", String(secs));
+  }
+  // Legacy unit-only strings ("s" / "秒").
+  return `${secs}${template === "seconds" ? "s" : template}`;
 }
 
 export function formatWorkedFor(durationMs?: number | null): string {

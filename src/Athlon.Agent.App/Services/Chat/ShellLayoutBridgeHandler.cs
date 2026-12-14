@@ -135,6 +135,21 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             WindowCaptureService.CopyPngToClipboard(Convert.FromBase64String(base64));
             return new { ok = true };
         });
+
+        bridge.RegisterSync("shell.saveCaptureVideo", parameters =>
+        {
+            var base64 = GetString(parameters, "videoBase64");
+            if (string.IsNullOrWhiteSpace(base64))
+            {
+                return new { ok = false, error = "missing videoBase64" };
+            }
+
+            var bytes = Convert.FromBase64String(base64);
+            var suggested = GetString(parameters, "fileName");
+            var mimeType = GetString(parameters, "mimeType");
+            var saved = WindowCaptureService.TrySaveVideoWithDialog(bytes, suggested, mimeType, out var path);
+            return new { ok = saved, path };
+        });
     }
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)

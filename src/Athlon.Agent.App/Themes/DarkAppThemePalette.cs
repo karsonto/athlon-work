@@ -141,11 +141,11 @@ public static class DarkAppThemePalette
         AtCompletionCommandBadgeBorder = C("#92400E"),
         AtCompletionCommandBadgeText = C("#FCD34D"),
 
-        // Code blocks
-        CodeBackground = C("#18181B"),
-        CodeBackgroundAlt = C("#202023"),
-        CodeForeground = C("#E4E4E7"),
-        CodeBorder = C("#2A2A2E"),
+        // Code blocks — true black canvas, light text (syntax colors via hljs / overrides)
+        CodeBackground = C("#000000"),
+        CodeBackgroundAlt = C("#0A0A0A"),
+        CodeForeground = C("#F5F5F5"),
+        CodeBorder = C("#262626"),
         CodeHighlightBlue = C("#60A5FA"),
         TableBorder = C("#3F3F46"),
 

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { ActivitySparkIcon } from "../components/icons/ActivitySparkIcon";
 import { ThinkingOrbIcon } from "../components/icons/ThinkingOrbIcon";
 import { ThinkingIndicator } from "../components/ThinkingIndicator";
@@ -73,5 +73,39 @@ describe("activity animations", () => {
     const { container } = render(<TurnActivityCard entry={entry} />);
     expect(container.querySelector(".thinking-orb")).toBeNull();
     expect(container.querySelector(".turn-activity-wrench")).toBeTruthy();
+  });
+
+  it("ticks Worked for while the activity fold is still live", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-01T12:00:00Z"));
+    const entry: TurnActivityEntry = {
+      kind: "turnActivity",
+      key: "a3",
+      seq: 3,
+      items: [
+        {
+          kind: "command",
+          verb: "Ran",
+          detail: "sleep",
+          status: "running",
+        },
+      ],
+      editedFileCount: 0,
+      exploredFileCount: 0,
+      searchCount: 0,
+      commandCount: 1,
+      thoughtCount: 0,
+      totalAdded: 0,
+      totalRemoved: 0,
+      durationMs: 1000,
+      upsert: true,
+    };
+    render(<TurnActivityCard entry={entry} />);
+    expect(screen.getByText("Worked for 1s")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText("Worked for 4s")).toBeInTheDocument();
+    vi.useRealTimers();
   });
 });
