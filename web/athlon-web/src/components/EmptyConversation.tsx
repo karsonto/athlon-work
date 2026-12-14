@@ -2,7 +2,6 @@ import { ArrowUpRight } from "lucide-react";
 import { EXAMPLE_PROMPTS } from "../lib/config";
 import type { DocumentParseMode, FileAttachment } from "../types";
 import { Composer, type PendingDocumentItem } from "./Composer";
-import { WelcomeBuddyIcon } from "./WelcomeBuddyIcon";
 
 interface EmptyConversationProps {
   draft: string;
@@ -24,18 +23,18 @@ interface EmptyConversationProps {
   onDeepThinkChange: (value: boolean) => void;
 }
 
+/** Match Athlon chat empty hero: brand title + short supporting line, then composer. */
 export function EmptyConversation({ onUseExample, ...composerProps }: EmptyConversationProps) {
   return (
     <div className="relative flex h-full w-full flex-1 overflow-y-auto">
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,var(--brand-soft),transparent_70%)]"
-        aria-hidden
-      />
       <div className="relative m-auto w-full max-w-3xl px-6 py-12">
-        <div className="mb-8 flex animate-fade-in flex-col items-center text-center">
-          <WelcomeBuddyIcon className="mb-4 h-11 w-11" />
-          <h2 className="text-[28px] font-semibold tracking-tight text-fg">与 Athlon 共事</h2>
-          <p className="mt-2 text-sm text-fg-muted">懂代码，懂业务，更懂金融</p>
+        <div className="mb-7 flex animate-fade-in flex-col items-center text-center">
+          <h2 className="font-[Iowan_Old_Style,Palatino_Linotype,Palatino,Book_Antigua,Georgia,serif] text-[clamp(28px,4.2vw,40px)] font-medium tracking-[-0.02em] text-fg">
+            Athlon
+          </h2>
+          <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-fg-muted">
+            一个想法、半截思路，或是一段粘贴 —— 剩下的交给 Athlon。
+          </p>
         </div>
 
         <Composer {...composerProps} autoFocus />

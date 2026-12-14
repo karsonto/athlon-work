@@ -46,8 +46,9 @@ body,
 }
 
 .chat-shell.is-empty-shell {
-  justify-content: center;
-  align-items: center;
+  /* Header/footer stay pinned full-width; only .chat-shell-body centers the hero. */
+  justify-content: flex-start;
+  align-items: stretch;
 }
 
 #chat-scroll {

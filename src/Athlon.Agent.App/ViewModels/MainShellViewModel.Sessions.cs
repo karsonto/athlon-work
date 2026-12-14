@@ -109,7 +109,7 @@ public partial class MainShellViewModel
         NotifyCommandStatesChanged();
     }
 
-    [RelayCommand(CanExecute = nameof(CanClearContext))]
+    [RelayCommand(CanExecute = nameof(CanClearContext), FlowExceptionsToTaskScheduler = true)]
     private Task ClearContextAsync() => ClearDisplayedContextAsync();
 
     private async Task ClearDisplayedContextAsync()
@@ -119,36 +119,58 @@ public partial class MainShellViewModel
             return;
         }
 
-        if (IsSessionRunning(_displayedSessionId))
+        try
         {
-            StopSession(_displayedSessionId);
+            // Invalidate any in-flight two-phase load. Without this, a late
+            // LoadFullSessionAndAdoptAsync can Attach the pre-clear transcript and — for sessions
+            // whose conversation.jsonl was empty (common for migrated / no-workspace history) —
+            // AdoptRebuiltDisplayAsync rewrites the just-cleared UI and disk from the stale payload.
+            CancelPendingSessionLoad();
+            _displayedSessionReady = null;
+
+            if (IsSessionRunning(_displayedSessionId))
+            {
+                StopSession(_displayedSessionId);
+            }
+
+            _session = _session.WithMessages(Array.Empty<ChatMessage>());
+            _olderDisplayCursor = null;
+            _runtime.DiscardPending(_displayedSessionId);
+            PendingImageAttachments.Clear();
+            PendingDocumentAttachments.Clear();
+            // Drop the task plan and the approved plan artifacts together: the plan is now durable on
+            // disk, so clearing only one of the two would let the plan be re-injected on the next switch.
+            await _planArtifactsClearer.ClearAsync(_session.Id).ConfigureAwait(true);
+
+            // Same atomic path Compact uses: hold the runtime flush lock so a concurrent dirty flush
+            // cannot rewrite session.json / conversation.jsonl from the pre-clear snapshot.
+            await _runtime.ReplaceDisplayAsync(_session, Array.Empty<ChatMessage>()).ConfigureAwait(true);
+            _runtime.Attach(_session, hydrated: true);
+            _sessionNavigation.Invalidate(_session.Id);
+            _activeUi.UpdateSurfaceCursor(null);
+
+            await _activeUi.HydrateDisplayAsync(
+                _session,
+                Array.Empty<ChatMessage>(),
+                synthesizeInterruptedToolResults: false).ConfigureAwait(true);
+            if (_savedChatView is not null)
+            {
+                await _savedChatView.SetOlderMessagesAvailableAsync(false).ConfigureAwait(true);
+            }
+
+            NotifyCommandStatesChanged();
+            await RefreshSessionHistoryAsync().ConfigureAwait(true);
+            // The stored prompt measurement describes the payload that was just discarded. Clearing it
+            // keeps the emptied meter from being inflated back to the old size, then recompute so the
+            // ring reflects the empty conversation immediately.
+            _compactionService.ClearPromptPressure(_session.Id);
+            RefreshContextOccupancy();
+            ShowShellToast(_loc["Shell_ClearContextDone"], ShellToastKind.Success);
         }
-
-        _session = _session.WithMessages(Array.Empty<ChatMessage>());
-        _olderDisplayCursor = null;
-        _runtime.DiscardPending(_displayedSessionId);
-        await _storage.ClearConversationDisplayAsync(_session.Id);
-        PendingImageAttachments.Clear();
-        PendingDocumentAttachments.Clear();
-        // Drop the task plan and the approved plan artifacts together: the plan is now durable on
-        // disk, so clearing only one of the two would let the plan be re-injected on the next switch.
-        await _planArtifactsClearer.ClearAsync(_session.Id).ConfigureAwait(true);
-
-        await _storage.SaveSessionAsync(_session);
-        _runtime.Attach(_session, hydrated: true);
-        _sessionNavigation.Invalidate(_session.Id);
-
-        await _activeUi.HydrateDisplayAsync(
-            _session,
-            Array.Empty<ChatMessage>(),
-            synthesizeInterruptedToolResults: false).ConfigureAwait(true);
-        NotifyCommandStatesChanged();
-        await RefreshSessionHistoryAsync().ConfigureAwait(true);
-        // The stored prompt measurement describes the payload that was just discarded. Clearing it
-        // keeps the emptied meter from being inflated back to the old size, then recompute so the
-        // ring reflects the empty conversation immediately.
-        _compactionService.ClearPromptPressure(_session.Id);
-        RefreshContextOccupancy();
+        catch (Exception ex)
+        {
+            ShowShellToast(ex.Message, ShellToastKind.Error);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanCompactContext))]

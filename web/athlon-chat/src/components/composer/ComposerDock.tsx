@@ -393,13 +393,14 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
                 {state.contextMeter.compactLabel || "Compact"}
               </button>
             ) : null}
-            {state.contextMeter.canClear !== false ? (
+            {state.contextMeter.canClear ? (
               <button
                 type="button"
                 className="composer-pill-btn"
                 onClick={() => {
                   setOpenMenu(null);
-                  void ipcClient.invoke("composer.clearContext").catch(() => {});
+                  // Confirm dialog is host-modal; allow time for the user to answer.
+                  void ipcClient.invoke("composer.clearContext", undefined, 120_000).catch(() => {});
                 }}
               >
                 {state.contextMeter.clearLabel || "Clear"}

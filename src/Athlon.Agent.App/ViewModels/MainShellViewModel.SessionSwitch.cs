@@ -401,7 +401,19 @@ public partial class MainShellViewModel
         // "payload published to the UI" (adopt) instead of hiding both inside `total`.
         using (SessionSwitchProfiler.Measure(SessionSwitchPhases.Adopt))
         {
+            // Re-check immediately before mutating: ClearContext / NewSession bump the generation
+            // while this task may already be past the earlier gate with a stale full payload.
+            if (!IsSessionLoadCurrent(loadGeneration))
+            {
+                return;
+            }
+
             _runtime.Attach(adopted, sessionComplete: true);
+            if (!IsSessionLoadCurrent(loadGeneration))
+            {
+                return;
+            }
+
             _session = adopted;
             _sessionNavigation.UpdateCachedSession(adopted);
 
@@ -426,7 +438,17 @@ public partial class MainShellViewModel
         int loadGeneration,
         bool preserveActiveTurn)
     {
+        if (!IsSessionLoadCurrent(loadGeneration))
+        {
+            return;
+        }
+
         await _runtime.ReplaceDisplayAsync(adopted, adopted.Messages).ConfigureAwait(true);
+        if (!IsSessionLoadCurrent(loadGeneration))
+        {
+            return;
+        }
+
         _sessionNavigation.InvalidateDisplayPage(sessionId);
         var rebuiltMessages = adopted.Messages
             .TakeLast(ConversationDisplayLimits.PageSize)

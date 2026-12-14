@@ -356,13 +356,14 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.clearContext", _ =>
+        bridge.Register("composer.clearContext", async _ =>
         {
-            if (_shell.ContextOccupancy.ClearCommand?.CanExecute(null) == true)
+            if (_shell.ClearContextCommand.CanExecute(null))
             {
-                _shell.ContextOccupancy.ClearCommand.Execute(null);
+                await _shell.ClearContextCommand.ExecuteAsync(null).ConfigureAwait(true);
             }
 
+            SchedulePushState();
             return new { ok = true };
         });
 
