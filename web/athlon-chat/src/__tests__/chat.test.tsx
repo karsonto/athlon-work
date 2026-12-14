@@ -6,7 +6,13 @@ import { MarkdownContent } from "../components/MarkdownContent";
 import { TurnActivityCard } from "../components/TurnActivityCard";
 import { ToolCallCard } from "../components/ToolCallCard";
 import { PlanReadyCard } from "../components/PlanCards";
-import { type TurnActivityEntry, type ToolCallEntry, type PlanReadyEntry } from "../protocol/types";
+import { FilesChangedCard } from "../components/FilesChangedCard";
+import {
+  type TurnActivityEntry,
+  type ToolCallEntry,
+  type PlanReadyEntry,
+  type FilesChangedEntry,
+} from "../protocol/types";
 
 describe("TimelineStore", () => {
   it("orders entries strictly by seq and appends streaming command output", () => {
@@ -293,6 +299,33 @@ describe("ToolCallCard & PlanReadyCard", () => {
     expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
       type: "planBuild",
       runId: "r1",
+    });
+  });
+
+  it("posts reviewFiles with entryId for Review and file rows", () => {
+    const entry: FilesChangedEntry = {
+      kind: "filesChanged",
+      key: "files:turn-1",
+      seq: 3,
+      files: [
+        { path: "src/a.ts", added: 2, removed: 1 },
+        { path: "src/b.ts", added: 1, removed: 0 },
+      ],
+    };
+    render(<FilesChangedCard entry={entry} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "reviewFiles",
+      entryId: "files:turn-1",
+      path: "",
+    });
+
+    fireEvent.click(screen.getByTitle("src/a.ts"));
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "reviewFiles",
+      entryId: "files:turn-1",
+      path: "src/a.ts",
     });
   });
 });

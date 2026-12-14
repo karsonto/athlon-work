@@ -186,6 +186,17 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.Register("sidebar.installUpdate", async _ =>
+        {
+            if (_shell.UpdateBanner.InstallUpdateCommand.CanExecute(null))
+            {
+                await _shell.UpdateBanner.InstallUpdateCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
         bridge.RegisterSync("sidebar.queueRemove", parameters =>
         {
             var queueId = GetString(parameters, "queueId");
@@ -249,6 +260,7 @@ public sealed class SidebarBridgeHandler : IDisposable
     {
         _shell.PropertyChanged += OnShellPropertyChanged;
         _shell.ComposerHarness.PropertyChanged += OnSubPropertyChanged;
+        _shell.UpdateBanner.PropertyChanged += OnSubPropertyChanged;
         _shell.AgentRecordGroups.CollectionChanged += OnCollectionChanged;
         _shell.ComposerHarness.Tasks.CollectionChanged += OnCollectionChanged;
         _shell.QueuedTurns.CollectionChanged += OnCollectionChanged;
@@ -356,6 +368,14 @@ public sealed class SidebarBridgeHandler : IDisposable
                 avatarInitial = _shell.SsoAvatarInitial ?? string.Empty,
                 title = _shell.SidebarAccountTitle ?? string.Empty,
                 subtitle = _shell.SidebarAccountSubtitle ?? string.Empty
+            },
+            update = new
+            {
+                visible = _shell.UpdateBanner.IsUpdateBannerVisible,
+                tooltip = _shell.UpdateBanner.UpdateBannerText ?? string.Empty,
+                isInstalling = _shell.UpdateBanner.IsInstallingUpdate,
+                label = Strings.Get("Update_PillButton"),
+                installingLabel = Strings.Get("Update_PillInstalling")
             }
         };
     }
@@ -382,6 +402,7 @@ public sealed class SidebarBridgeHandler : IDisposable
         _disposed = true;
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.ComposerHarness.PropertyChanged -= OnSubPropertyChanged;
+        _shell.UpdateBanner.PropertyChanged -= OnSubPropertyChanged;
         _shell.AgentRecordGroups.CollectionChanged -= OnCollectionChanged;
         _shell.ComposerHarness.Tasks.CollectionChanged -= OnCollectionChanged;
         _shell.QueuedTurns.CollectionChanged -= OnCollectionChanged;

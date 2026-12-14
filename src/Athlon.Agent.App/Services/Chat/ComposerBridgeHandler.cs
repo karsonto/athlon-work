@@ -32,6 +32,7 @@ public sealed class ComposerBridgeHandler : IDisposable
     private long _composerTextVersion;
     private bool _pushScheduled;
     private bool _suppressTextEcho;
+    private string? _ignoreSetTextExact;
     private bool _disposed;
 
     private ContextMenu? _cachedRunOnMenu;
@@ -59,6 +60,16 @@ public sealed class ComposerBridgeHandler : IDisposable
         bridge.RegisterSync("composer.setText", parameters =>
         {
             var text = GetString(parameters, "text") ?? string.Empty;
+
+            // Drop delayed setText echoes of the just-sent draft so they cannot
+            // resurrect composer text after SendAsync cleared it.
+            if (_ignoreSetTextExact is not null
+                && string.Equals(text, _ignoreSetTextExact, StringComparison.Ordinal))
+            {
+                return new { ok = true, ignored = true };
+            }
+
+            _ignoreSetTextExact = null;
             _suppressTextEcho = true;
             try
             {
@@ -75,6 +86,7 @@ public sealed class ComposerBridgeHandler : IDisposable
         bridge.Register("composer.send", async parameters =>
         {
             var text = GetString(parameters, "text");
+            _ignoreSetTextExact = text ?? _shell.ChatPage.ComposerText ?? string.Empty;
             if (text is not null)
             {
                 _suppressTextEcho = true;
@@ -101,6 +113,7 @@ public sealed class ComposerBridgeHandler : IDisposable
                 return new { sent = true };
             }
 
+            _ignoreSetTextExact = null;
             return new { sent = false };
         });
 
@@ -588,6 +601,24 @@ public sealed class ComposerBridgeHandler : IDisposable
             SchedulePushState();
             return new { ok = true };
         });
+
+        bridge.RegisterSync("shell.errorDismiss", _ =>
+        {
+            _shell.ErrorBanner.Dismiss();
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("shell.errorResume", async _ =>
+        {
+            if (_shell.ErrorBanner.ResumeCommand.CanExecute(null))
+            {
+                await _shell.ErrorBanner.ResumeCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
     }
 
     private void SubscribeHostEvents()
@@ -597,6 +628,7 @@ public sealed class ComposerBridgeHandler : IDisposable
         _shell.ChatPage.PropertyChanged += OnChatPagePropertyChanged;
         _shell.ChatPage.FocusComposerRequested += OnFocusComposerRequested;
         _shell.StatusFeedback.PropertyChanged += OnSubPropertyChanged;
+        _shell.ErrorBanner.PropertyChanged += OnSubPropertyChanged;
         _shell.ComposerHarness.PropertyChanged += OnSubPropertyChanged;
         _shell.ComposerKnowledge.PropertyChanged += OnSubPropertyChanged;
         _shell.ContextOccupancy.PropertyChanged += OnSubPropertyChanged;
@@ -830,6 +862,16 @@ public sealed class ComposerBridgeHandler : IDisposable
                         selected = o.IsSelected
                     }).ToArray()
                 }).ToArray()
+            },
+            errorBanner = new
+            {
+                visible = _shell.ErrorBanner.IsErrorBannerVisible,
+                message = _shell.ErrorBanner.ErrorBannerMessage ?? string.Empty,
+                canResume = _shell.ErrorBanner.CanResume,
+                isResuming = _shell.ErrorBanner.IsResuming,
+                dismissLabel = Strings.Get("Shell_ErrorDismiss"),
+                resumeLabel = Strings.Get("Shell_ErrorResume"),
+                resumingLabel = Strings.Get("Shell_ErrorResuming")
             }
         };
     }
@@ -1003,6 +1045,7 @@ public sealed class ComposerBridgeHandler : IDisposable
         _shell.ChatPage.PropertyChanged -= OnChatPagePropertyChanged;
         _shell.ChatPage.FocusComposerRequested -= OnFocusComposerRequested;
         _shell.StatusFeedback.PropertyChanged -= OnSubPropertyChanged;
+        _shell.ErrorBanner.PropertyChanged -= OnSubPropertyChanged;
         _shell.ComposerHarness.PropertyChanged -= OnSubPropertyChanged;
         _shell.ComposerKnowledge.PropertyChanged -= OnSubPropertyChanged;
         _shell.ContextOccupancy.PropertyChanged -= OnSubPropertyChanged;

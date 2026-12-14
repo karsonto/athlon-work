@@ -435,7 +435,7 @@ Hold to talk</value>
     <value>Add files (drag-and-drop or Ctrl+V to paste)</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>Pick a workspace, then ask questions, edit code, or look things up.</value>
+    <value>An idea, a half-thought, a paste — Athlon takes it from there.</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
     <value>Athlon</value>
@@ -2636,6 +2636,12 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
   </data>
   <data name="Update_InstallNow" xml:space="preserve">
     <value>Install now</value>
+  </data>
+  <data name="Update_PillButton" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Update_PillInstalling" xml:space="preserve">
+    <value>Updating…</value>
   </data>
   <data name="Update_Later" xml:space="preserve">
     <value>Later</value>

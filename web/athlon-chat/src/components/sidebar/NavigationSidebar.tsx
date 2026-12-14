@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
+  ArrowUpCircle,
   BookOpen,
   CalendarClock,
   Check,
@@ -293,6 +294,22 @@ export function NavigationSidebar() {
             ) : null}
           </span>
         </button>
+        {state.update?.visible ? (
+          <button
+            type="button"
+            className={`nav-update-pill${state.update.isInstalling ? " is-installing" : ""}`}
+            title={state.update.tooltip || state.update.label}
+            disabled={state.update.isInstalling}
+            onClick={() => call("sidebar.installUpdate")}
+          >
+            <ArrowUpCircle size={13} />
+            <span>
+              {state.update.isInstalling
+                ? state.update.installingLabel || "Updating…"
+                : state.update.label || "Update"}
+            </span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="nav-icon-btn"

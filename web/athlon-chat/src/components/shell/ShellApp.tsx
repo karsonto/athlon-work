@@ -5,6 +5,7 @@ import { editorStore } from "../../state/editorStore";
 import { layoutStore, type LayoutStateSnapshot } from "../../state/layoutStore";
 import { sidebarStore } from "../../state/sidebarStore";
 import { EditorPane } from "../editor/EditorPane";
+import { ErrorBanner } from "../ErrorBanner";
 import { NavigationSidebar } from "../sidebar/NavigationSidebar";
 import { ShellLayout } from "./ShellLayout";
 
@@ -42,21 +43,24 @@ export function ShellApp() {
   );
 
   return (
-    <ShellLayout
-      sidebar={<NavigationSidebar />}
-      chat={chatNode}
-      workspace={null}
-      sidebarVisible={layout.sidebarVisible && sidebar.isNavigationSidebarVisible !== false}
-      sidebarWidth={layout.sidebarWidth}
-      chatVisible={chatMode}
-      workspaceVisible={false}
-      workspaceWidth={layout.workspaceWidth}
-      workspaceMaximized={false}
-      onSidebarWidthChange={(width) => layoutStore.setSidebarWidth(width)}
-      onWorkspaceWidthChange={() => {}}
-      onSidebarResizeEnd={(width) =>
-        void ipcClient.invoke("shell.setLayout", { sidebarWidth: width, commit: true }).catch(() => {})
-      }
-    />
+    <div className="shell-app-root">
+      <ShellLayout
+        sidebar={<NavigationSidebar />}
+        chat={chatNode}
+        workspace={null}
+        sidebarVisible={layout.sidebarVisible && sidebar.isNavigationSidebarVisible !== false}
+        sidebarWidth={layout.sidebarWidth}
+        chatVisible={chatMode}
+        workspaceVisible={false}
+        workspaceWidth={layout.workspaceWidth}
+        workspaceMaximized={false}
+        onSidebarWidthChange={(width) => layoutStore.setSidebarWidth(width)}
+        onWorkspaceWidthChange={() => {}}
+        onSidebarResizeEnd={(width) =>
+          void ipcClient.invoke("shell.setLayout", { sidebarWidth: width, commit: true }).catch(() => {})
+        }
+      />
+      <ErrorBanner />
+    </div>
   );
 }

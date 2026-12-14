@@ -44,7 +44,8 @@ export const FilesChangedCard = memo(function FilesChangedCard({
             onClick={() =>
               postToHost({
                 type: "reviewFiles",
-                paths: files.map((f) => f.path),
+                entryId: entry.key,
+                path: "",
               })
             }
           >
@@ -66,10 +67,15 @@ export const FilesChangedCard = memo(function FilesChangedCard({
                   type="button"
                   className="files-changed-row"
                   onClick={() => {
+                    // Always open the WPF Changes tab for this turn; optionally
+                    // also expand an inline diff when the event carried lines.
+                    postToHost({
+                      type: "reviewFiles",
+                      entryId: entry.key,
+                      path: file.path || "",
+                    });
                     if (hasDiff) {
                       setOpenPaths((prev) => ({ ...prev, [file.path]: !prev[file.path] }));
-                    } else {
-                      postToHost({ type: "reviewFiles", paths: [file.path] });
                     }
                   }}
                 >

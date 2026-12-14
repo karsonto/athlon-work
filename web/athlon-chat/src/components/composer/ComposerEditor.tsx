@@ -40,10 +40,18 @@ export function ComposerEditor({
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVersionRef = useRef(valueVersion);
+  const lastEmittedRef = useRef(value);
 
   const [completionOpen, setCompletionOpen] = useState(false);
   const [completionItems, setCompletionItems] = useState<AtCompletionItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const cancelPendingSync = useCallback(() => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+  }, []);
 
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
@@ -59,12 +67,17 @@ export function ComposerEditor({
     resizeTextarea();
   }, [value, isEmptyLayout, resizeTextarea]);
 
+  // Host / optimistic clear changed the value — drop any pending setText so it
+  // cannot resurrect the previous draft after send.
   useEffect(() => {
+    if (value === lastEmittedRef.current) return;
+    lastEmittedRef.current = value;
+    cancelPendingSync();
     if (valueVersion !== lastVersionRef.current) {
       lastVersionRef.current = valueVersion;
-      resizeTextarea();
     }
-  }, [valueVersion, resizeTextarea]);
+    resizeTextarea();
+  }, [value, valueVersion, cancelPendingSync, resizeTextarea]);
 
   useEffect(() => {
     return ipcClient.subscribeEvent("composer.focus", () => {
@@ -114,9 +127,11 @@ export function ComposerEditor({
   };
 
   const handleTextChange = (nextText: string, caretIndex: number) => {
+    lastEmittedRef.current = nextText;
     onChange(nextText);
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
       void ipcClient.invoke("composer.setText", { text: nextText }).catch(() => {});
     }, 80);
     scheduleCompletion(nextText, caretIndex);
@@ -183,6 +198,7 @@ export function ComposerEditor({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      cancelPendingSync();
       onSubmit(value);
     }
   };

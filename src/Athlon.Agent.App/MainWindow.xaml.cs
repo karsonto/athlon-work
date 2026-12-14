@@ -139,9 +139,11 @@ public partial class MainWindow : Window
             NativePageSidebarSplitter.Visibility = Visibility.Collapsed;
             NavigationSidebarCollapsedRail.Visibility = Visibility.Collapsed;
             NavigationSidebarColumn.MinWidth = 0;
+            NavigationSidebarColumn.MaxWidth = MainShellViewModel.NavigationSidebarMaxWidth;
             NavigationSidebarColumn.Width = new GridLength(0);
 
             // React shell draws sidebar|chat inside the main column; workspace is native WPF.
+            // Critical: keep ColumnSpan=1 so WebView2 never covers column 2.
             Grid.SetColumn(UnifiedShellWebView, 1);
             Grid.SetColumnSpan(UnifiedShellWebView, 1);
 
@@ -149,28 +151,41 @@ public partial class MainWindow : Window
             var maximized = _viewModel.IsWorkspaceMaximized && workspaceVisible;
             if (maximized)
             {
+                // Hide the chat WebView2 so its HWND cannot paint over the maximized browser/terminal.
+                UnifiedShellWebView.Visibility = Visibility.Collapsed;
+                MainContentColumn.MinWidth = 0;
                 MainContentColumn.Width = new GridLength(0);
                 ContextSidebarColumn.MinWidth = 0;
+                // Drop the normal 960px cap so the workspace can fill the window.
+                ContextSidebarColumn.MaxWidth = double.PositiveInfinity;
                 ContextSidebarColumn.Width = new GridLength(1, GridUnitType.Star);
                 ContextSidebarPanel.Visibility = Visibility.Visible;
                 ContextSidebarSplitter.Visibility = Visibility.Collapsed;
+                ContextSidebarCollapsedRail.Visibility = Visibility.Collapsed;
             }
             else if (workspaceVisible)
             {
+                UnifiedShellWebView.Visibility = Visibility.Visible;
+                MainContentColumn.MinWidth = 0;
                 MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
                 ContextSidebarColumn.MinWidth = MainShellViewModel.ContextSidebarMinWidth;
                 ContextSidebarColumn.MaxWidth = MainShellViewModel.ContextSidebarMaxWidth;
                 ContextSidebarColumn.Width = new GridLength(_viewModel.ContextSidebarWidth);
                 ContextSidebarPanel.Visibility = Visibility.Visible;
                 ContextSidebarSplitter.Visibility = Visibility.Visible;
+                ContextSidebarCollapsedRail.Visibility = Visibility.Collapsed;
             }
             else
             {
+                UnifiedShellWebView.Visibility = Visibility.Visible;
+                MainContentColumn.MinWidth = 0;
                 MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
                 ContextSidebarColumn.MinWidth = 0;
+                ContextSidebarColumn.MaxWidth = MainShellViewModel.ContextSidebarMaxWidth;
                 ContextSidebarColumn.Width = new GridLength(0);
                 ContextSidebarPanel.Visibility = Visibility.Collapsed;
                 ContextSidebarSplitter.Visibility = Visibility.Collapsed;
+                ContextSidebarCollapsedRail.Visibility = Visibility.Visible;
             }
 
             return;
@@ -179,10 +194,14 @@ public partial class MainWindow : Window
         // Settings / Knowledge / ... : React sidebar in column 0, WPF page in column 1, hide workspace.
         ContextSidebarPanel.Visibility = Visibility.Collapsed;
         ContextSidebarSplitter.Visibility = Visibility.Collapsed;
+        ContextSidebarCollapsedRail.Visibility = Visibility.Collapsed;
         ContextSidebarColumn.MinWidth = 0;
+        ContextSidebarColumn.MaxWidth = MainShellViewModel.ContextSidebarMaxWidth;
         ContextSidebarColumn.Width = new GridLength(0);
+        MainContentColumn.MinWidth = 0;
         MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
 
+        UnifiedShellWebView.Visibility = Visibility.Visible;
         Grid.SetColumn(UnifiedShellWebView, 0);
         Grid.SetColumnSpan(UnifiedShellWebView, 1);
         var sidebarVisible = _viewModel.IsNavigationSidebarVisible;

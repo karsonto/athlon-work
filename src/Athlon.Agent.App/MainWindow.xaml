@@ -152,13 +152,14 @@
         </Border>
 
         <!-- Unified WebView shell:
-             - Chat: column 1 (React sidebar | chat). Workspace stays native WPF in column 2.
-             - Settings/...: column 0 (React sidebar only); WPF page in column 1. -->
+             Chat: must stay in column 1 only (never span into column 2 — WebView2 HWND paints over WPF).
+             Settings/...: moves to column 0 for React sidebar-only; WPF page uses column 1. -->
         <controls:WebChatView x:Name="UnifiedShellWebView"
                               Grid.Row="1"
                               Grid.RowSpan="2"
-                              Grid.Column="0"
-                              Grid.ColumnSpan="2"
+                              Grid.Column="1"
+                              Grid.ColumnSpan="1"
+                              Panel.ZIndex="1"
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Stretch"
                               ClipToBounds="True"
@@ -169,6 +170,7 @@
                 Grid.Row="1"
                 Grid.RowSpan="2"
                 Grid.Column="1"
+                Panel.ZIndex="2"
                 Visibility="Collapsed"
                 Style="{StaticResource MainWorkspaceCardOuterStyle}">
             <Border x:Name="MainWorkspaceCardInner"
@@ -189,9 +191,11 @@
                 Grid.Row="1"
                 Grid.RowSpan="2"
                 Grid.Column="2"
+                Panel.ZIndex="8"
                 ClipToBounds="True"
                 Background="{DynamicResource Brush.AppBackground}"
-                BorderThickness="0">
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1,0,0,0">
             <views:WorkspacePaneView />
         </Border>
 
@@ -237,6 +241,23 @@
                 Visibility="Collapsed">
             <controls:LeftSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
                                             IsPanelOpen="{Binding IsNavigationSidebarVisible}" />
+        </Button>
+
+        <!-- Collapsed right affordance: reopen workspace tools when the context pane is hidden -->
+        <Button x:Name="ContextSidebarCollapsedRail"
+                Grid.Row="1"
+                Grid.RowSpan="2"
+                Grid.Column="1"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,12,10,0"
+                Panel.ZIndex="15"
+                Style="{StaticResource RightSidebarToggleButtonStyle}"
+                Command="{Binding ToggleContextSidebarCommand}"
+                ToolTip="{Binding ContextSidebarToggleToolTip}"
+                Visibility="Collapsed">
+            <controls:RightSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
+                                             IsPanelOpen="{Binding IsContextSidebarVisible}" />
         </Button>
         </Grid>
 
@@ -285,239 +306,6 @@
                            Style="{StaticResource ToastNoticeTextStyle}" />
             </Border>
         </Border>
-
-        <StackPanel Panel.ZIndex="110"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Bottom"
-                    Margin="12,0,0,12"
-                    MaxWidth="560">
-            <Border Height="40"
-                    Margin="0,0,0,6"
-                    CornerRadius="8"
-                    Background="{DynamicResource Brush.Chrome}"
-                    BorderBrush="{DynamicResource Brush.Danger}"
-                    BorderThickness="1"
-                    Padding="8,0,10,0">
-                <Border.Effect>
-                    <DropShadowEffect Color="#000000"
-                                      Opacity="0.35"
-                                      BlurRadius="14"
-                                      ShadowDepth="2"
-                                      Direction="270" />
-                </Border.Effect>
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ErrorBanner.IsErrorBannerVisible}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="22"
-                            Height="22"
-                            CornerRadius="6"
-                            Background="{DynamicResource Brush.ErrorSubtle}"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0">
-                        <materialDesign:PackIcon Kind="AlertCircleOutline"
-                                                 Width="12"
-                                                 Height="12"
-                                                 Foreground="{DynamicResource Brush.Danger}"
-                                                 HorizontalAlignment="Center"
-                                                 VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding ErrorBanner.ErrorBannerMessage}"
-                               ToolTip="{Binding ErrorBanner.ErrorBannerMessage}"
-                               VerticalAlignment="Center"
-                               FontSize="12.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.Text}"
-                               TextTrimming="CharacterEllipsis"
-                               TextWrapping="NoWrap"
-                               Margin="0,0,8,0" />
-                    <StackPanel Grid.Column="2"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center">
-                        <Button Content="{loc:Localize Key=Shell_ErrorDismiss}"
-                                Command="{Binding ErrorBanner.DismissBannerCommand}"
-                                MinWidth="56"
-                                Height="26"
-                                Padding="8,0"
-                                FontSize="12"
-                                Margin="0,0,4,0">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ErrorBanner.IsResuming}" Value="True">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                        <Button Command="{Binding ErrorBanner.ResumeCommand}"
-                                MinWidth="72"
-                                Height="26"
-                                Padding="10,0"
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Foreground="White"
-                                Cursor="Hand">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Content" Value="{loc:Localize Key=Shell_ErrorResume}" />
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Root"
-                                                        Background="{DynamicResource Brush.Danger}"
-                                                        CornerRadius="6"
-                                                        Padding="{TemplateBinding Padding}">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.DangerHover}" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsPressed" Value="True">
-                                                        <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.DangerHover}" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsEnabled" Value="False">
-                                                        <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.DisabledBackground}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.DisabledText}" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ErrorBanner.CanResume}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding ErrorBanner.IsResuming}" Value="True">
-                                            <Setter Property="Content" Value="{loc:Localize Key=Shell_ErrorResuming}" />
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border CornerRadius="12"
-                    Background="{DynamicResource Brush.Chrome}"
-                    BorderBrush="{DynamicResource Brush.Border}"
-                    BorderThickness="1"
-                    Padding="14,12">
-                <Border.Effect>
-                    <DropShadowEffect Color="#000000"
-                                      Opacity="0.35"
-                                      BlurRadius="18"
-                                      ShadowDepth="3"
-                                      Direction="270" />
-                </Border.Effect>
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding UpdateBanner.IsUpdateBannerVisible}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="28"
-                            Height="28"
-                            CornerRadius="8"
-                            Background="{DynamicResource Brush.AccentSubtle}"
-                            VerticalAlignment="Center"
-                            Margin="0,0,10,0">
-                        <Image Source="/Assets/app-icon-48.png"
-                               Width="18"
-                               Height="18"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding UpdateBanner.UpdateBannerText}"
-                               VerticalAlignment="Center"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.Text}"
-                               TextWrapping="Wrap"
-                               Margin="0,0,12,0" />
-                    <StackPanel Grid.Column="2"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center">
-                        <Button Content="{loc:Localize Key=Update_Later}"
-                                Command="{Binding UpdateBanner.DismissUpdateBannerCommand}"
-                                MinWidth="64"
-                                Padding="10,6"
-                                Margin="0,0,8,0">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding UpdateBanner.IsInstallingUpdate}" Value="True">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                        <Button Content="{loc:Localize Key=Update_InstallNow}"
-                                Command="{Binding UpdateBanner.InstallUpdateCommand}"
-                                MinWidth="88"
-                                Padding="12,6"
-                                FontSize="13"
-                                FontWeight="SemiBold"
-                                Foreground="White"
-                                Cursor="Hand">
-                            <Button.Template>
-                                <ControlTemplate TargetType="Button">
-                                    <Border x:Name="Root"
-                                            Background="{DynamicResource Brush.Accent}"
-                                            CornerRadius="8"
-                                            Padding="{TemplateBinding Padding}">
-                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.AccentHover}" />
-                                        </Trigger>
-                                        <Trigger Property="IsPressed" Value="True">
-                                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.AccentActive}" />
-                                        </Trigger>
-                                        <Trigger Property="IsEnabled" Value="False">
-                                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.DisabledBackground}" />
-                                            <Setter Property="Foreground" Value="{DynamicResource Brush.DisabledText}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Button.Template>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </StackPanel>
 
         <Border x:Name="ShutdownOverlay"
                 Panel.ZIndex="200"

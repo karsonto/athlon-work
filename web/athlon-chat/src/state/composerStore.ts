@@ -85,6 +85,16 @@ export interface QuestionBarState {
   questions: QuestionItemState[];
 }
 
+export interface ErrorBannerState {
+  visible: boolean;
+  message: string;
+  canResume: boolean;
+  isResuming: boolean;
+  dismissLabel: string;
+  resumeLabel: string;
+  resumingLabel: string;
+}
+
 export interface ContextMeterCategory {
   id: string;
   label: string;
@@ -170,6 +180,7 @@ export interface ComposerStateSnapshot {
   debugBar: DebugBarState;
   planBar: PlanBarState;
   questionBar: QuestionBarState;
+  errorBanner: ErrorBannerState;
 }
 
 const DEFAULT_COMPOSER_STATE: ComposerStateSnapshot = {
@@ -230,6 +241,15 @@ const DEFAULT_COMPOSER_STATE: ComposerStateSnapshot = {
   debugBar: { visible: false },
   planBar: { visible: false },
   questionBar: { visible: false, questions: [] },
+  errorBanner: {
+    visible: false,
+    message: "",
+    canResume: false,
+    isResuming: false,
+    dismissLabel: "Dismiss",
+    resumeLabel: "Resume",
+    resumingLabel: "Resuming…",
+  },
 };
 
 type Listener = () => void;
@@ -250,10 +270,31 @@ class ComposerStore {
 
   applyPatch(version: number, incoming: Partial<ComposerStateSnapshot>): void {
     if (version < this.version) return;
+    const isFirstPatch = this.version === 0;
     this.version = version;
+
+    // Only take host composerText when its version advances (or on first
+    // hydrate). Unrelated pushes and stale setText echoes that never bump the
+    // version must not clobber local typing or an optimistic clear-after-send.
+    const incomingTextVer = incoming.composerTextVersion;
+    const takeHostText =
+      incoming.composerText !== undefined &&
+      (isFirstPatch ||
+        (incomingTextVer !== undefined &&
+          incomingTextVer > this.state.composerTextVersion));
+    const composerText = takeHostText
+      ? (incoming.composerText as string)
+      : this.state.composerText;
+    const composerTextVersion =
+      takeHostText && incomingTextVer !== undefined
+        ? incomingTextVer
+        : this.state.composerTextVersion;
+
     this.state = {
       ...this.state,
       ...incoming,
+      composerText,
+      composerTextVersion,
       enabled: incoming.enabled ?? true,
     };
     this.emit();

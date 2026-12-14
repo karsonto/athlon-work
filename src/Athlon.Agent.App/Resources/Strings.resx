@@ -435,7 +435,7 @@
     <value>添加文件（支持拖拽与 Ctrl+V 粘贴）</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>选择工作区后，即可开始提问、改代码或查阅资料。</value>
+    <value>一个想法、半截思路，或是一段粘贴 —— 剩下的交给 Athlon。</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
     <value>Athlon</value>
@@ -2645,6 +2645,12 @@
   </data>
   <data name="Update_InstallNow" xml:space="preserve">
     <value>立即安装</value>
+  </data>
+  <data name="Update_PillButton" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="Update_PillInstalling" xml:space="preserve">
+    <value>更新中…</value>
   </data>
   <data name="Update_Later" xml:space="preserve">
     <value>稍后</value>

@@ -39,6 +39,14 @@ export interface SidebarAccountInfo {
   subtitle: string;
 }
 
+export interface SidebarUpdateInfo {
+  visible: boolean;
+  tooltip: string;
+  isInstalling: boolean;
+  label: string;
+  installingLabel: string;
+}
+
 export interface SidebarLabels {
   newAgent: string;
   newSessionTooltip: string;
@@ -64,6 +72,7 @@ export interface SidebarStateSnapshot {
   showTaskPanel: boolean;
   tasks: SidebarTaskItem[];
   account: SidebarAccountInfo;
+  update: SidebarUpdateInfo;
 }
 
 const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
@@ -93,6 +102,13 @@ const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
     avatarInitial: "",
     title: "",
     subtitle: "",
+  },
+  update: {
+    visible: false,
+    tooltip: "",
+    isInstalling: false,
+    label: "Update",
+    installingLabel: "Updating…",
   },
 };
 
@@ -125,6 +141,10 @@ class SidebarStore {
       account: {
         ...this.state.account,
         ...(incoming.account || {}),
+      },
+      update: {
+        ...this.state.update,
+        ...(incoming.update || {}),
       },
       enabled: incoming.enabled ?? true,
     };

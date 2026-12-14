@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
 import {
@@ -7,6 +8,15 @@ import {
   type ComposerStateSnapshot,
 } from "../state/composerStore";
 import { ComposerDock } from "../components/composer/ComposerDock";
+
+function ComposerDockFromStore() {
+  const state = useSyncExternalStore(
+    composerStore.subscribe,
+    composerStore.getSnapshot,
+    composerStore.getSnapshot
+  );
+  return <ComposerDock state={state} />;
+}
 
 function makeState(overrides: Partial<ComposerStateSnapshot> = {}): ComposerStateSnapshot {
   return {
@@ -94,9 +104,11 @@ describe("ComposerDock", () => {
 
     expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
     expect(screen.getByText("Start a conversation")).toBeInTheDocument();
+    expect(document.querySelector(".composer-dock.is-empty")).toBeTruthy();
 
     rerender(<ComposerDock state={makeState({ hasChatMessages: true })} />);
     expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+    expect(document.querySelector(".composer-dock.is-docked")).toBeTruthy();
   });
 
   it("keeps composer docked after clear-context when the session still has a title", () => {
@@ -137,6 +149,29 @@ describe("ComposerDock", () => {
     );
   });
 
+  it("renders recoverable error banner with dismiss action", async () => {
+    const { ErrorBanner } = await import("../components/ErrorBanner");
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    composerStore.applyPatch(1, {
+      errorBanner: {
+        visible: true,
+        message: "Connection failed",
+        canResume: true,
+        isResuming: false,
+        dismissLabel: "Dismiss",
+        resumeLabel: "Resume",
+        resumingLabel: "Resuming…",
+      },
+    });
+
+    render(<ErrorBanner />);
+    expect(screen.getByText("Connection failed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "rpcRequest", method: "shell.errorDismiss" })
+    );
+  });
+
   it("renders task panel above composer with clear action", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     render(
@@ -154,6 +189,38 @@ describe("ComposerDock", () => {
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: "rpcRequest", method: "composer.deleteTaskPlan" })
     );
+  });
+
+  it("clears composer text immediately on send", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    composerStore.applyPatch(1, makeState({ composerText: "hello", composerTextVersion: 1 }));
+    render(<ComposerDockFromStore />);
+
+    const textarea = screen.getByPlaceholderText("Ask anything...") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("hello");
+    fireEvent.keyDown(textarea, { key: "Enter" });
+
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.send", params: { text: "hello" } })
+    );
+    expect(composerStore.getSnapshot().composerText).toBe("");
+    expect(textarea.value).toBe("");
+  });
+
+  it("does not restore local text from same-version host patches", () => {
+    composerStore.applyPatch(1, {
+      composerText: "",
+      composerTextVersion: 2,
+    });
+    composerStore.setLocalText("");
+    // Stale host echo of the sent draft at the same text version must not win.
+    composerStore.applyPatch(2, {
+      composerText: "hello",
+      composerTextVersion: 2,
+      statusText: "streaming",
+    });
+    expect(composerStore.getSnapshot().composerText).toBe("");
+    expect(composerStore.getSnapshot().statusText).toBe("streaming");
   });
 
   it("protects Chinese IME composition from accidental Enter submit", () => {

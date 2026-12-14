@@ -1119,7 +1119,13 @@ body,
 }
 
 .composer-dock.is-empty {
-  padding: 12px 32px 48px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 24px 32px 32px;
 }
 
 .composer-dock.is-hidden {
@@ -1137,6 +1143,7 @@ body,
 
 .composer-column.is-empty {
   max-width: 720px;
+  width: 100%;
 }
 
 .composer-empty-hero {
@@ -1739,9 +1746,17 @@ body,
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
   background: var(--panel, var(--panel-bg, rgba(255, 255, 255, 0.03)));
   font-size: 12px;
+  min-height: 0;
+}
+
+.composer-task-panel {
+  /* Keep the chat timeline readable when the plan has many steps. */
+  max-height: min(28vh, 180px);
+  overflow: hidden;
 }
 
 .composer-task-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1758,9 +1773,15 @@ body,
 }
 
 .composer-task-list {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .composer-task-row,
@@ -1814,7 +1835,13 @@ body,
 
 .chat-shell-body.is-empty-shell {
   justify-content: center;
-  align-items: center;
+  align-items: stretch;
+}
+
+.chat-shell.is-empty-shell > .chat-header,
+.chat-shell.is-empty-shell > .chat-status-footer {
+  /* Keep chrome, but empty hero+composer own the vertical center of the body. */
+  flex-shrink: 0;
 }
 
 /* ==================== Chat Header ==================== */
@@ -2156,7 +2183,7 @@ body,
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .nav-account-identity {
@@ -2172,6 +2199,37 @@ body,
   text-align: left;
   cursor: pointer;
   padding: 2px;
+}
+
+.nav-update-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--panel-alt, var(--c-hover-tint));
+  color: var(--c-muted);
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.nav-update-pill:hover:not(:disabled) {
+  color: var(--assistant-text, #e4e4e7);
+  background: var(--c-hover-tint);
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.18));
+}
+
+.nav-update-pill:disabled,
+.nav-update-pill.is-installing {
+  opacity: 0.7;
+  cursor: default;
 }
 
 .nav-account-identity:disabled {
@@ -2552,6 +2610,98 @@ body,
 }
 
 /* ==================== Unified shell (sidebar | chat | workspace) ==================== */
+.shell-app-root {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-error-banner {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 80;
+  max-width: min(560px, calc(100% - 24px));
+  height: 40px;
+  padding: 0 10px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--c-danger, #ef4444);
+  background: var(--panel, var(--chat-bg, #1c1c1e));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.shell-error-banner-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-danger-soft, rgba(239, 68, 68, 0.14));
+  color: var(--c-danger, #ef4444);
+}
+
+.shell-error-banner-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--assistant-text, #e4e4e7);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-error-banner-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shell-error-banner-btn {
+  min-width: 56px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--assistant-text, #e4e4e7);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.shell-error-banner-btn:hover:not(:disabled) {
+  background: var(--c-hover-tint);
+}
+
+.shell-error-banner-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.shell-error-banner-btn.primary {
+  min-width: 72px;
+  padding: 0 10px;
+  border-color: var(--c-danger, #ef4444);
+  background: var(--c-danger, #ef4444);
+  color: #fff;
+  font-weight: 600;
+}
+
+.shell-error-banner-btn.primary:hover:not(:disabled) {
+  background: var(--c-danger, #dc2626);
+  filter: brightness(1.05);
+}
+
 .shell-layout {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -2570,6 +2720,14 @@ body,
 .shell-pane-chat {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-pane-chat > * {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
 }
 
 .shell-splitter {
@@ -2636,6 +2794,14 @@ body,
 
 .shell-chat-column {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-chat-column > * {
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;

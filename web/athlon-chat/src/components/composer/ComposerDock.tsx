@@ -68,6 +68,9 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     ) {
       return;
     }
+    // Clear immediately so the input empties even if a delayed setText echo
+    // races with the host clear.
+    composerStore.setLocalText("");
     void ipcClient.invoke("composer.send", { text }).catch(() => {});
   };
 

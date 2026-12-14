@@ -192,7 +192,7 @@ export function App() {
     !composerState.currentSessionTitle;
 
   return (
-    <div className="chat-shell">
+    <div className={`chat-shell${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
       <ChatHeader state={composerState} />
       <div className={`chat-shell-body${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
         {!isEmptyWithComposer ? (
