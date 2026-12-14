@@ -108,6 +108,10 @@ internal static partial class ChatEventSerializer
                         foreach (var activityMessage in activityBlock.Messages)
                         {
                             BrowserScreenshotMarkdown.Collect(activityMessage.ImageAttachments, browserScreenshots);
+                            if (TryReplaySubAgentCard(activityMessage) is { } subAgentCard)
+                            {
+                                blockEvents.Add(SerializeSubAgentCard(subAgentCard, seq));
+                            }
                         }
 
                         var activity = TurnActivitySummaryBuilder.Build(activityBlock.Messages);

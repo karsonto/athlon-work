@@ -16,6 +16,7 @@ using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Sso;
 using Athlon.Agent.Core.Streaming;
+using Athlon.Agent.Core.SubAgents;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 
@@ -259,6 +260,17 @@ public partial class WebChatView
             seq: seq,
             turnAnchorId: turnAnchorId,
             activityBlockIndex: activityBlockIndex));
+        return Task.CompletedTask;
+    }
+
+    public Task DispatchSubAgentCard(SubAgentCardUpdate update)
+    {
+        if (string.IsNullOrWhiteSpace(update.ToolCallId))
+        {
+            return Task.CompletedTask;
+        }
+
+        PostTimelineEvent(ChatEventSerializer.SerializeSubAgentCard(update));
         return Task.CompletedTask;
     }
 

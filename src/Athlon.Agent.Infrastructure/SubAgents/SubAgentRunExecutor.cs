@@ -78,6 +78,7 @@ public sealed class SubAgentRunExecutor(
 
         RecordSubagent("started", role, parentSessionId, subSessionId);
         var sw = Stopwatch.StartNew();
+        var card = SubAgentCardAmbient.Current;
         var callbacks = new AgentTurnCallbacks
         {
             OnSessionUpdated = updated =>
@@ -85,7 +86,22 @@ public sealed class SubAgentRunExecutor(
                 session = updated;
                 bundle = bundle with { Session = updated };
                 return Task.CompletedTask;
-            }
+            },
+            OnStreamEvent = card is null
+                ? null
+                : streamEvent =>
+                {
+                    try
+                    {
+                        card.Observe(streamEvent);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Debug("Sub-agent card update failed: {Error}", ex.Message);
+                    }
+
+                    return Task.CompletedTask;
+                }
         };
         try
         {

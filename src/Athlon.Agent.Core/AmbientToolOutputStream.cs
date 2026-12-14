@@ -25,6 +25,9 @@ public sealed class AmbientToolOutputStream : IDisposable
 
     public static AmbientToolOutputStream? CurrentStream => Current.Value;
 
+    /// <summary>Tool call that is executing on this async flow, when a pipeline scope is active.</summary>
+    public static string? CurrentToolCallId => Current.Value?._toolCallId;
+
     /// <summary>Push one line of output to the UI via the stream event system.</summary>
     public void WriteLine(string line)
     {

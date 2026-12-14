@@ -1,18 +1,50 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Wrench } from "lucide-react";
-import { type TurnActivityEntry, type TurnActivityItem } from "../protocol/types";
+import { type SubagentEntry, type TurnActivityEntry, type TurnActivityItem } from "../protocol/types";
 import { postToHost } from "../protocol/bridge";
 import { formatWorkedFor, t } from "../utils/i18n";
 import { ThinkingOrbIcon } from "./icons/ThinkingOrbIcon";
 import { DiffLinesView } from "./DiffLinesView";
 import { FileWriteStreamView, countContentLines } from "./FileWriteStreamView";
+import { SubagentCard } from "./SubagentCard";
 
 function getItemKey(item: TurnActivityItem, idx: number): string {
   return item.toolCallId || item.messageId || `${item.kind}-${idx}`;
 }
 
+function isRunningSubagent(item: TurnActivityItem): boolean {
+  return (
+    item.kind === "subagent" &&
+    (item.phase === "running" || item.status === "running" || item.status === "preparing")
+  );
+}
+
+function subagentEntryFromItem(item: TurnActivityItem): SubagentEntry {
+  const phase =
+    item.phase ||
+    (item.status === "failed" || item.status === "approval_denied"
+      ? "failed"
+      : item.status === "cancelled"
+        ? "cancelled"
+        : item.status === "running" || item.status === "preparing"
+          ? "running"
+          : "succeeded");
+  return {
+    kind: "subagent",
+    key: `subagent:${item.toolCallId || item.detail || "card"}`,
+    seq: 0,
+    toolCallId: item.toolCallId || "",
+    title: item.subagentTitle || item.detail || "Subagent",
+    role: item.subagentRole || item.verb || "",
+    activityVerb: item.activityVerb,
+    activityDetail: item.activityDetail,
+    exploredFileCount: item.exploredFileCount ?? 0,
+    phase,
+  };
+}
+
 function isItemExpandable(item: TurnActivityItem): boolean {
-  if (item.kind === "thought") return false;
+  if (item.kind === "thought" || item.kind === "subagent") return false;
   return Boolean(
     (item.lines && item.lines.length > 0) ||
       item.kind === "command" ||
@@ -76,7 +108,9 @@ function isThinkingPhase(entry: TurnActivityEntry): boolean {
 }
 
 function hasRunningActivity(entry: TurnActivityEntry): boolean {
-  return entry.items.some((item) => item.status === "running" || item.status === "preparing");
+  return entry.items.some(
+    (item) => item.status === "running" || item.status === "preparing" || isRunningSubagent(item)
+  );
 }
 
 /** Live wall-clock ms while the fold is still open; frozen host value once sealed. */
@@ -137,6 +171,14 @@ const ActivityStepItem = memo(function ActivityStepItem({
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
   }, [open, item.body, item.kind]);
+
+  if (item.kind === "subagent") {
+    return (
+      <div className="turn-activity-item is-subagent" data-tool-call-id={item.toolCallId || undefined}>
+        <SubagentCard entry={subagentEntryFromItem(item)} nested />
+      </div>
+    );
+  }
 
   if (item.kind === "thought") {
     return (
@@ -237,7 +279,9 @@ export const TurnActivityCard = memo(function TurnActivityCard({
 }) {
   const hasLiveStreamOutput = entry.items.some(
     (item) =>
-      (isCommandRunning(item) && Boolean(item.body)) || isFileWriteStreaming(item)
+      (isCommandRunning(item) && Boolean(item.body)) ||
+      isFileWriteStreaming(item) ||
+      isRunningSubagent(item)
   );
 
   const initialOpenKeys = useMemo(() => {

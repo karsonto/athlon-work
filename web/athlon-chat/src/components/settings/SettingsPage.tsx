@@ -1,9 +1,38 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Bot,
+  Box,
+  Brain,
+  Cpu,
+  Info,
+  Keyboard,
+  Layers,
+  Mic,
+  Plug,
+  RefreshCw,
+  Search,
+  Sparkles,
+  UserRound,
+  X,
+} from "lucide-react";
 import { ipcClient } from "../../protocol/ipc";
 import { settingsStore, type SettingsStateSnapshot } from "../../state/settingsStore";
 import { t } from "../../utils/i18n";
 
 type FieldKey = string;
+type SectionId =
+  | "model"
+  | "ui"
+  | "embedding"
+  | "tts"
+  | "memory"
+  | "profile"
+  | "compaction"
+  | "mcp"
+  | "training"
+  | "computerUse"
+  | "updates"
+  | "about";
 
 const pendingFields: Record<string, unknown> = {};
 const pendingSecrets: Record<string, string> = {};
@@ -31,7 +60,6 @@ function flushPending(): Promise<void> {
     work.push(ipcClient.invoke("settings.setSecret", { which, value }).catch(() => {}));
   }
   if (work.length === 0) return flushChain;
-  // Autosave after each flushed change — no explicit Save button / status banner.
   flushChain = flushChain.then(async () => {
     await Promise.all(work);
     await ipcClient.invoke("settings.save").catch(() => {});
@@ -120,19 +148,19 @@ function Check({
   disabled,
 }: {
   label: string;
-  checked?: boolean;
+  checked: boolean;
   field: FieldKey;
   disabled?: boolean;
 }) {
   return (
-    <label className="native-check">
+    <label className={`native-check${disabled ? " is-disabled" : ""}`}>
       <input
         type="checkbox"
-        checked={Boolean(checked)}
+        checked={checked}
         disabled={disabled}
         onChange={(e) => patch({ [field]: e.target.checked })}
       />
-      {label}
+      <span>{label}</span>
     </label>
   );
 }
@@ -148,29 +176,24 @@ function SecretField({
   hint?: string;
   secrets: SettingsStateSnapshot["secrets"];
 }) {
-  const info = secrets?.[which];
-  const revealed = Boolean(info?.revealed);
-  const showMask = Boolean(info?.showMask);
+  const entry = secrets?.[which];
+  const hasStored = Boolean(entry?.hasStored);
   const [local, setLocal] = useState("");
-  const wasRevealed = useRef(false);
+  const [revealed, setRevealed] = useState("");
 
   useEffect(() => {
-    if (wasRevealed.current && !revealed) setLocal("");
-    wasRevealed.current = revealed;
-  }, [revealed]);
+    setLocal("");
+    setRevealed("");
+  }, [which, hasStored]);
 
   return (
     <div className="native-field">
-      <label>
-        {label}
-        {info?.hasStored ? ` (${t("stored", "已保存")})` : ""}
-      </label>
+      <label>{label}</label>
       <div className="native-field-row">
         <input
-          type={revealed ? "text" : "password"}
-          autoComplete="off"
-          placeholder={showMask && !local ? "*****" : ""}
+          type="password"
           value={local}
+          placeholder={hasStored ? "*****" : ""}
           onChange={(e) => {
             setLocal(e.target.value);
             queueSecret(which, e.target.value);
@@ -180,25 +203,48 @@ function SecretField({
         <button
           type="button"
           className="native-btn"
-          title={t("toggleSecret", "显示 / 隐藏 API Key")}
+          disabled={!hasStored}
           onClick={() => {
-            void (async () => {
-              await flushPending();
-              const res = await ipcClient
-                .invoke<{ revealed?: boolean; value?: string }>("settings.revealSecret", { which })
-                .catch(() => null);
-              if (!res) return;
-              if (res.revealed && typeof res.value === "string") setLocal(res.value);
-              if (res.revealed === false) setLocal("");
-            })();
+            void ipcClient
+              .invoke<{ revealed?: boolean; value?: string }>("settings.revealSecret", { which })
+              .then((res) => {
+                if (res?.value) setRevealed(res.value);
+              })
+              .catch(() => {});
           }}
         >
-          {revealed ? t("hide", "隐藏") : t("reveal", "显示")}
+          {t("reveal", "显示")}
         </button>
       </div>
+      {revealed ? <p className="native-hint mono">{revealed}</p> : null}
       {hint ? <p className="native-hint">{hint}</p> : null}
     </div>
   );
+}
+
+const SECTIONS: Array<{
+  id: SectionId;
+  labelKey: string;
+  fallback: string;
+  icon: typeof Box;
+  keywords: string;
+}> = [
+  { id: "model", labelKey: "settingsModel", fallback: "模型", icon: Box, keywords: "model provider endpoint api" },
+  { id: "ui", labelKey: "settingsUi", fallback: "界面", icon: Keyboard, keywords: "ui language terminal shell" },
+  { id: "embedding", labelKey: "settingsEmbedding", fallback: "知识库 Embedding", icon: Layers, keywords: "embedding knowledge chunk" },
+  { id: "tts", labelKey: "voice", fallback: "语音", icon: Mic, keywords: "tts voice audio" },
+  { id: "memory", labelKey: "settingsMemory", fallback: "记忆", icon: Brain, keywords: "memory retention" },
+  { id: "profile", labelKey: "settingsProfile", fallback: "习惯画像", icon: UserRound, keywords: "profile lessons user" },
+  { id: "compaction", labelKey: "settingsCompaction", fallback: "上下文压缩", icon: Sparkles, keywords: "compaction context tool storm" },
+  { id: "mcp", labelKey: "settingsMcp", fallback: "MCP", icon: Plug, keywords: "mcp search tools" },
+  { id: "training", labelKey: "settingsTraining", fallback: "训练数据", icon: Bot, keywords: "training capture sft" },
+  { id: "computerUse", labelKey: "settingsComputerUse", fallback: "Computer Use", icon: Cpu, keywords: "computer use screenshot uia" },
+  { id: "updates", labelKey: "settingsUpdates", fallback: "更新", icon: RefreshCw, keywords: "update upgrade install" },
+  { id: "about", labelKey: "settingsAbout", fallback: "关于", icon: Info, keywords: "about version contact" },
+];
+
+function closeSettings() {
+  void ipcClient.invoke("settings.navigateChat");
 }
 
 export function SettingsPage() {
@@ -207,6 +253,10 @@ export function SettingsPage() {
     settingsStore.getSnapshot,
     settingsStore.getSnapshot
   );
+  const [section, setSection] = useState<SectionId>("model");
+  const [query, setQuery] = useState("");
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   useEffect(() => {
     void ipcClient
@@ -217,258 +267,429 @@ export function SettingsPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeSettings();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const s = state as Record<string, unknown>;
   const str = (k: string) => String(s[k] ?? "");
   const bool = (k: string) => Boolean(s[k]);
+  const about = (state.about ?? {}) as {
+    productName?: string;
+    version?: string;
+    description?: string;
+    contact?: string;
+    logoUrl?: string;
+  };
+
+  const filteredSections = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return SECTIONS;
+    return SECTIONS.filter((item) => {
+      const label = t(item.labelKey, item.fallback).toLowerCase();
+      return label.includes(q) || item.keywords.includes(q) || item.id.includes(q);
+    });
+  }, [query]);
+
+  const activeMeta = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
+  const activeLabel = t(activeMeta.labelKey, activeMeta.fallback);
+
+  const runCheckUpdate = async () => {
+    setUpdateBusy(true);
+    setUpdateMessage(null);
+    try {
+      const res = await ipcClient.invoke<{ ok?: boolean; message?: string }>("settings.checkUpdate");
+      setUpdateMessage(res?.message || t("updateChecked", "已检查更新"));
+    } catch (error) {
+      setUpdateMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+  const renderSection = () => {
+    switch (section) {
+      case "model":
+        return (
+          <>
+            <Field label={t("provider", "Provider")} value={str("modelProvider")} field="modelProvider" />
+            <Field label={t("endpoint", "Endpoint")} value={str("modelEndpoint")} field="modelEndpoint" />
+            <Field label={t("modelName", "模型名")} value={str("modelName")} field="modelName" />
+            <Field label={t("maxTokens", "Max Tokens")} value={str("modelMaxTokens")} field="modelMaxTokens" />
+            <Check label={t("enableStreaming", "启用流式")} checked={bool("enableStreaming")} field="enableStreaming" />
+            <SecretField
+              label="API Key"
+              which="model"
+              hint={t(
+                "apiKeyHint",
+                "API Key 使用 Windows DPAPI 保存在本机。已保存时显示 *****，留空保存则沿用已有密钥。"
+              )}
+              secrets={state.secrets}
+            />
+          </>
+        );
+      case "ui":
+        return (
+          <>
+            <div className="native-field">
+              <label>{t("language", "语言")}</label>
+              <select
+                value={str("language")}
+                onChange={(e) => void ipcClient.invoke("settings.setLanguage", { language: e.target.value })}
+              >
+                {(state.languageOptions ?? []).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="native-field">
+              <label>{t("terminalShell", "终端 Shell")}</label>
+              <select value={str("terminalShell")} onChange={(e) => patch({ terminalShell: e.target.value })}>
+                {(state.terminalShellOptions ?? []).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        );
+      case "embedding":
+        return (
+          <>
+            <Field label="Endpoint" value={str("embeddingEndpoint")} field="embeddingEndpoint" />
+            <Field label={t("model", "模型")} value={str("embeddingModel")} field="embeddingModel" />
+            <Field label={t("dimension", "维度")} value={str("embeddingDimension")} field="embeddingDimension" />
+            <Field label={t("batchSize", "批大小")} value={str("embeddingBatchSize")} field="embeddingBatchSize" />
+            <Field label={t("chunkTarget", "Chunk 目标字数")} value={str("chunkTargetChars")} field="chunkTargetChars" />
+            <Field label={t("chunkOverlap", "Chunk 重叠")} value={str("chunkOverlapChars")} field="chunkOverlapChars" />
+            <Field label="TopK" value={str("searchTopK")} field="searchTopK" />
+            <Field label="MinScore" value={str("searchMinScore")} field="searchMinScore" />
+            <SecretField label="Embedding API Key" which="embedding" secrets={state.secrets} />
+          </>
+        );
+      case "tts":
+        return (
+          <>
+            <Check label={t("enabled", "启用")} checked={bool("ttsEnabled")} field="ttsEnabled" />
+            <Field label="Endpoint" value={str("ttsEndpoint")} field="ttsEndpoint" />
+            <Field label={t("modelName", "模型名")} value={str("ttsModelName")} field="ttsModelName" />
+            <div className="native-field">
+              <label>{t("voice", "音色")}</label>
+              <input value={str("ttsVoice")} readOnly />
+            </div>
+            <Field label={t("speed", "语速")} value={str("ttsSpeed")} field="ttsSpeed" />
+            <Field
+              label={t("instructions", "风格指令")}
+              hint={t("ttsInstructionsHint", "如「用温柔而欢快的语气」。留空则不发送该字段。")}
+              value={str("ttsInstructions")}
+              field="ttsInstructions"
+              multiline
+            />
+            <SecretField label="TTS API Key" which="tts" secrets={state.secrets} />
+          </>
+        );
+      case "memory":
+        return (
+          <>
+            <Field label="Max Tokens" value={str("memoryMaxTokens")} field="memoryMaxTokens" />
+            <Field
+              label={t("retentionDays", "保留天数")}
+              value={str("memoryDailyRetentionDays")}
+              field="memoryDailyRetentionDays"
+            />
+            <Field
+              label={t("consolidationGap", "合并间隔(分钟)")}
+              value={str("memoryConsolidationGapMinutes")}
+              field="memoryConsolidationGapMinutes"
+            />
+          </>
+        );
+      case "profile":
+        return (
+          <>
+            <Check label={t("enabled", "启用")} checked={bool("profileEnabled")} field="profileEnabled" />
+            <div className="native-field">
+              <label>{t("profileBackend", "存储后端")}</label>
+              <select value={str("profileBackend")} onChange={(e) => patch({ profileBackend: e.target.value })}>
+                {(state.profileBackendOptions ?? []).map((o) => (
+                  <option key={o.value} value={o.value} disabled={o.disabled}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Field label={t("userMaxChars", "USER 字数上限")} value={str("profileUserMaxChars")} field="profileUserMaxChars" />
+            <Field
+              label={t("lessonsMaxChars", "LESSONS 字数上限")}
+              value={str("profileLessonsMaxChars")}
+              field="profileLessonsMaxChars"
+            />
+            <p className="skillhub-card-meta">{str("profileDirectoryPath")}</p>
+            <div className="native-field-row">
+              <button
+                type="button"
+                className="native-btn"
+                disabled={!bool("canClearProfile")}
+                onClick={() => void ipcClient.invoke("settings.clearProfileUser")}
+              >
+                {t("clearUser", "清空 USER")}
+              </button>
+              <button
+                type="button"
+                className="native-btn"
+                disabled={!bool("canClearProfile")}
+                onClick={() => void ipcClient.invoke("settings.clearProfileLessons")}
+              >
+                {t("clearLessons", "清空 LESSONS")}
+              </button>
+            </div>
+            {str("profileStatus") ? <p className="skillhub-card-meta">{str("profileStatus")}</p> : null}
+          </>
+        );
+      case "compaction":
+        return (
+          <>
+            <Check label={t("enabled", "启用")} checked={bool("compactionEnabled")} field="compactionEnabled" />
+            <Check
+              label={t("dynamicCompaction", "动态压缩")}
+              checked={bool("dynamicCompactionEnabled")}
+              field="dynamicCompactionEnabled"
+            />
+            <Check
+              label={t("historyHygiene", "历史卫生")}
+              checked={bool("requestHistoryHygieneEnabled")}
+              field="requestHistoryHygieneEnabled"
+            />
+            <Check label={t("toolStorm", "Tool Storm")} checked={bool("toolStormEnabled")} field="toolStormEnabled" />
+            <Field label={t("contextWindow", "上下文窗口")} value={str("contextWindowTokens")} field="contextWindowTokens" />
+            <Field
+              label={t("toolStormThreshold", "Tool Storm 阈值")}
+              value={str("toolStormThreshold")}
+              field="toolStormThreshold"
+            />
+            <Field label={t("maxScreenshots", "截图上限")} value={str("maxToolScreenshots")} field="maxToolScreenshots" />
+          </>
+        );
+      case "mcp":
+        return (
+          <>
+            <Check label={t("enabled", "启用")} checked={bool("mcpSearchEnabled")} field="mcpSearchEnabled" />
+            <Field label={t("mode", "模式")} value={str("mcpSearchMode")} field="mcpSearchMode" />
+            <Field
+              label={t("autoToolCount", "自动工具数阈值")}
+              value={str("mcpAutoThresholdToolCount")}
+              field="mcpAutoThresholdToolCount"
+            />
+            <Field
+              label={t("autoSchemaChars", "自动 Schema 字数阈值")}
+              value={str("mcpAutoThresholdSchemaChars")}
+              field="mcpAutoThresholdSchemaChars"
+            />
+          </>
+        );
+      case "training":
+        return (
+          <>
+            <Check label={t("enabled", "启用")} checked={bool("trainingEnabled")} field="trainingEnabled" />
+            <Check
+              label={t("captureSuccess", "成功回合")}
+              checked={bool("captureSuccessfulTurns")}
+              field="captureSuccessfulTurns"
+              disabled={!bool("trainingEnabled")}
+            />
+            <Check
+              label={t("captureFailed", "失败回合")}
+              checked={bool("captureFailedTurns")}
+              field="captureFailedTurns"
+              disabled={!bool("trainingEnabled")}
+            />
+            <Check
+              label={t("captureSft", "Session SFT")}
+              checked={bool("captureSessionSft")}
+              field="captureSessionSft"
+              disabled={!bool("trainingEnabled")}
+            />
+            <Check
+              label={t("captureAttempts", "Attempts")}
+              checked={bool("captureAttempts")}
+              field="captureAttempts"
+              disabled={!bool("trainingEnabled")}
+            />
+            <Check
+              label={t("redactSecrets", "脱敏密钥")}
+              checked={bool("redactSecrets")}
+              field="redactSecrets"
+              disabled={!bool("trainingEnabled")}
+            />
+          </>
+        );
+      case "computerUse":
+        return (
+          <>
+            <Field
+              label={t("screenshotEdge", "截图最长边")}
+              value={str("cuScreenshotLongestEdge")}
+              field="cuScreenshotLongestEdge"
+            />
+            <Field label="JPEG Quality" value={str("cuScreenshotJpegQuality")} field="cuScreenshotJpegQuality" />
+            <Field label={t("treeDepth", "树深度")} value={str("cuDefaultMaxTreeDepth")} field="cuDefaultMaxTreeDepth" />
+            <Field label={t("maxNodes", "最大节点")} value={str("cuDefaultMaxNodes")} field="cuDefaultMaxNodes" />
+            <Field
+              label={t("settleInterval", "Settle 间隔 ms")}
+              value={str("cuSettleSampleIntervalMs")}
+              field="cuSettleSampleIntervalMs"
+            />
+            <Field
+              label={t("settleSamples", "Settle 采样数")}
+              value={str("cuSettleMinimumSamples")}
+              field="cuSettleMinimumSamples"
+            />
+            <Field label={t("uiaTimeout", "UIA 超时 ms")} value={str("cuUiaCallTimeoutMs")} field="cuUiaCallTimeoutMs" />
+            <Field
+              label={t("overlayDelay", "Overlay 延迟 ms")}
+              value={str("cuOverlayHideDelayMs")}
+              field="cuOverlayHideDelayMs"
+            />
+            <Field
+              label={t("uiTreeRetention", "历史 UI 树保留")}
+              value={str("cuHistoryUiTreeRetention")}
+              field="cuHistoryUiTreeRetention"
+            />
+            <Field
+              label={t("screenshotRetention", "截图保留分钟")}
+              value={str("cuScreenshotRetentionMinutes")}
+              field="cuScreenshotRetentionMinutes"
+            />
+            <Check
+              label={t("pruneUiTree", "裁剪历史 UI 树")}
+              checked={bool("cuPruneHistoricalUiTree")}
+              field="cuPruneHistoricalUiTree"
+            />
+            <Check
+              label={t("skipKeyboardScreenshot", "键盘动作跳过截图")}
+              checked={bool("cuSkipScreenshotForKeyboard")}
+              field="cuSkipScreenshotForKeyboard"
+            />
+          </>
+        );
+      case "updates":
+        return (
+          <div className="settings-about-panel">
+            <p className="settings-about-desc">
+              {t("settingsUpdatesHint", "检查 Athlon Agent 更新，并在有新版本时安装。")}
+            </p>
+            <button
+              type="button"
+              className="native-btn native-btn-primary"
+              disabled={updateBusy}
+              onClick={() => void runCheckUpdate()}
+            >
+              <RefreshCw size={14} />
+              {updateBusy
+                ? t("updateChecking", "检查中…")
+                : t("settingsCheckUpdate", "检查并安装更新")}
+            </button>
+            {updateMessage ? <p className="skillhub-card-meta">{updateMessage}</p> : null}
+          </div>
+        );
+      case "about": {
+        const cache = window.__chatAssets?.cache || "";
+        const logoUrl =
+          about.logoUrl || `https://athlon.chat.assets/app-icon-128.png${cache}`;
+        return (
+          <div className="settings-about-panel">
+            <div className="settings-about-brand">
+              <img
+                className="settings-about-logo"
+                src={logoUrl}
+                alt=""
+                width={56}
+                height={56}
+              />
+              <div>
+                <h3>{about.productName || "Athlon Agent"}</h3>
+                <p>Version {about.version || "—"}</p>
+              </div>
+            </div>
+            <p className="settings-about-desc">
+              {about.description || t("aboutDescription", "AI coding agent for your workspace.")}
+            </p>
+            <p className="settings-about-contact">
+              {about.contact || t("aboutContact", "如有问题，请联系 FTD AMS 团队。")}
+            </p>
+          </div>
+        );
+      }
+      default:
+        return null;
+    }
+  };
 
   return (
-    <div className="native-page settings-page" data-testid="settings-page">
-      <header className="native-page-header">
-        <div className="native-page-header-lead">
-          <button
-            type="button"
-            className="native-page-back"
-            onClick={() => void ipcClient.invoke("settings.navigateChat")}
-          >
-            ← {t("back", "返回")}
-          </button>
-          <h1 className="native-page-title">{t("settings", "设置")}</h1>
-        </div>
-      </header>
-
-      <div className="native-form">
-        <section className="native-card">
-          <h2>{t("settingsModel", "模型")}</h2>
-          <Field label={t("provider", "Provider")} value={str("modelProvider")} field="modelProvider" />
-          <Field label={t("endpoint", "Endpoint")} value={str("modelEndpoint")} field="modelEndpoint" />
-          <Field label={t("modelName", "模型名")} value={str("modelName")} field="modelName" />
-          <Field label={t("maxTokens", "Max Tokens")} value={str("modelMaxTokens")} field="modelMaxTokens" />
-          <Check label={t("enableStreaming", "启用流式")} checked={bool("enableStreaming")} field="enableStreaming" />
-          <SecretField
-            label="API Key"
-            which="model"
-            hint={t(
-              "apiKeyHint",
-              "API Key 使用 Windows DPAPI 保存在本机。已保存时显示 *****，留空保存则沿用已有密钥。"
-            )}
-            secrets={state.secrets}
-          />
-        </section>
-
-        <section className="native-card">
-          <h2>{t("settingsUi", "界面")}</h2>
-          <div className="native-field">
-            <label>{t("language", "语言")}</label>
-            <select
-              value={str("language")}
-              onChange={(e) => void ipcClient.invoke("settings.setLanguage", { language: e.target.value })}
-            >
-              {(state.languageOptions ?? []).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+    <div
+      className="settings-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("settings", "设置")}
+      data-testid="settings-page"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) closeSettings();
+      }}
+    >
+      <div className="settings-dialog">
+        <aside className="settings-nav">
+          <div className="settings-nav-search">
+            <Search size={14} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("search", "Search")}
+              aria-label={t("search", "Search")}
+            />
           </div>
-          <div className="native-field">
-            <label>{t("terminalShell", "终端 Shell")}</label>
-            <select
-              value={str("terminalShell")}
-              onChange={(e) => patch({ terminalShell: e.target.value })}
-            >
-              {(state.terminalShellOptions ?? []).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
+          <nav className="settings-nav-list">
+            {filteredSections.map((item) => {
+              const Icon = item.icon;
+              const selected = item.id === section;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`settings-nav-item${selected ? " is-active" : ""}`}
+                  onClick={() => setSection(item.id)}
+                >
+                  <Icon size={15} />
+                  <span>{t(item.labelKey, item.fallback)}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-        <section className="native-card">
-          <h2>{t("settingsEmbedding", "知识库 Embedding")}</h2>
-          <Field label="Endpoint" value={str("embeddingEndpoint")} field="embeddingEndpoint" />
-          <Field label={t("model", "模型")} value={str("embeddingModel")} field="embeddingModel" />
-          <Field label={t("dimension", "维度")} value={str("embeddingDimension")} field="embeddingDimension" />
-          <Field label={t("batchSize", "批大小")} value={str("embeddingBatchSize")} field="embeddingBatchSize" />
-          <Field label={t("chunkTarget", "Chunk 目标字数")} value={str("chunkTargetChars")} field="chunkTargetChars" />
-          <Field label={t("chunkOverlap", "Chunk 重叠")} value={str("chunkOverlapChars")} field="chunkOverlapChars" />
-          <Field label="TopK" value={str("searchTopK")} field="searchTopK" />
-          <Field label="MinScore" value={str("searchMinScore")} field="searchMinScore" />
-          <SecretField label="Embedding API Key" which="embedding" secrets={state.secrets} />
-        </section>
-
-        <section className="native-card">
-          <h2>TTS</h2>
-          <Check label={t("enabled", "启用")} checked={bool("ttsEnabled")} field="ttsEnabled" />
-          <Field label="Endpoint" value={str("ttsEndpoint")} field="ttsEndpoint" />
-          <Field label={t("modelName", "模型名")} value={str("ttsModelName")} field="ttsModelName" />
-          <div className="native-field">
-            <label>{t("voice", "音色")}</label>
-            <input value={str("ttsVoice")} readOnly />
-          </div>
-          <Field label={t("speed", "语速")} value={str("ttsSpeed")} field="ttsSpeed" />
-          <Field
-            label={t("instructions", "风格指令")}
-            hint={t("ttsInstructionsHint", "如「用温柔而欢快的语气」。留空则不发送该字段。")}
-            value={str("ttsInstructions")}
-            field="ttsInstructions"
-            multiline
-          />
-          <SecretField label="TTS API Key" which="tts" secrets={state.secrets} />
-        </section>
-
-        <section className="native-card">
-          <h2>{t("settingsMemory", "记忆")}</h2>
-          <Field label="Max Tokens" value={str("memoryMaxTokens")} field="memoryMaxTokens" />
-          <Field label={t("retentionDays", "保留天数")} value={str("memoryDailyRetentionDays")} field="memoryDailyRetentionDays" />
-          <Field
-            label={t("consolidationGap", "合并间隔(分钟)")}
-            value={str("memoryConsolidationGapMinutes")}
-            field="memoryConsolidationGapMinutes"
-          />
-        </section>
-
-        <section className="native-card">
-          <h2>{t("settingsProfile", "习惯画像")}</h2>
-          <Check label={t("enabled", "启用")} checked={bool("profileEnabled")} field="profileEnabled" />
-          <div className="native-field">
-            <label>{t("profileBackend", "存储后端")}</label>
-            <select
-              value={str("profileBackend")}
-              onChange={(e) => patch({ profileBackend: e.target.value })}
-            >
-              {(state.profileBackendOptions ?? []).map((o) => (
-                <option key={o.value} value={o.value} disabled={o.disabled}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Field label={t("userMaxChars", "USER 字数上限")} value={str("profileUserMaxChars")} field="profileUserMaxChars" />
-          <Field
-            label={t("lessonsMaxChars", "LESSONS 字数上限")}
-            value={str("profileLessonsMaxChars")}
-            field="profileLessonsMaxChars"
-          />
-          <p className="skillhub-card-meta">{str("profileDirectoryPath")}</p>
-          <div className="native-field-row">
+        <section className="settings-main">
+          <header className="settings-main-header">
+            <div className="settings-breadcrumb">
+              <span>{t("settings", "Settings")}</span>
+              <span className="settings-breadcrumb-sep">/</span>
+              <strong>{activeLabel}</strong>
+            </div>
             <button
               type="button"
-              className="native-btn"
-              disabled={!bool("canClearProfile")}
-              onClick={() => void ipcClient.invoke("settings.clearProfileUser")}
+              className="settings-close-btn"
+              aria-label={t("close", "关闭")}
+              onClick={closeSettings}
             >
-              {t("clearUser", "清空 USER")}
+              <X size={16} />
             </button>
-            <button
-              type="button"
-              className="native-btn"
-              disabled={!bool("canClearProfile")}
-              onClick={() => void ipcClient.invoke("settings.clearProfileLessons")}
-            >
-              {t("clearLessons", "清空 LESSONS")}
-            </button>
-          </div>
-          {str("profileStatus") ? <p className="skillhub-card-meta">{str("profileStatus")}</p> : null}
-        </section>
-
-        <section className="native-card">
-          <h2>{t("settingsCompaction", "上下文压缩")}</h2>
-          <Check label={t("enabled", "启用")} checked={bool("compactionEnabled")} field="compactionEnabled" />
-          <Check
-            label={t("dynamicCompaction", "动态压缩")}
-            checked={bool("dynamicCompactionEnabled")}
-            field="dynamicCompactionEnabled"
-          />
-          <Check
-            label={t("historyHygiene", "历史卫生")}
-            checked={bool("requestHistoryHygieneEnabled")}
-            field="requestHistoryHygieneEnabled"
-          />
-          <Check label={t("toolStorm", "Tool Storm")} checked={bool("toolStormEnabled")} field="toolStormEnabled" />
-          <Field label={t("contextWindow", "上下文窗口")} value={str("contextWindowTokens")} field="contextWindowTokens" />
-          <Field label={t("toolStormThreshold", "Tool Storm 阈值")} value={str("toolStormThreshold")} field="toolStormThreshold" />
-          <Field label={t("maxScreenshots", "截图上限")} value={str("maxToolScreenshots")} field="maxToolScreenshots" />
-        </section>
-
-        <section className="native-card">
-          <h2>MCP Search</h2>
-          <Check label={t("enabled", "启用")} checked={bool("mcpSearchEnabled")} field="mcpSearchEnabled" />
-          <Field label={t("mode", "模式")} value={str("mcpSearchMode")} field="mcpSearchMode" />
-          <Field
-            label={t("autoToolCount", "自动工具数阈值")}
-            value={str("mcpAutoThresholdToolCount")}
-            field="mcpAutoThresholdToolCount"
-          />
-          <Field
-            label={t("autoSchemaChars", "自动 Schema 字数阈值")}
-            value={str("mcpAutoThresholdSchemaChars")}
-            field="mcpAutoThresholdSchemaChars"
-          />
-        </section>
-
-        <section className="native-card">
-          <h2>{t("settingsTraining", "训练数据")}</h2>
-          <Check label={t("enabled", "启用")} checked={bool("trainingEnabled")} field="trainingEnabled" />
-          <Check
-            label={t("captureSuccess", "成功回合")}
-            checked={bool("captureSuccessfulTurns")}
-            field="captureSuccessfulTurns"
-            disabled={!bool("trainingEnabled")}
-          />
-          <Check
-            label={t("captureFailed", "失败回合")}
-            checked={bool("captureFailedTurns")}
-            field="captureFailedTurns"
-            disabled={!bool("trainingEnabled")}
-          />
-          <Check
-            label={t("captureSft", "Session SFT")}
-            checked={bool("captureSessionSft")}
-            field="captureSessionSft"
-            disabled={!bool("trainingEnabled")}
-          />
-          <Check
-            label={t("captureAttempts", "Attempts")}
-            checked={bool("captureAttempts")}
-            field="captureAttempts"
-            disabled={!bool("trainingEnabled")}
-          />
-          <Check
-            label={t("redactSecrets", "脱敏密钥")}
-            checked={bool("redactSecrets")}
-            field="redactSecrets"
-            disabled={!bool("trainingEnabled")}
-          />
-        </section>
-
-        <section className="native-card">
-          <h2>Computer Use</h2>
-          <Field label={t("screenshotEdge", "截图最长边")} value={str("cuScreenshotLongestEdge")} field="cuScreenshotLongestEdge" />
-          <Field label="JPEG Quality" value={str("cuScreenshotJpegQuality")} field="cuScreenshotJpegQuality" />
-          <Field label={t("treeDepth", "树深度")} value={str("cuDefaultMaxTreeDepth")} field="cuDefaultMaxTreeDepth" />
-          <Field label={t("maxNodes", "最大节点")} value={str("cuDefaultMaxNodes")} field="cuDefaultMaxNodes" />
-          <Field label={t("settleInterval", "Settle 间隔 ms")} value={str("cuSettleSampleIntervalMs")} field="cuSettleSampleIntervalMs" />
-          <Field label={t("settleSamples", "Settle 采样数")} value={str("cuSettleMinimumSamples")} field="cuSettleMinimumSamples" />
-          <Field label={t("uiaTimeout", "UIA 超时 ms")} value={str("cuUiaCallTimeoutMs")} field="cuUiaCallTimeoutMs" />
-          <Field label={t("overlayDelay", "Overlay 延迟 ms")} value={str("cuOverlayHideDelayMs")} field="cuOverlayHideDelayMs" />
-          <Field label={t("uiTreeRetention", "历史 UI 树保留")} value={str("cuHistoryUiTreeRetention")} field="cuHistoryUiTreeRetention" />
-          <Field
-            label={t("screenshotRetention", "截图保留分钟")}
-            value={str("cuScreenshotRetentionMinutes")}
-            field="cuScreenshotRetentionMinutes"
-          />
-          <Check
-            label={t("pruneUiTree", "裁剪历史 UI 树")}
-            checked={bool("cuPruneHistoricalUiTree")}
-            field="cuPruneHistoricalUiTree"
-          />
-          <Check
-            label={t("skipKeyboardScreenshot", "键盘动作跳过截图")}
-            checked={bool("cuSkipScreenshotForKeyboard")}
-            field="cuSkipScreenshotForKeyboard"
-          />
+          </header>
+          <div className="settings-main-body">{renderSection()}</div>
         </section>
       </div>
     </div>

@@ -87,6 +87,7 @@ public partial class WebChatView : UserControl
     /// <summary>Deep link from chat markdown, e.g. <c>athlon://team-trace?taskId=…</c>.</summary>
     public event EventHandler<string>? TeamTraceLinkRequested;
     public event EventHandler<ToolApprovalDecisionEventArgs>? ToolApprovalDecisionReceived;
+    public event EventHandler<SubAgentStopRequestedEventArgs>? SubAgentStopRequested;
     public event EventHandler<ToolDetailRequestEventArgs>? ToolDetailRequested;
     public event EventHandler? PlanBuildRequested;
     public event EventHandler? PlanReviseRequested;
@@ -359,6 +360,8 @@ public partial class WebChatView : UserControl
 public sealed record ToolApprovalDecisionEventArgs(
     string ToolCallId,
     ToolApprovalDecision Decision);
+
+public sealed record SubAgentStopRequestedEventArgs(string ToolCallId);
 
 public sealed record ToolDetailRequestEventArgs(
     string? MessageId,

@@ -12,7 +12,9 @@ public sealed class SubAgentBackgroundExecutor(
     ISubAgentTaskStore taskStore,
     ISubAgentCompletionStore completionStore,
     IServiceProvider serviceProvider,
-    IAppLogger logger)
+    IAppLogger logger,
+    SubAgentCardRegistry? cards = null,
+    ISubAgentRunControl? runs = null)
 {
     private readonly SubAgentSettings _subAgent = settings.SubAgent;
     private readonly IAppLogger _logger = logger.ForContext("SubAgentBackgroundExecutor");
@@ -92,20 +94,62 @@ public sealed class SubAgentBackgroundExecutor(
         if (record is null)
         {
             _logger.Warning("Background sub-agent task not found (race?): parent={ParentId} task={TaskId}", item.ParentSessionId, item.TaskId);
+            FinishCard(item.CardToolCallId);
+            return;
+        }
+
+        if (item.CardToolCallId is { } pendingId && runs?.IsStopRequested(pendingId) == true)
+        {
+            cards?.Find(pendingId)?.Seal(SubAgentCardPhases.Cancelled);
+            FinishCard(pendingId);
+            record = record with
+            {
+                Status = "failed",
+                Error = "The user stopped this sub-agent.",
+                CompletedAt = DateTimeOffset.UtcNow
+            };
+            await taskStore.UpdateAsync(item.ParentSessionId, record, CancellationToken.None).ConfigureAwait(false);
             return;
         }
 
         record = record with { Status = "running" };
         await taskStore.UpdateAsync(item.ParentSessionId, record, cancellationToken).ConfigureAwait(false);
 
-        var outcome = await runExecutor.ExecuteAsync(
-            item.ParentSessionId,
-            item.SubSessionId,
-            item.Role,
-            item.Message,
-            cancellationToken).ConfigureAwait(false);
+        var runToken = cancellationToken;
+        if (item.CardToolCallId is { } linkedId && runs is not null && runs.TryGetToken(linkedId, out var linked))
+        {
+            runToken = linked;
+        }
 
-        await registry.UpdateLastActivityAsync(item.ParentSessionId, item.SubSessionId, cancellationToken).ConfigureAwait(false);
+        var card = item.CardToolCallId is null ? null : cards?.Find(item.CardToolCallId);
+        SubAgentRunOutcome outcome;
+        try
+        {
+            using var ambient = card is null ? null : SubAgentCardAmbient.Push(card);
+            try
+            {
+                outcome = await runExecutor.ExecuteAsync(
+                    item.ParentSessionId,
+                    item.SubSessionId,
+                    item.Role,
+                    item.Message,
+                    runToken).ConfigureAwait(false);
+                card?.Seal(outcome.IsSuccess ? SubAgentCardPhases.Succeeded : SubAgentCardPhases.Failed);
+            }
+            catch (OperationCanceledException)
+            {
+                var stopped = item.CardToolCallId is { } id && runs?.IsStopRequested(id) == true;
+                card?.Seal(stopped ? SubAgentCardPhases.Cancelled : SubAgentCardPhases.Failed);
+                outcome = SubAgentRunOutcome.Fail(
+                    stopped ? "The user stopped this sub-agent." : "Sub-agent run cancelled.");
+            }
+        }
+        finally
+        {
+            FinishCard(item.CardToolCallId);
+        }
+
+        await registry.UpdateLastActivityAsync(item.ParentSessionId, item.SubSessionId, CancellationToken.None).ConfigureAwait(false);
 
         var entry = await registry.FindBySubSessionIdAsync(item.ParentSessionId, item.SubSessionId, cancellationToken).ConfigureAwait(false);
         if (entry is not null)
@@ -147,5 +191,16 @@ public sealed class SubAgentBackgroundExecutor(
         {
             _logger.Warning("Background sub-agent failed task={TaskId} error={Error}", item.TaskId, outcome.Error);
         }
+    }
+
+    private void FinishCard(string? toolCallId)
+    {
+        if (string.IsNullOrWhiteSpace(toolCallId))
+        {
+            return;
+        }
+
+        runs?.Complete(toolCallId);
+        cards?.Forget(toolCallId);
     }
 }

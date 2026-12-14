@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Athlon.Agent.App.Windows;
 
@@ -83,15 +84,11 @@ public sealed partial class RecordWindowToolbarWindow : Window
     {
         var ownerLeft = _owner.Left;
         var ownerTop = _owner.Top;
-        if (_owner.WindowState == WindowState.Maximized)
+        if (_owner.WindowState == WindowState.Maximized
+            && TryGetOwnerBoundsDip(out var left, out var top, out _, out _))
         {
-            var handle = new System.Windows.Interop.WindowInteropHelper(_owner).Handle;
-            if (handle != IntPtr.Zero
-                && Services.WindowCaptureService.TryGetWindowScreenBounds(handle, out var l, out var t, out _, out _))
-            {
-                ownerLeft = l;
-                ownerTop = t;
-            }
+            ownerLeft = left;
+            ownerTop = top;
         }
 
         Left = ownerLeft + 24;
@@ -121,9 +118,10 @@ public sealed partial class RecordWindowToolbarWindow : Window
             return;
         }
 
-        var screen = PointToScreen(e.GetPosition(this));
-        Left = screen.X - _dragOffset.Value.X;
-        Top = screen.Y - _dragOffset.Value.Y;
+        // PointToScreen returns device pixels under PerMonitorV2; Window.Left/Top are DIP.
+        var screenDip = DevicePixelsToDip(PointToScreen(e.GetPosition(this)));
+        Left = screenDip.X - _dragOffset.Value.X;
+        Top = screenDip.Y - _dragOffset.Value.Y;
         ClampToOwner();
     }
 
@@ -150,7 +148,7 @@ public sealed partial class RecordWindowToolbarWindow : Window
 
     private void ClampToOwner()
     {
-        if (!TryGetOwnerScreenBounds(out var left, out var top, out var width, out var height))
+        if (!TryGetOwnerBoundsDip(out var left, out var top, out var width, out var height))
         {
             return;
         }
@@ -170,16 +168,32 @@ public sealed partial class RecordWindowToolbarWindow : Window
         Top = Math.Clamp(Top, minY, Math.Max(minY, maxY));
     }
 
-    private bool TryGetOwnerScreenBounds(out int left, out int top, out int width, out int height)
+    private bool TryGetOwnerBoundsDip(out double left, out double top, out double width, out double height)
     {
         left = top = width = height = 0;
         var handle = new System.Windows.Interop.WindowInteropHelper(_owner).Handle;
-        if (handle == IntPtr.Zero)
+        if (handle == IntPtr.Zero
+            || !Services.WindowCaptureService.TryGetWindowScreenBounds(
+                handle, out var deviceLeft, out var deviceTop, out var deviceWidth, out var deviceHeight))
         {
             return false;
         }
 
-        return Services.WindowCaptureService.TryGetWindowScreenBounds(handle, out left, out top, out width, out height);
+        var topLeft = DevicePixelsToDip(new Point(deviceLeft, deviceTop));
+        var bottomRight = DevicePixelsToDip(new Point(deviceLeft + deviceWidth, deviceTop + deviceHeight));
+        left = topLeft.X;
+        top = topLeft.Y;
+        width = Math.Max(1, bottomRight.X - topLeft.X);
+        height = Math.Max(1, bottomRight.Y - topLeft.Y);
+        return true;
+    }
+
+    private Point DevicePixelsToDip(Point devicePixels)
+    {
+        var fromDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice
+            ?? PresentationSource.FromVisual(_owner)?.CompositionTarget?.TransformFromDevice
+            ?? Matrix.Identity;
+        return fromDevice.Transform(devicePixels);
     }
 
     private void StartButton_OnClick(object sender, RoutedEventArgs e) =>

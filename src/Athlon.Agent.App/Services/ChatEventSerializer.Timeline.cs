@@ -7,6 +7,7 @@ using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Plan;
 using Athlon.Agent.Core.Streaming;
+using Athlon.Agent.Core.SubAgents;
 
 namespace Athlon.Agent.App.Services;
 
@@ -24,7 +25,7 @@ internal static partial class ChatEventSerializer
         var items = summary.Items.Select(item => new
         {
             kind = item.Kind.ToString().ToLowerInvariant(),
-            verb = item.Kind == TurnActivityKind.Tool
+            verb = item.Kind is TurnActivityKind.Tool or TurnActivityKind.Subagent
                 ? item.Verb
                 : LocalizeActivityVerb(item.Kind),
             detail = item.Detail,
@@ -88,6 +89,47 @@ internal static partial class ChatEventSerializer
 
     public static string SerializeTurnActivityOutput(string toolCallId, string delta) =>
         SerializeAgui("TURN_ACTIVITY_OUTPUT", new { toolCallId, delta });
+
+    public static string SerializeSubAgentCard(SubAgentCardUpdate update, long? seq = null) =>
+        SerializeAgui("SUBAGENT_CARD", new
+        {
+            seq,
+            entryId = "subagent:" + update.ToolCallId,
+            toolCallId = update.ToolCallId,
+            title = update.Title,
+            role = update.Role,
+            activityVerb = update.ActivityVerb,
+            activityDetail = update.ActivityDetail,
+            exploredFileCount = update.ExploredFileCount,
+            phase = update.Phase
+        });
+
+    internal static SubAgentCardUpdate? TryReplaySubAgentCard(ChatMessageViewModel message)
+    {
+        if (!message.IsTool
+            || string.IsNullOrWhiteSpace(message.ToolCallId)
+            || !SubAgentCardText.ShouldDisplayCard(message.ToolName, message.ToolArgumentsText))
+        {
+            return null;
+        }
+
+        var phase = message.ToolCallStatus switch
+        {
+            ToolCallDisplayStatus.Failed or ToolCallDisplayStatus.ApprovalDenied => SubAgentCardPhases.Failed,
+            ToolCallDisplayStatus.Cancelled => SubAgentCardPhases.Cancelled,
+            ToolCallDisplayStatus.Preparing
+                or ToolCallDisplayStatus.Running
+                or ToolCallDisplayStatus.AwaitingApproval => SubAgentCardPhases.Running,
+            _ => SubAgentCardPhases.Succeeded
+        };
+
+        return SubAgentCardText.Describe(
+            message.ToolCallId,
+            string.Empty,
+            message.ToolName,
+            message.ToolArgumentsText,
+            phase);
+    }
 
     private static string LocalizeActivityVerb(TurnActivityKind kind) => kind switch
     {

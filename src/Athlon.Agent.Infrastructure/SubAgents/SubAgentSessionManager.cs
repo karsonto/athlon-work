@@ -106,14 +106,14 @@ public sealed class SubAgentSessionManager(
         if (timeout == 0)
         {
             var task = await taskStore.CreateAsync(parentSessionId, sessionKey, subSessionId, cancellationToken).ConfigureAwait(false);
-            backgroundExecutor.Enqueue(new SubAgentBackgroundWorkItem(
+            EnqueueBackground(
                 parentSessionId,
                 subSessionId,
                 sessionKey,
                 role.Trim(),
                 message.Trim(),
                 task.TaskId,
-                spawnRunId));
+                spawnRunId);
             return new SpawnResult(
                 "accepted",
                 spawnRunId,
@@ -176,14 +176,14 @@ public sealed class SubAgentSessionManager(
         if (timeout == 0)
         {
             var task = await taskStore.CreateAsync(parentSessionId, entry.SessionKey, entry.SubSessionId, cancellationToken).ConfigureAwait(false);
-            backgroundExecutor.Enqueue(new SubAgentBackgroundWorkItem(
+            EnqueueBackground(
                 parentSessionId,
                 entry.SubSessionId,
                 entry.SessionKey,
                 entry.Role,
                 message.Trim(),
                 task.TaskId,
-                entry.SpawnRunId));
+                entry.SpawnRunId);
             return new SendResult("accepted", entry.SessionKey, null, null, task.TaskId);
         }
 
@@ -299,6 +299,28 @@ public sealed class SubAgentSessionManager(
         string taskId,
         CancellationToken cancellationToken = default) =>
         taskStore.GetAsync(parentSessionId, taskId, cancellationToken);
+
+    private void EnqueueBackground(
+        string parentSessionId,
+        string subSessionId,
+        string sessionKey,
+        string role,
+        string message,
+        string taskId,
+        string runId)
+    {
+        var card = SubAgentCardAmbient.Current;
+        card?.HandOff();
+        backgroundExecutor.Enqueue(new SubAgentBackgroundWorkItem(
+            parentSessionId,
+            subSessionId,
+            sessionKey,
+            role,
+            message,
+            taskId,
+            runId,
+            card?.ToolCallId));
+    }
 
     private async Task<SubAgentSessionEntry?> ResolveEntryAsync(
         string parentSessionId,

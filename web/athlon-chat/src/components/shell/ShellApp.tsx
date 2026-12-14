@@ -13,6 +13,7 @@ import { SettingsPage } from "../settings/SettingsPage";
 import { NavigationSidebar } from "../sidebar/NavigationSidebar";
 import { SkillHubPage } from "../skillhub/SkillHubPage";
 import { TeamsPage } from "../teams/TeamsPage";
+import { ModelSetupPrompt } from "./ModelSetupPrompt";
 import { ShellLayout } from "./ShellLayout";
 
 /**
@@ -51,9 +52,9 @@ export function ShellApp() {
 
   let contentNode = chatNode;
   if (page === "SkillHub") contentNode = <SkillHubPage />;
-  else if (page === "Settings") contentNode = <SettingsPage />;
   else if (page === "Knowledge") contentNode = <KnowledgePage />;
   else if (page === "Teams") contentNode = <TeamsPage />;
+  // Settings opens as an overlay modal (chat stays underneath).
 
   return (
     <div className="shell-app-root">
@@ -73,9 +74,11 @@ export function ShellApp() {
           void ipcClient.invoke("shell.setLayout", { sidebarWidth: width, commit: true }).catch(() => {})
         }
       />
+      <ModelSetupPrompt />
       <ErrorBanner />
       <CaptureWindowModal />
       <RecordWindowEngine />
+      {page === "Settings" ? <SettingsPage /> : null}
     </div>
   );
 }

@@ -180,6 +180,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISubAgentRegistry, FileSubAgentRegistry>();
         services.AddSingleton<ISubAgentTaskStore, FileSubAgentTaskStore>();
         services.AddSingleton<ISubAgentCompletionStore, FileSubAgentCompletionStore>();
+        services.AddSingleton<ISubAgentRunControl, SubAgentRunControl>();
+        services.AddSingleton<ISubAgentCardSink, NullSubAgentCardSink>();
+        services.AddSingleton<SubAgentCardRegistry>();
         services.AddSingleton<SubAgentRunExecutor>();
         services.AddSingleton<SubAgentBackgroundExecutor>();
         services.AddSingleton<ISubAgentSessionManager, SubAgentSessionManager>();

@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,6 +27,8 @@ public partial class TeamTraceWindow : Window
     private bool _webReady;
     private bool _pollInFlight;
     private string? _lastFingerprint;
+    private string? _tempHtmlPath;
+    private bool _preferMaximized = true;
 
     private TeamTraceWindow(
         TeamTask task,
@@ -71,7 +75,13 @@ public partial class TeamTraceWindow : Window
 
             if (existing.WindowState == WindowState.Minimized)
             {
-                existing.WindowState = WindowState.Maximized;
+                existing.WindowState = WindowState.Normal;
+                existing.NudgeWebViewComposition();
+                if (existing._preferMaximized)
+                {
+                    existing.WindowState = WindowState.Maximized;
+                    existing.NudgeWebViewComposition();
+                }
             }
 
             existing.Show();
@@ -183,28 +193,35 @@ public partial class TeamTraceWindow : Window
     {
         try
         {
+            ApplyThemeBackground();
+
+            // Wait one layout pass so WebView2 gets a non-zero HWND size before init.
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             await WebView2Initializer.EnsureCoreWebView2Async(TraceWebView).ConfigureAwait(true);
             var core = TraceWebView.CoreWebView2
                 ?? throw new InvalidOperationException("WebView2 failed to initialize.");
             core.Settings.AreDefaultContextMenusEnabled = false;
+#if DEBUG
+            core.Settings.AreDevToolsEnabled = true;
+#else
             core.Settings.AreDevToolsEnabled = false;
+#endif
             core.Settings.IsStatusBarEnabled = false;
             core.WebMessageReceived += OnWebMessageReceived;
+            NudgeWebViewComposition();
 
-            // NavigateToString is async: pushing Tools before NavigationCompleted can no-op
-            // applyTraceUpdate while still stamping _lastFingerprint, so reopen stays empty.
-            var navigationDone = new TaskCompletionSource<bool>(
+            // Navigate via temp file — NavigateToString + WindowStyle=None often paints black
+            // and also has a ~1.5–2MB practical size ceiling for large transcripts.
+            var navigationDone = new TaskCompletionSource<(bool Ok, string? Error)>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             void OnNavigationCompleted(object? _, CoreWebView2NavigationCompletedEventArgs args)
             {
                 core.NavigationCompleted -= OnNavigationCompleted;
-                navigationDone.TrySetResult(args.IsSuccess);
+                navigationDone.TrySetResult((args.IsSuccess, args.IsSuccess ? null : args.WebErrorStatus.ToString()));
             }
 
             core.NavigationCompleted += OnNavigationCompleted;
 
-            // Bake transcripts into the first document so close/reopen does not depend solely on a
-            // post-navigation script push (which used to race and leave Tools empty).
             var task = _task;
             var events = _events;
             var teamName = _teamName;
@@ -221,31 +238,73 @@ public partial class TeamTraceWindow : Window
                 return (html, fingerprint);
             }).ConfigureAwait(true);
 
-            core.NavigateToString(initial.html);
+            _tempHtmlPath = Path.Combine(
+                Path.GetTempPath(),
+                $"athlon-team-trace-{task.TaskId}-{Guid.NewGuid():N}.html");
+            await File.WriteAllTextAsync(_tempHtmlPath, initial.html, Encoding.UTF8).ConfigureAwait(true);
+            var navUri = new Uri(_tempHtmlPath).AbsoluteUri;
+            core.Navigate(navUri);
 
             var navigated = await navigationDone.Task.ConfigureAwait(true);
-            if (!navigated)
+            if (!navigated.Ok)
             {
-                throw new InvalidOperationException("Team Trace page failed to load.");
+                throw new InvalidOperationException(
+                    $"Team Trace page failed to load ({navigated.Error ?? "unknown"}).");
             }
 
             _webReady = true;
+            if (LoadingText is not null)
+            {
+                LoadingText.Visibility = Visibility.Collapsed;
+            }
+
             if (!string.IsNullOrWhiteSpace(initial.fingerprint))
             {
                 _lastFingerprint = initial.fingerprint;
             }
+
+            // Maximize only after first paint — opening Maximized with custom chrome blacks out WebView2.
+            if (_preferMaximized && WindowState != WindowState.Maximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+
+            NudgeWebViewComposition();
 
             if (_live)
             {
                 _pollTimer?.Start();
             }
 
-            // Refresh once more in case member files changed while the page was loading.
             await PushPayloadAsync(force: true).ConfigureAwait(true);
+            NudgeWebViewComposition();
         }
         catch (Exception ex)
         {
+            if (LoadingText is not null)
+            {
+                LoadingText.Text = "Team Trace failed to load";
+                LoadingText.Visibility = Visibility.Visible;
+            }
+
             MessageBox.Show(this, ex.Message, "Team Trace", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ApplyThemeBackground()
+    {
+        var bg = AppThemeManager.Current.Chrome.Panel;
+        TraceWebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(bg.A, bg.R, bg.G, bg.B);
+    }
+
+    private void NudgeWebViewComposition()
+    {
+        // Tiny size twitch forces WPF/WebView2 to re-composite after WindowStyle=None state changes.
+        var width = Width;
+        if (width > 0 && WindowState == WindowState.Normal)
+        {
+            Width = width + 1;
+            Width = width;
         }
     }
 
@@ -253,10 +312,34 @@ public partial class TeamTraceWindow : Window
     {
         AppThemeManager.ThemeChanged -= OnAppThemeChanged;
         _pollTimer?.Stop();
+        TryDeleteTempHtml();
+    }
+
+    private void TryDeleteTempHtml()
+    {
+        var path = _tempHtmlPath;
+        _tempHtmlPath = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Temp cleanup is best-effort.
+        }
     }
 
     private void OnAppThemeChanged(object? sender, EventArgs e)
     {
+        ApplyThemeBackground();
         if (!_webReady || TraceWebView.CoreWebView2 is null)
         {
             return;
@@ -457,8 +540,11 @@ public partial class TeamTraceWindow : Window
 
     private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Close();
 
-    private void ToggleWindowState() =>
+    private void ToggleWindowState()
+    {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        NudgeWebViewComposition();
+    }
 
     private void UpdateMaximizeRestoreButton()
     {

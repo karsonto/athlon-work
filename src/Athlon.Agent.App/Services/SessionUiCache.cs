@@ -1,5 +1,6 @@
 using System.Windows.Threading;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.SubAgents;
 
 namespace Athlon.Agent.App.Services;
 
@@ -24,17 +25,21 @@ public sealed class SessionUiCache
     private readonly ChatReplaySnapshotCache? _replayCache;
     private readonly int _capacity;
 
+    private readonly ISubAgentRunControl? _subAgentRuns;
+
     public SessionUiCache(
         Dispatcher dispatcher,
         AppSettings settings,
         int capacity = DefaultCapacity,
-        ChatReplaySnapshotCache? replayCache = null)
+        ChatReplaySnapshotCache? replayCache = null,
+        ISubAgentRunControl? subAgentRuns = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _dispatcher = dispatcher;
         _settings = settings;
         _capacity = capacity;
         _replayCache = replayCache;
+        _subAgentRuns = subAgentRuns;
     }
 
     public void AttachChatViewToAll(Controls.WebChatView? chatView)
@@ -79,6 +84,7 @@ public sealed class SessionUiCache
             }
         }
 
+        controller.SubAgentRuns = _subAgentRuns;
         controller.SetShowToolCalls(true);
         // Always-on: migrate legacy false values when controllers are created.
         _settings.Ui.ShowToolCalls = true;

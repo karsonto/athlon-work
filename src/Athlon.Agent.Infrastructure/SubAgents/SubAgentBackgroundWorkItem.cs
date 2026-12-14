@@ -7,4 +7,5 @@ public sealed record SubAgentBackgroundWorkItem(
     string Role,
     string Message,
     string TaskId,
-    string RunId);
+    string RunId,
+    string? CardToolCallId = null);

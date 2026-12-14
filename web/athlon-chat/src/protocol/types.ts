@@ -25,6 +25,13 @@ export interface TurnActivityItem {
   messageId?: string | null;
   toolCallId?: string | null;
   lines?: DiffLineItem[] | null;
+  /** Live sub-agent card fields, overlaid onto a tool-fold item. */
+  subagentTitle?: string;
+  subagentRole?: string;
+  activityVerb?: string | null;
+  activityDetail?: string | null;
+  exploredFileCount?: number;
+  phase?: string;
 }
 
 export interface FileChangedItem {
@@ -77,6 +84,10 @@ export interface AguiEvent {
   totalRemoved?: number;
   toolCallId?: string;
   toolCallName?: string;
+  role?: string;
+  activityVerb?: string | null;
+  activityDetail?: string | null;
+  phase?: string;
   toolName?: string;
   arguments?: string;
   approved?: boolean;
@@ -154,6 +165,19 @@ export interface FilesChangedEntry {
   files: FileChangedItem[];
 }
 
+export interface SubagentEntry {
+  kind: "subagent";
+  key: string;
+  seq: number;
+  toolCallId: string;
+  title: string;
+  role: string;
+  activityVerb?: string | null;
+  activityDetail?: string | null;
+  exploredFileCount: number;
+  phase: string;
+}
+
 export interface ToolCallEntry {
   kind: "toolCall";
   key: string;
@@ -218,6 +242,7 @@ export type TimelineEntry =
   | AssistantEntry
   | TurnActivityEntry
   | FilesChangedEntry
+  | SubagentEntry
   | ToolCallEntry
   | CompactionEntry
   | PlanClarifyEntry

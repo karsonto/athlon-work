@@ -9,7 +9,6 @@
         Height="820"
         MinWidth="900"
         MinHeight="560"
-        WindowState="Maximized"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource PreviewWindowStyle}">
     <shell:WindowChrome.WindowChrome>
@@ -65,9 +64,17 @@
         <Border Grid.Row="1"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="1"
-                CornerRadius="0"
-                ClipToBounds="True">
-            <wv2:WebView2 x:Name="TraceWebView" />
+                Background="{DynamicResource Brush.Panel}">
+            <!-- Do not ClipToBounds around WebView2 — it commonly paints black under WindowStyle=None. -->
+            <Grid>
+                <TextBlock x:Name="LoadingText"
+                           Text="Loading Team Trace…"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.SubtleText}"
+                           FontSize="13" />
+                <wv2:WebView2 x:Name="TraceWebView" />
+            </Grid>
         </Border>
     </Grid>
 </Window>

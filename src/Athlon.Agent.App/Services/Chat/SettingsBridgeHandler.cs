@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Windows.Threading;
 using Athlon.Agent.App.Navigation;
+using Athlon.Agent.App.Resources;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 
@@ -55,6 +56,23 @@ public sealed class SettingsBridgeHandler : IDisposable
         {
             _shell.CurrentPage = AppPage.Chat;
             return new { ok = true };
+        });
+
+        bridge.Register("settings.checkUpdate", async _ =>
+        {
+            var banner = _shell.UpdateBanner;
+            if (banner.InstallUpdateFromMenuCommand.CanExecute(null))
+            {
+                await banner.InstallUpdateFromMenuCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            return new
+            {
+                ok = true,
+                message = banner.HasPendingUpdate
+                    ? banner.UpdateBannerText
+                    : Strings.Get("Update_UpToDate")
+            };
         });
 
         bridge.RegisterSync("settings.setLanguage", parameters =>
@@ -539,6 +557,14 @@ public sealed class SettingsBridgeHandler : IDisposable
             cuPruneHistoricalUiTree = Vm.ComputerUsePruneHistoricalUiTree,
             cuScreenshotRetentionMinutes = Vm.ComputerUseScreenshotRetentionMinutesText,
             cuSkipScreenshotForKeyboard = s.ComputerUse.SkipScreenshotForKeyboardActions,
+            about = new
+            {
+                productName = AppVersionInfo.ProductName,
+                version = AppVersionInfo.VersionDisplay,
+                description = Strings.Get("About_Description"),
+                contact = Strings.Get("About_Contact"),
+                logoUrl = ChatMarkdownAssets.VirtualBaseUrl + "app-icon-128.png" + ChatMarkdownAssets.AssetCacheQuery,
+            },
             hasStoredApiKey = Vm.HasStoredApiKey,
             isApiKeyRevealed = Vm.IsApiKeyRevealed,
             showApiKeyMask = Vm.ShowApiKeyMask,

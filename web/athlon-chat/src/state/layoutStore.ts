@@ -97,6 +97,14 @@ class LayoutStore {
     this.emit();
   }
 
+  /** Switch the visible shell page without advancing the host version. */
+  openPage(page: ShellPage): void {
+    const next = normalizePage(page);
+    if (next === this.state.page) return;
+    this.state = { ...this.state, page: next };
+    this.emit();
+  }
+
   setWorkspaceWidth(width: number): void {
     const next = clampWorkspaceWidth(width);
     if (next === this.state.workspaceWidth) return;

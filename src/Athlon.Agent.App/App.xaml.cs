@@ -8,6 +8,7 @@ using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.SubAgents;
 using Athlon.Agent.Core.Cli;
 using Athlon.Agent.Core.BehaviorReport;
 using Athlon.Agent.Core.Sso;
@@ -77,7 +78,8 @@ public partial class App : Application
             services.AddSingleton(sp => new SessionUiCache(
                 System.Windows.Threading.Dispatcher.CurrentDispatcher,
                 sp.GetRequiredService<AppSettings>(),
-                replayCache: sp.GetRequiredService<ChatReplaySnapshotCache>()));
+                replayCache: sp.GetRequiredService<ChatReplaySnapshotCache>(),
+                subAgentRuns: sp.GetRequiredService<ISubAgentRunControl>()));
             services.AddSingleton<ChatReplaySnapshotCache>();
             services.AddSingleton<SessionTurnHost>();
             services.AddSingleton<IDesktopSessionRunProbe>(sp =>
@@ -92,6 +94,7 @@ public partial class App : Application
             services.AddSingleton<AppUpdateService>();
             services.AddSingleton<ClipboardImageAttachmentReader>();
             services.AddAthlonViewModels();
+            services.AddSingleton<ISubAgentCardSink, ChatSubAgentCardSink>();
             _services = services.BuildServiceProvider();
             StartupTrace("ServiceProvider built");
             SessionSwitchProfiler.Initialize(

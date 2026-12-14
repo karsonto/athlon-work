@@ -3,7 +3,12 @@ import { timelineStore } from "./state/timelineStore";
 import { composerStore, type ComposerStateSnapshot } from "./state/composerStore";
 import { postToHost } from "./protocol/bridge";
 import { ipcClient } from "./protocol/ipc";
-import { type TimelineEntry, type TurnActivityEntry, type TurnActivityItem } from "./protocol/types";
+import {
+  type SubagentEntry,
+  type TimelineEntry,
+  type TurnActivityEntry,
+  type TurnActivityItem,
+} from "./protocol/types";
 import { t } from "./utils/i18n";
 import { shouldShowEmptyComposerHero } from "./utils/sessionTitle";
 import { UserMessageRow } from "./components/UserMessageRow";
@@ -28,7 +33,10 @@ function hasLiveWorkingIndicator(entries: TimelineEntry[]): boolean {
     if (entry.kind === "turnActivity") {
       const hasTools = entry.items.some((item) => item.kind !== "thought");
       const hasLive = entry.items.some(
-        (item) => item.status === "running" || item.status === "preparing"
+        (item) =>
+          item.status === "running" ||
+          item.status === "preparing" ||
+          (item.kind === "subagent" && item.phase === "running")
       );
       if (!hasTools || hasLive || entry.thoughtCount === 0) return true;
       break;
@@ -51,8 +59,7 @@ function mergeActivityItems(
   for (const item of incoming) {
     if (item.toolCallId && indexByToolCallId.has(item.toolCallId)) {
       const idx = indexByToolCallId.get(item.toolCallId)!;
-      const prev = result[idx];
-      result[idx] = !item.body && prev.body ? { ...item, body: prev.body } : item;
+      result[idx] = mergeActivityItem(result[idx], item);
     } else {
       if (item.toolCallId) indexByToolCallId.set(item.toolCallId, result.length);
       result.push(item);
@@ -61,19 +68,101 @@ function mergeActivityItems(
   return result;
 }
 
+function mergeActivityItem(prev: TurnActivityItem, item: TurnActivityItem): TurnActivityItem {
+  return {
+    ...item,
+    body: item.body || prev.body,
+    kind: prev.kind === "subagent" || item.kind === "subagent" ? "subagent" : item.kind,
+    subagentTitle: item.subagentTitle || prev.subagentTitle,
+    subagentRole: item.subagentRole || prev.subagentRole,
+    activityVerb: item.activityVerb ?? prev.activityVerb,
+    activityDetail: item.activityDetail ?? prev.activityDetail,
+    exploredFileCount: item.exploredFileCount ?? prev.exploredFileCount,
+    phase: item.phase || prev.phase,
+  };
+}
+
+function subagentToItem(entry: SubagentEntry): TurnActivityItem {
+  return {
+    kind: "subagent",
+    verb: entry.role,
+    detail: entry.title,
+    toolCallId: entry.toolCallId,
+    status:
+      entry.phase === "failed"
+        ? "failed"
+        : entry.phase === "cancelled"
+          ? "cancelled"
+          : entry.phase === "running"
+            ? "running"
+            : "succeeded",
+    subagentTitle: entry.title,
+    subagentRole: entry.role,
+    activityVerb: entry.activityVerb,
+    activityDetail: entry.activityDetail,
+    exploredFileCount: entry.exploredFileCount,
+    phase: entry.phase,
+  };
+}
+
+function nestSubagents(items: TurnActivityItem[], subs: SubagentEntry[]): TurnActivityItem[] {
+  return mergeActivityItems(items, subs.map(subagentToItem));
+}
+
+function activityShell(subs: SubagentEntry[]): TurnActivityEntry {
+  return {
+    kind: "turnActivity",
+    key: `activity:subagent:${subs[0]?.toolCallId || "card"}`,
+    seq: subs[0]?.seq ?? 0,
+    items: nestSubagents([], subs),
+    editedFileCount: 0,
+    exploredFileCount: 0,
+    searchCount: 0,
+    commandCount: 0,
+    thoughtCount: 0,
+    totalAdded: 0,
+    totalRemoved: 0,
+    durationMs: 0,
+    upsert: subs.some((entry) => entry.phase === "running"),
+  };
+}
+
 /**
  * Consolidates multiple TURN_ACTIVITY folds within the same turn (between user/compaction
  * boundaries) into a single TurnActivityEntry at the first fold's slot so "N tools used"
- * and "Worked for Xs" only appear once per turn.
+ * and "Worked for Xs" only appear once per turn. Sub-agent cards land inside that fold.
  */
 export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEntry[] {
   const out: TimelineEntry[] = [];
   let activeTurnActivityIndex = -1;
+  let pendingSubagents: SubagentEntry[] = [];
+
+  const flushPending = () => {
+    if (pendingSubagents.length === 0) return;
+    if (activeTurnActivityIndex === -1) {
+      activeTurnActivityIndex = out.length;
+      out.push(activityShell(pendingSubagents));
+    } else {
+      const prev = out[activeTurnActivityIndex] as TurnActivityEntry;
+      out[activeTurnActivityIndex] = {
+        ...prev,
+        items: nestSubagents(prev.items, pendingSubagents),
+        upsert: prev.upsert || pendingSubagents.some((entry) => entry.phase === "running"),
+      };
+    }
+    pendingSubagents = [];
+  };
 
   for (const entry of entries) {
     if (entry.kind === "user" || entry.kind === "compaction") {
+      flushPending();
       activeTurnActivityIndex = -1;
       out.push(entry);
+      continue;
+    }
+
+    if (entry.kind === "subagent") {
+      pendingSubagents.push(entry);
       continue;
     }
 
@@ -96,12 +185,15 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
           durationMs: prev.durationMs + entry.durationMs,
         };
       }
+      flushPending();
       continue;
     }
 
+    flushPending();
     out.push(entry);
   }
 
+  flushPending();
   return out;
 }
 
@@ -132,6 +224,8 @@ function renderEntry(
       return <FilesChangedCard key={entry.key} entry={entry} />;
     case "toolCall":
       return <ToolCallCard key={entry.key} entry={entry} themeVersion={themeVersion} />;
+    case "subagent":
+      return null;
     case "compaction":
       return <CompactionCard key={entry.key} entry={entry} />;
     case "planClarify":

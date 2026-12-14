@@ -7,7 +7,9 @@ namespace Athlon.Agent.Infrastructure.SubAgents;
 public sealed class SubAgentTool(
     AppSettings settings,
     Lazy<ISubAgentSessionManager> sessionManager,
-    IActiveAgentSessionContext activeSessionContext) : IAgentTool, ISubAgentTool, IExcludedFromChildAgentToolkit, IParallelizableAgentTool
+    IActiveAgentSessionContext activeSessionContext,
+    SubAgentCardRegistry cards,
+    ISubAgentRunControl runs) : IAgentTool, ISubAgentTool, IExcludedFromChildAgentToolkit, IParallelizableAgentTool
 {
     private readonly SubAgentRunTool _run = new(settings, sessionManager, activeSessionContext);
     private readonly SubAgentInspectTool _inspect = new(settings, sessionManager, activeSessionContext);
@@ -42,6 +44,13 @@ public sealed class SubAgentTool(
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
     {
         var action = invocation.Arguments.GetString("action")?.Trim();
+        if (action is "spawn" or "send"
+            && AmbientToolOutputStream.CurrentToolCallId is { Length: > 0 } toolCallId
+            && ShouldShowCard(invocation, action))
+        {
+            return RunWithCardAsync(invocation, toolCallId, cancellationToken);
+        }
+
         return action switch
         {
             "spawn" or "send" => _run.InvokeAsync(invocation, cancellationToken),
@@ -51,5 +60,70 @@ public sealed class SubAgentTool(
                 "Invalid action",
                 "action must be one of: spawn, send, list, history, pending_completions, task_output."))
         };
+    }
+
+    private static bool ShouldShowCard(ToolInvocation invocation, string action)
+    {
+        if (string.Equals(action, "send", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        invocation.Arguments.TryGetString("message", out var message);
+        return !string.IsNullOrWhiteSpace(message);
+    }
+
+    private async Task<ToolResult> RunWithCardAsync(
+        ToolInvocation invocation,
+        string toolCallId,
+        CancellationToken cancellationToken)
+    {
+        invocation.Arguments.TryGetString("role", out var role);
+        invocation.Arguments.TryGetString("message", out var message);
+        invocation.Arguments.TryGetString("label", out var label);
+        var parentSessionId = activeSessionContext.SessionId ?? string.Empty;
+        var linked = runs.Link(toolCallId, cancellationToken);
+        var session = cards.Open(
+            toolCallId,
+            parentSessionId,
+            SubAgentCardText.TitleFrom(message, label, role),
+            SubAgentCardText.RoleBadge(role, label));
+        using (SubAgentCardAmbient.Push(session))
+        {
+            try
+            {
+                var result = await _run.InvokeAsync(invocation, linked).ConfigureAwait(false);
+                if (!session.HandedOff)
+                {
+                    session.Seal(result.Succeeded ? SubAgentCardPhases.Succeeded : SubAgentCardPhases.Failed);
+                }
+
+                return result;
+            }
+            catch (OperationCanceledException) when (runs.IsStopRequested(toolCallId) && !cancellationToken.IsCancellationRequested)
+            {
+                if (!session.HandedOff)
+                {
+                    session.Seal(SubAgentCardPhases.Cancelled);
+                }
+
+                return ToolResult.Failure("Sub-agent stopped", "The user stopped this sub-agent.");
+            }
+            finally
+            {
+                if (!session.HandedOff)
+                {
+                    if (!session.IsSealed)
+                    {
+                        session.Seal(runs.IsStopRequested(toolCallId)
+                            ? SubAgentCardPhases.Cancelled
+                            : SubAgentCardPhases.Failed);
+                    }
+
+                    runs.Complete(toolCallId);
+                    cards.Forget(toolCallId);
+                }
+            }
+        }
     }
 }

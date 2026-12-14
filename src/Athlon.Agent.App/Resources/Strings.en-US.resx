@@ -229,6 +229,36 @@
   <data name="Chat_ExploredFilesMany" xml:space="preserve">
     <value>explored {0} files</value>
   </data>
+  <data name="Chat_SubagentExploringOne" xml:space="preserve">
+    <value>Exploring 1 file</value>
+  </data>
+  <data name="Chat_SubagentExploringMany" xml:space="preserve">
+    <value>Exploring {0} files</value>
+  </data>
+  <data name="Chat_SubagentWaiting" xml:space="preserve">
+    <value>Waiting for subagent</value>
+  </data>
+  <data name="Chat_SubagentStop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="Chat_SubagentStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="Chat_SubagentVerbSearching" xml:space="preserve">
+    <value>Searching</value>
+  </data>
+  <data name="Chat_SubagentVerbReading" xml:space="preserve">
+    <value>Reading</value>
+  </data>
+  <data name="Chat_SubagentVerbExploring" xml:space="preserve">
+    <value>Exploring</value>
+  </data>
+  <data name="Chat_SubagentVerbRunning" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="Chat_SubagentVerbWriting" xml:space="preserve">
+    <value>Writing</value>
+  </data>
   <data name="Chat_SearchesOne" xml:space="preserve">
     <value>1 search</value>
   </data>
@@ -436,6 +466,15 @@ Hold to talk</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
     <value>An idea, a half-thought, a paste — Athlon takes it from there.</value>
+  </data>
+  <data name="Chat_ModelSetupTitle" xml:space="preserve">
+    <value>Model not configured</value>
+  </data>
+  <data name="Chat_ModelSetupBody" xml:space="preserve">
+    <value>Add an API key, model name, and model URL before you can start chatting.</value>
+  </data>
+  <data name="Chat_ModelSetupConfigure" xml:space="preserve">
+    <value>Configure</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
     <value>Athlon</value>

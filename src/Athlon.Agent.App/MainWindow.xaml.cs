@@ -543,12 +543,4 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    private void HelpAboutMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        var about = new Windows.AboutWindow
-        {
-            Owner = this
-        };
-        about.ShowDialog();
-    }
 }

@@ -14,6 +14,13 @@ export interface SettingsStateSnapshot {
   mcpSearch?: Record<string, unknown>;
   trainingData?: Record<string, unknown>;
   computerUse?: Record<string, unknown>;
+  about?: {
+    productName?: string;
+    version?: string;
+    description?: string;
+    contact?: string;
+    logoUrl?: string;
+  };
   secrets?: {
     model?: { hasStored?: boolean; revealed?: boolean; showMask?: boolean };
     embedding?: { hasStored?: boolean; revealed?: boolean; showMask?: boolean };

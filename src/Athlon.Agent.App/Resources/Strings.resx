@@ -229,6 +229,36 @@
   <data name="Chat_ExploredFilesMany" xml:space="preserve">
     <value>查看了 {0} 个文件</value>
   </data>
+  <data name="Chat_SubagentExploringOne" xml:space="preserve">
+    <value>正在查看 1 个文件</value>
+  </data>
+  <data name="Chat_SubagentExploringMany" xml:space="preserve">
+    <value>正在查看 {0} 个文件</value>
+  </data>
+  <data name="Chat_SubagentWaiting" xml:space="preserve">
+    <value>等待子代理</value>
+  </data>
+  <data name="Chat_SubagentStop" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="Chat_SubagentStopped" xml:space="preserve">
+    <value>已停止</value>
+  </data>
+  <data name="Chat_SubagentVerbSearching" xml:space="preserve">
+    <value>正在搜索</value>
+  </data>
+  <data name="Chat_SubagentVerbReading" xml:space="preserve">
+    <value>正在读取</value>
+  </data>
+  <data name="Chat_SubagentVerbExploring" xml:space="preserve">
+    <value>正在查看</value>
+  </data>
+  <data name="Chat_SubagentVerbRunning" xml:space="preserve">
+    <value>正在运行</value>
+  </data>
+  <data name="Chat_SubagentVerbWriting" xml:space="preserve">
+    <value>正在写入</value>
+  </data>
   <data name="Chat_SearchesOne" xml:space="preserve">
     <value>1 次搜索</value>
   </data>
@@ -436,6 +466,15 @@
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
     <value>一个想法、半截思路，或是一段粘贴 —— 剩下的交给 Athlon。</value>
+  </data>
+  <data name="Chat_ModelSetupTitle" xml:space="preserve">
+    <value>尚未配置模型</value>
+  </data>
+  <data name="Chat_ModelSetupBody" xml:space="preserve">
+    <value>请填写 API Key、模型名和模型地址，才能开始对话。</value>
+  </data>
+  <data name="Chat_ModelSetupConfigure" xml:space="preserve">
+    <value>去配置</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
     <value>Athlon</value>

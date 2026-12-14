@@ -1,10 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TimelineStore } from "../state/timelineStore";
 import { consolidateTurnActivities } from "../App";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { TurnActivityCard } from "../components/TurnActivityCard";
 import { ToolCallCard } from "../components/ToolCallCard";
+import { SubagentCard } from "../components/SubagentCard";
+import { type SubagentEntry } from "../protocol/types";
 import { PlanReadyCard } from "../components/PlanCards";
 import { FilesChangedCard } from "../components/FilesChangedCard";
 import {
@@ -238,6 +240,23 @@ describe("MarkdownContent", () => {
     expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
       type: "openUrl",
       url: "https://example.com",
+    });
+  });
+
+  it("preserves athlon:// deep links and posts openUrl without using that href", () => {
+    const md = "[放大 Trace](athlon://team-trace?taskId=tm_abc)";
+    render(<MarkdownContent content={md} />);
+
+    const link = screen.getByRole("link", { name: "放大 Trace" });
+    expect(link.getAttribute("href")).toBe("#");
+    expect(link.getAttribute("data-athlon-href")).toBe(
+      "athlon://team-trace?taskId=tm_abc"
+    );
+
+    fireEvent.click(link);
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "openUrl",
+      url: "athlon://team-trace?taskId=tm_abc",
     });
   });
 });
@@ -527,6 +546,126 @@ describe("ToolCallCard & PlanReadyCard", () => {
       entryId: "files:turn-1",
       path: "src/a.ts",
     });
+  });
+});
+
+describe("SubagentCard", () => {
+  beforeEach(() => {
+    window.chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: vi.fn(),
+      },
+    };
+  });
+
+  it("upserts one card and shows the running explorer layout", () => {
+    const store = new TimelineStore();
+    store.handleEvent({
+      type: "SUBAGENT_CARD",
+      toolCallId: "s1",
+      title: "Find record frame drag bug",
+      role: "Explorer",
+      activityVerb: "searching",
+      activityDetail: "recording frame UI",
+      exploredFileCount: 2,
+      phase: "running",
+    });
+    store.handleEvent({
+      type: "SUBAGENT_CARD",
+      toolCallId: "s1",
+      phase: "succeeded",
+      exploredFileCount: 2,
+    });
+    const cards = store.getSnapshot().entries.filter((entry) => entry.kind === "subagent");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ phase: "succeeded", title: "Find record frame drag bug" });
+
+    const display = consolidateTurnActivities(store.getSnapshot().entries);
+    expect(display.some((entry) => entry.kind === "subagent")).toBe(false);
+    const activity = display.find((entry) => entry.kind === "turnActivity") as TurnActivityEntry;
+    expect(activity.items[0]).toMatchObject({
+      kind: "subagent",
+      phase: "succeeded",
+      subagentTitle: "Find record frame drag bug",
+      subagentRole: "Explorer",
+    });
+    const { container } = render(<TurnActivityCard entry={activity} />);
+    fireEvent.click(container.querySelector(".turn-activity-summary") as HTMLButtonElement);
+    expect(container.querySelector(".turn-activity-body .subagent-card")).toBeTruthy();
+    expect(container.querySelector(".subagent-row")).toBeNull();
+
+    const running: SubagentEntry = {
+      kind: "subagent",
+      key: "subagent:s1",
+      seq: 1,
+      toolCallId: "s1",
+      title: "Find record frame drag bug",
+      role: "Explorer",
+      activityVerb: "searching",
+      activityDetail: "recording frame UI",
+      exploredFileCount: 2,
+      phase: "running",
+    };
+    const { container: runningCard } = render(<SubagentCard entry={running} />);
+    const runningView = within(runningCard);
+    expect(runningView.getByText("Find record frame drag bug")).toBeTruthy();
+    expect(runningView.getByText("Explorer")).toBeTruthy();
+    expect(runningView.getByText("Searching recording frame UI")).toBeTruthy();
+    expect(runningView.getByText("Exploring 2 files")).toBeTruthy();
+    expect(runningView.getByText("Waiting for subagent")).toBeTruthy();
+    fireEvent.click(runningView.getByRole("button", { name: "Stop" }));
+    expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
+      type: "stopSubagent",
+      toolCallId: "s1",
+    });
+  });
+
+  it("keeps the card inside an existing tool fold", () => {
+    const store = new TimelineStore();
+    store.handleEvent({
+      type: "TURN_ACTIVITY",
+      entryId: "activity:u1:0",
+      seq: 10,
+      upsert: true,
+      items: [
+        { kind: "read", verb: "Read", detail: "a.ts", toolCallId: "t1", status: "succeeded" },
+        {
+          kind: "subagent",
+          verb: "Explorer",
+          detail: "Find record frame drag bug",
+          toolCallId: "s1",
+          status: "running",
+        },
+      ],
+    });
+    store.handleEvent({
+      type: "SUBAGENT_CARD",
+      seq: 11,
+      toolCallId: "s1",
+      title: "Find record frame drag bug",
+      role: "Explorer",
+      activityVerb: "searching",
+      activityDetail: "recording frame UI",
+      exploredFileCount: 2,
+      phase: "running",
+    });
+
+    const display = consolidateTurnActivities(store.getSnapshot().entries);
+    expect(display).toHaveLength(1);
+    expect(display[0].kind).toBe("turnActivity");
+    const activity = display[0] as TurnActivityEntry;
+    expect(activity.items.map((item) => item.kind)).toEqual(["read", "subagent"]);
+    expect(activity.items[1]).toMatchObject({
+      activityVerb: "searching",
+      exploredFileCount: 2,
+      phase: "running",
+    });
+
+    const { container } = render(<TurnActivityCard entry={activity} />);
+    const body = container.querySelector(".turn-activity-body");
+    expect(body?.querySelector(".subagent-card")).toBeTruthy();
+    expect(container.querySelector(".message-row.subagent-row")).toBeNull();
   });
 });
 

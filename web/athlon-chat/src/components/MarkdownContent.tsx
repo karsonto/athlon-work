@@ -7,7 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import hljs from "highlight.js/lib/core";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -250,6 +250,14 @@ export interface MarkdownContentProps {
   className?: string;
 }
 
+/** Keep athlon:// deep links; defaultUrlTransform strips unknown schemes to "". */
+export function chatUrlTransform(url: string): string {
+  if (url.startsWith("athlon://")) {
+    return url;
+  }
+  return defaultUrlTransform(url);
+}
+
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   streaming = false,
@@ -290,11 +298,17 @@ export const MarkdownContent = memo(function MarkdownContent({
         );
       },
       a({ href, children }) {
+        const isHash = !href || href.startsWith("#");
+        // Never put custom schemes in the real href — WebView2 maps them to
+        // about:blank#blocked and blanks the chat shell before openUrl can run.
         return (
           <a
-            href={href}
+            href={isHash ? href || "#" : "#"}
+            title={!isHash ? href : undefined}
+            data-athlon-href={!isHash ? href : undefined}
+            className="md-link"
             onClick={(e) => {
-              if (!href || href.startsWith("#")) return;
+              if (isHash) return;
               e.preventDefault();
               e.stopPropagation();
               postToHost({ type: "openUrl", url: href });
@@ -321,7 +335,11 @@ export const MarkdownContent = memo(function MarkdownContent({
 
   return (
     <div className={`md-root ${className}`.trim()}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={chatUrlTransform}
+        components={components}
+      >
         {content}
       </ReactMarkdown>
     </div>

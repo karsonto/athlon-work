@@ -2,6 +2,7 @@ using Athlon.Agent.Core;
 using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Core.Prompt;
 using Athlon.Agent.Core.Sso;
+using Athlon.Agent.Core.Streaming;
 using Athlon.Agent.Core.SubAgents;
 using Athlon.Agent.Infrastructure;
 using Athlon.Agent.Infrastructure.SubAgents;
@@ -27,6 +28,31 @@ public sealed class SubAgentSessionsTests
         Assert.StartsWith("sub:", result.SessionKey, StringComparison.Ordinal);
         Assert.False(string.IsNullOrWhiteSpace(result.SubSessionId));
         Assert.Equal(1, env.Orchestrator.SendCount);
+    }
+
+    [Fact]
+    public async Task Spawn_forwards_child_tool_activity_to_the_open_card()
+    {
+        await using var env = await SubAgentTestEnvironment.CreateAsync();
+        var sink = new RecordingCardSink();
+        var session = new SubAgentCardSession(
+            sink,
+            new SubAgentRunControl(),
+            "call-1",
+            env.ParentSessionId,
+            "Find record frame drag bug",
+            "Explorer");
+        env.Orchestrator.EventsToEmit.Add(new AgentStreamEvent.ToolCallStart("child-1", "grep_files", 0));
+        env.Orchestrator.EventsToEmit.Add(new AgentStreamEvent.ToolCallArgs("child-1", """{"pattern":"recording frame UI"}"""));
+        using (SubAgentCardAmbient.Push(session))
+        {
+            await env.Manager.SpawnAsync(env.ParentSessionId, "Explorer", "Find record frame drag bug", null, 30);
+        }
+
+        Assert.Contains(
+            sink.Updates,
+            update => update.ActivityVerb == SubAgentActivityVerbs.Searching
+                && update.ActivityDetail == "recording frame UI");
     }
 
     [Fact]
@@ -293,7 +319,9 @@ public sealed class SubAgentSessionsTests
     {
         public int SendCount { get; private set; }
 
-        public Task<AgentSession> SendAsync(
+        public List<AgentStreamEvent> EventsToEmit { get; } = [];
+
+        public async Task<AgentSession> SendAsync(
             AgentSession session,
             string userInput,
             IReadOnlyList<ImageAttachment>? imageAttachments = null,
@@ -303,8 +331,16 @@ public sealed class SubAgentSessionsTests
             bool appendUserMessage = true)
         {
             SendCount++;
+            if (callbacks?.OnStreamEvent is { } onEvent)
+            {
+                foreach (var streamEvent in EventsToEmit)
+                {
+                    await onEvent(streamEvent).ConfigureAwait(false);
+                }
+            }
+
             var assistant = ChatMessage.Create(MessageRole.Assistant, "done from sub", session.Messages.LastOrDefault()?.Id);
-            return Task.FromResult(session.WithMessage(assistant));
+            return session.WithMessage(assistant);
         }
     }
 
@@ -323,6 +359,13 @@ public sealed class SubAgentSessionsTests
         public int ProcessorCount => 1;
         public string AppDataDirectory => "/a";
         public string SkillsDirectory => skillsPath;
+    }
+
+    private sealed class RecordingCardSink : ISubAgentCardSink
+    {
+        public List<SubAgentCardUpdate> Updates { get; } = [];
+
+        public void Publish(SubAgentCardUpdate update) => Updates.Add(update);
     }
 
     private sealed class SessionsNoOpAppLogger : IAppLogger

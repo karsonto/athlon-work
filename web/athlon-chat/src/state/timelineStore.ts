@@ -6,6 +6,7 @@ import {
   HostWebMessageCommand,
   PlanClarifyEntry,
   PlanReadyEntry,
+  SubagentEntry,
   TimelineEntry,
   TimelineState,
   ToolCallEntry,
@@ -723,6 +724,30 @@ class TimelineStore {
           });
           this.markDirty(true);
         }
+        break;
+      }
+
+      case "SUBAGENT_CARD": {
+        const toolCallId = event.toolCallId;
+        if (!toolCallId) break;
+        const key = event.entryId || `subagent:${toolCallId}`;
+        const existing = this.entriesMap.get(key);
+        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const previous = existing?.kind === "subagent" ? existing : undefined;
+        const entry: SubagentEntry = {
+          kind: "subagent",
+          key,
+          seq,
+          toolCallId,
+          title: event.title || previous?.title || "",
+          role: event.role || previous?.role || "",
+          activityVerb: event.activityVerb ?? previous?.activityVerb ?? null,
+          activityDetail: event.activityDetail ?? previous?.activityDetail ?? null,
+          exploredFileCount: event.exploredFileCount ?? previous?.exploredFileCount ?? 0,
+          phase: event.phase || previous?.phase || "running",
+        };
+        this.entriesMap.set(key, entry);
+        this.markDirty(true);
         break;
       }
 

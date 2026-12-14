@@ -1,5 +1,6 @@
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.SubAgents;
 
 namespace Athlon.Agent.App.Services;
 
@@ -12,7 +13,10 @@ public enum TurnActivityKind
     Command,
     Thought,
     /// <summary>Generic folded tool (memory, mcp_*, etc.).</summary>
-    Tool
+    Tool,
+
+    /// <summary>Sub-agent spawn/send, rendered as a card inside the tool fold.</summary>
+    Subagent
 }
 
 public sealed record TurnActivityDiffLine(string Kind, string Text, int? Count = null);
@@ -173,9 +177,24 @@ public static class TurnActivitySummaryBuilder
             var succeeded = statusKey == "succeeded";
             var toolName = message.ToolName;
             var args = message.ToolArgumentsText;
-
             var messageId = message.MessageId;
             var toolCallId = message.ToolCallId;
+            if (SubAgentCardText.ShouldDisplayCard(toolName, args))
+            {
+                items.Add(new TurnActivityItem(
+                    TurnActivityKind.Subagent,
+                    SubAgentCardText.RoleBadge(
+                        SubAgentCardText.Argument(args, "role"),
+                        SubAgentCardText.Argument(args, "label")),
+                    SubAgentCardText.TitleFrom(
+                        SubAgentCardText.Argument(args, "message"),
+                        SubAgentCardText.Argument(args, "label"),
+                        SubAgentCardText.Argument(args, "role")),
+                    Status: statusKey,
+                    MessageId: messageId,
+                    ToolCallId: toolCallId));
+                continue;
+            }
             var detailBody = CommandTools.Contains(toolName)
                 ? ResolveCommandActivityBody(message)
                 : ResolveActivityBody(message);

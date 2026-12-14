@@ -106,19 +106,30 @@ public partial class WebChatView
     {
         try
         {
-            JsonDocument document;
+            JsonDocument? document = null;
             try
             {
-                document = JsonDocument.Parse(e.WebMessageAsJson);
-            }
-            catch (JsonException)
-            {
-                return;
-            }
-
-            using (document)
-            {
+                document = JsonDocument.Parse(e.WebMessageAsJson ?? "{}");
                 var root = document.RootElement;
+                // Some WebView2 hosts deliver a JSON string payload; unwrap once.
+                if (root.ValueKind == JsonValueKind.String)
+                {
+                    var inner = root.GetString();
+                    if (!string.IsNullOrWhiteSpace(inner))
+                    {
+                        try
+                        {
+                            document.Dispose();
+                            document = JsonDocument.Parse(inner);
+                            root = document.RootElement;
+                        }
+                        catch (JsonException)
+                        {
+                            return;
+                        }
+                    }
+                }
+
                 if (!root.TryGetProperty("type", out var type))
                 {
                     return;
@@ -257,15 +268,7 @@ public partial class WebChatView
                         if (!string.IsNullOrWhiteSpace(openUrl)
                             && openUrl.StartsWith("athlon://team-trace", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (Dispatcher.CheckAccess())
-                            {
-                                TeamTraceLinkRequested?.Invoke(this, openUrl);
-                            }
-                            else
-                            {
-                                Dispatcher.BeginInvoke(() => TeamTraceLinkRequested?.Invoke(this, openUrl));
-                            }
-
+                            InvokeTeamTraceLink(openUrl);
                             break;
                         }
 
@@ -285,6 +288,18 @@ public partial class WebChatView
                                 new ToolApprovalDecisionEventArgs(
                                     toolCallId,
                                     approved ? ToolApprovalDecision.Approved : ToolApprovalDecision.Denied));
+                        }
+
+                        break;
+                    case "stopSubagent":
+                        var stopToolCallId = root.TryGetProperty("toolCallId", out var stopToolCallIdElement)
+                            ? stopToolCallIdElement.GetString()
+                            : null;
+                        if (!string.IsNullOrWhiteSpace(stopToolCallId))
+                        {
+                            SubAgentStopRequested?.Invoke(
+                                this,
+                                new SubAgentStopRequestedEventArgs(stopToolCallId));
                         }
 
                         break;
@@ -334,6 +349,13 @@ public partial class WebChatView
                     }
                 }
             }
+            catch (JsonException)
+            {
+            }
+            finally
+            {
+                document?.Dispose();
+            }
         }
         catch (Exception ex)
         {
@@ -349,13 +371,43 @@ public partial class WebChatView
         }
 
         e.Cancel = true;
+        if (IsBlockedBlankNavigation(e.Uri))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(e.Uri)
+            && e.Uri.StartsWith("athlon://team-trace", StringComparison.OrdinalIgnoreCase))
+        {
+            InvokeTeamTraceLink(e.Uri);
+            return;
+        }
+
         RequestOpenExternalLink(e.Uri);
     }
 
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
+        if (!string.IsNullOrWhiteSpace(e.Uri)
+            && e.Uri.StartsWith("athlon://team-trace", StringComparison.OrdinalIgnoreCase))
+        {
+            InvokeTeamTraceLink(e.Uri);
+            return;
+        }
+
         RequestOpenExternalLink(e.Uri);
+    }
+
+    private void InvokeTeamTraceLink(string uri)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            TeamTraceLinkRequested?.Invoke(this, uri);
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() => TeamTraceLinkRequested?.Invoke(this, uri));
     }
 
     private void RequestOpenExternalLink(string? uri)
@@ -374,11 +426,22 @@ public partial class WebChatView
         Dispatcher.BeginInvoke(() => ExternalLinkRequested?.Invoke(this, httpUrl));
     }
 
+    private static bool IsBlockedBlankNavigation(string? uri) =>
+        !string.IsNullOrWhiteSpace(uri)
+        && uri.StartsWith("about:blank#blocked", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsChatShellNavigation(string? uri)
     {
         if (string.IsNullOrWhiteSpace(uri))
         {
             return true;
+        }
+
+        // Chromium maps failed/blocked custom-scheme navigations to about:blank#blocked.
+        // Treating that as shell lets the main chat WebView navigate away and paint black.
+        if (IsBlockedBlankNavigation(uri))
+        {
+            return false;
         }
 
         if (uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)

@@ -15,6 +15,7 @@ using Athlon.Agent.Infrastructure;
 using Athlon.Agent.Core.Compaction;
 using Athlon.Agent.Core.Plan;
 using Athlon.Agent.Core.Streaming;
+using Athlon.Agent.Core.SubAgents;
 
 namespace Athlon.Agent.App.Services;
 
@@ -179,18 +180,50 @@ public sealed partial class SessionTurnUiController
             if (_chatView is not null)
             {
                 _chatView.ToolApprovalDecisionReceived -= OnToolApprovalDecisionReceived;
+                _chatView.SubAgentStopRequested -= OnSubAgentStopRequested;
             }
 
             _chatView = value;
             if (_chatView is not null)
             {
                 _chatView.ToolApprovalDecisionReceived += OnToolApprovalDecisionReceived;
+                _chatView.SubAgentStopRequested += OnSubAgentStopRequested;
                 if (IsDisplayed)
                 {
                     ShowPendingApprovals();
                 }
             }
         }
+    }
+
+    public ISubAgentRunControl? SubAgentRuns { get; set; }
+
+    public void PublishSubAgentCard(SubAgentCardUpdate update)
+    {
+        if (string.IsNullOrWhiteSpace(update.ToolCallId))
+        {
+            return;
+        }
+
+        RunOnUiAsync(() =>
+        {
+            if (!CanTouchChatView || ChatView is null)
+            {
+                return;
+            }
+
+            _ = ChatView.DispatchSubAgentCard(update);
+        });
+    }
+
+    private void OnSubAgentStopRequested(object? sender, SubAgentStopRequestedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(e.ToolCallId))
+        {
+            return;
+        }
+
+        SubAgentRuns?.TryCancel(e.ToolCallId);
     }
 
     private volatile bool _isDisplayed;
