@@ -227,8 +227,12 @@ public static class ToolCallStreamingJsonHelper
         }
     }
 
+    /// <summary>
+    /// Approximate decoded string length: each JSON escape (e.g. <c>\"</c>, <c>\n</c>) counts as one
+    /// character, matching <see cref="UnescapeJsonString"/> for complete escapes.
+    /// </summary>
     private static int CountJsonStringContentLength(string text, int startIndex) =>
-        ReadJsonStringRawContent(text, startIndex).Length;
+        UnescapeJsonString(ReadJsonStringRawContent(text, startIndex)).Length;
 
     private static string ReadJsonStringRawContent(string text, int startIndex)
     {
