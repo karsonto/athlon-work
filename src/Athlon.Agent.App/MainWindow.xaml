@@ -63,11 +63,15 @@
                               MaxWidth="480" />
             <ColumnDefinition x:Name="MainContentColumn"
                               Width="*" />
+            <ColumnDefinition x:Name="ContextSidebarColumn"
+                              Width="320"
+                              MinWidth="0"
+                              MaxWidth="960" />
         </Grid.ColumnDefinitions>
 
         <!-- Window chrome (minimize / maximize / close only) -->
         <Border Grid.Row="0"
-                Grid.ColumnSpan="2"
+                Grid.ColumnSpan="3"
                 Background="{DynamicResource Brush.AppBackground}"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="0,0,0,1">
@@ -147,9 +151,9 @@
             </Grid>
         </Border>
 
-        <!-- Unified single WebView shell:
-             - On Chat page: spans both columns (sidebar | chat | workspace).
-             - On native WPF pages (Settings/Knowledge/Schedule/Teams/SkillHub): occupies column 0 (sidebar only). -->
+        <!-- Unified WebView shell:
+             - Chat: column 1 (React sidebar | chat). Workspace stays native WPF in column 2.
+             - Settings/...: column 0 (React sidebar only); WPF page in column 1. -->
         <controls:WebChatView x:Name="UnifiedShellWebView"
                               Grid.Row="1"
                               Grid.RowSpan="2"
@@ -180,37 +184,16 @@
             </Border>
         </Border>
 
-        <!-- Native WebView2 slot overlay (Browser + persistent Terminal), positioned by React shell.reportNativeSlot -->
-        <Canvas x:Name="NativeSlotOverlay"
+        <!-- Right workspace tools pane (native WPF: Files / Skills / Browser / Terminal / Changes) -->
+        <Border x:Name="ContextSidebarPanel"
                 Grid.Row="1"
                 Grid.RowSpan="2"
-                Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Panel.ZIndex="10"
-                IsHitTestVisible="True">
-            <Grid x:Name="NativeSlotHost"
-                  Visibility="Collapsed"
-                  Background="{DynamicResource Brush.AppBackground}">
-                <Grid.Resources>
-                    <DataTemplate DataType="{x:Type vm:BrowserWorkspaceTabViewModel}">
-                        <controls:BrowserWorkspaceView />
-                    </DataTemplate>
-                </Grid.Resources>
-                <ContentControl Content="{Binding WorkspacePane.ActiveTab}">
-                    <ContentControl.Style>
-                        <Style TargetType="ContentControl">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding WorkspacePane.IsBrowserActive}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ContentControl.Style>
-                </ContentControl>
-                <controls:TerminalViewsHost DataContext="{Binding}" />
-            </Grid>
-        </Canvas>
+                Grid.Column="2"
+                ClipToBounds="True"
+                Background="{DynamicResource Brush.AppBackground}"
+                BorderThickness="0">
+            <views:WorkspacePaneView />
+        </Border>
 
         <!-- Sidebar | WPF-page splitter (only when a native Settings/Knowledge/... page is open) -->
         <GridSplitter x:Name="NativePageSidebarSplitter"
@@ -225,6 +208,19 @@
                       Panel.ZIndex="12"
                       Visibility="Collapsed"
                       DragCompleted="NativePageSidebarSplitter_OnDragCompleted" />
+
+        <GridSplitter x:Name="ContextSidebarSplitter"
+                      Grid.Row="1"
+                      Grid.RowSpan="2"
+                      Grid.Column="2"
+                      Width="6"
+                      HorizontalAlignment="Left"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndCurrent"
+                      Background="Transparent"
+                      Panel.ZIndex="12"
+                      Visibility="Collapsed"
+                      DragCompleted="ContextSidebarSplitter_OnDragCompleted" />
 
         <!-- Collapsed left affordance: shown only on native WPF pages when sidebar is hidden -->
         <Button x:Name="NavigationSidebarCollapsedRail"

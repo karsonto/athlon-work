@@ -72,3 +72,4 @@ tools/license/.venv/
 # Local agent-eval artifacts (reports and resolved config are machine-local)
 tools/agent-eval/config.json
 reports/
+.alma-snapshots

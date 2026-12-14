@@ -85,6 +85,7 @@ describe("ComposerDock", () => {
       <ComposerDock
         state={makeState({
           hasChatMessages: false,
+          currentSessionTitle: "",
           welcomeTitle: "Welcome to Athlon",
           welcomeDescription: "Start a conversation",
         })}
@@ -96,6 +97,44 @@ describe("ComposerDock", () => {
 
     rerender(<ComposerDock state={makeState({ hasChatMessages: true })} />);
     expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+  });
+
+  it("keeps composer docked after clear-context when the session still has a title", () => {
+    render(
+      <ComposerDock
+        state={makeState({
+          hasChatMessages: false,
+          currentSessionTitle: "Prior thread",
+          welcomeTitle: "Welcome to Athlon",
+          welcomeDescription: "Start a conversation",
+        })}
+      />
+    );
+
+    expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+    expect(document.querySelector(".composer-dock.is-docked")).toBeTruthy();
+  });
+
+  it("opens native WPF menus for Run On / Tool Access", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    render(
+      <ComposerDock
+        state={makeState({
+          runOnDisplayName: "This PC",
+          toolAccessDisplayName: "Ask before running",
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByText("This PC"));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "rpcRequest", method: "composer.openRunOnMenu" })
+    );
+
+    fireEvent.click(screen.getByText("Ask before running"));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "rpcRequest", method: "composer.openToolAccessMenu" })
+    );
   });
 
   it("protects Chinese IME composition from accidental Enter submit", () => {

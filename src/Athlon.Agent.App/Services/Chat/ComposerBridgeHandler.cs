@@ -4,6 +4,8 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Resources;
@@ -348,6 +350,25 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        // Prefer native WPF ContextMenus so nested SSH items and PackIcon headers render correctly.
+        // Absolute (x,y) are CSS px relative to the WebView top-left.
+        bridge.RegisterSync("composer.openRunOnMenu", parameters =>
+        {
+            var menu = _shell.BuildRunOnMenu();
+            OpenNativeContextMenu(menu, parameters);
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("composer.openToolAccessMenu", parameters =>
+        {
+            var menu = _shell.BuildToolAccessMenu();
+            OpenNativeContextMenu(menu, parameters);
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        // Kept for tests / fallbacks; labels are extracted from Header visual trees.
         bridge.RegisterSync("composer.getRunOnMenu", _ =>
         {
             _cachedRunOnMenu = _shell.BuildRunOnMenu();
@@ -737,11 +758,27 @@ public sealed class ComposerBridgeHandler : IDisposable
                 percent = meter.PercentUsed,
                 label = meter.PercentLabel,
                 tooltip = meter.UsedCapacityLabel,
+                title = Strings.Get("Chat_ContextMeterTitle"),
+                breakdownNote = Strings.Get("Chat_ContextMeterBreakdownNote"),
+                compactLabel = Strings.Get("Shell_CompactContextTitle"),
+                clearLabel = Strings.Get("Shell_ClearContextTitle"),
+                compactingLabel = Strings.Get("Shell_CompactingContext"),
                 usedTokens = 0,
                 maxTokens = 0,
                 canCompact = meter.CompactCommand?.CanExecute(null) == true,
+                canClear = meter.ClearCommand?.CanExecute(null) == true,
+                isCompacting = meter.IsCompacting,
                 isWarning = meter.Pressure is ContextPressureLevel.Elevated or ContextPressureLevel.High,
-                isCritical = meter.IsCompactCtaEmphasized
+                isCritical = meter.IsCompactCtaEmphasized,
+                categories = meter.Categories.Select(c => new
+                {
+                    id = c.Id,
+                    label = c.Label,
+                    tokensLabel = c.TokensLabel,
+                    tokens = c.Tokens,
+                    share = Math.Max(0.01, c.BarWidth),
+                    color = ResolveMeterColor(c.Id)
+                }).ToArray()
             },
             debugBar = new
             {
@@ -789,6 +826,21 @@ public sealed class ComposerBridgeHandler : IDisposable
     private static string ToImageDataUrl(ImageAttachment attachment) =>
         ImageAttachmentDataUrlResolver.ResolveDataUrl(attachment) ?? attachment.DataUrl ?? string.Empty;
 
+    private void OpenNativeContextMenu(ContextMenu menu, JsonElement? parameters)
+    {
+        var x = GetDouble(parameters, "x") ?? 0;
+        var y = GetDouble(parameters, "y") ?? 0;
+        var screenPixels = _view.PointToScreen(new Point(x, y));
+        var fromDevice = PresentationSource.FromVisual(_view)?.CompositionTarget?.TransformFromDevice
+            ?? Matrix.Identity;
+        var dip = fromDevice.Transform(screenPixels);
+        menu.Placement = PlacementMode.AbsolutePoint;
+        menu.PlacementTarget = _view;
+        menu.HorizontalOffset = dip.X;
+        menu.VerticalOffset = dip.Y;
+        menu.IsOpen = true;
+    }
+
     private static object[] SerializeContextMenu(ContextMenu menu)
     {
         var list = new List<object>();
@@ -807,7 +859,7 @@ public sealed class ComposerBridgeHandler : IDisposable
                 {
                     id = i.ToString(),
                     index = i,
-                    label = mi.Header?.ToString() ?? string.Empty,
+                    label = ExtractMenuHeaderText(mi.Header),
                     selected = mi.IsChecked,
                     disabled = !mi.IsEnabled
                 });
@@ -815,6 +867,48 @@ public sealed class ComposerBridgeHandler : IDisposable
         }
 
         return list.ToArray();
+    }
+
+    private static string ExtractMenuHeaderText(object? header)
+    {
+        switch (header)
+        {
+            case null:
+                return string.Empty;
+            case string text:
+                return text;
+            case TextBlock block:
+                return block.Text ?? string.Empty;
+            case DependencyObject root:
+            {
+                var parts = new List<string>();
+                CollectTextBlocks(root, parts);
+                return string.Join(" ", parts.Where(static p => !string.IsNullOrWhiteSpace(p)));
+            }
+            default:
+                var fallback = header.ToString() ?? string.Empty;
+                return fallback.StartsWith("System.Windows.", StringComparison.Ordinal)
+                    ? string.Empty
+                    : fallback;
+        }
+    }
+
+    private static void CollectTextBlocks(DependencyObject root, List<string> parts)
+    {
+        if (root is TextBlock block && !string.IsNullOrWhiteSpace(block.Text))
+        {
+            parts.Add(block.Text.Trim());
+            return;
+        }
+
+        // Headers built in code are not in a visual tree yet; walk logical children.
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject dependencyChild)
+            {
+                CollectTextBlocks(dependencyChild, parts);
+            }
+        }
     }
 
     private static void InvokeMenuItem(ContextMenu? menu, int index)
@@ -838,6 +932,17 @@ public sealed class ComposerBridgeHandler : IDisposable
         mi.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
 
+    private static string ResolveMeterColor(string id) => id switch
+    {
+        "tools" => "#2563EB",
+        "rules" => "#059669",
+        "skills" => "#D97706",
+        "mcp" => "#0F766E",
+        "subagent" => "#3B82F6",
+        "conversation" => "#DC2626",
+        _ => "#8A8A8A"
+    };
+
     private static string? GetString(JsonElement? element, string name)
     {
         if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
@@ -858,6 +963,18 @@ public sealed class ComposerBridgeHandler : IDisposable
         }
 
         return element.Value.TryGetProperty(name, out var prop) && prop.TryGetInt32(out var val)
+            ? val
+            : null;
+    }
+
+    private static double? GetDouble(JsonElement? element, string name)
+    {
+        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return element.Value.TryGetProperty(name, out var prop) && prop.TryGetDouble(out var val)
             ? val
             : null;
     }

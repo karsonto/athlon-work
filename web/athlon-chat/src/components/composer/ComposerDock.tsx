@@ -11,11 +11,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import {
-  type ComposerMenuOption,
-  type ComposerStateSnapshot,
-  composerStore,
-} from "../../state/composerStore";
+import { type ComposerStateSnapshot, composerStore } from "../../state/composerStore";
 import { ipcClient } from "../../protocol/ipc";
 import { ComposerEditor } from "./ComposerEditor";
 import {
@@ -29,18 +25,8 @@ import {
 const LONG_PRESS_SPEECH_MS = 400;
 const MODES = ["Agent", "Plan", "Debug", "Teams", "Ask"] as const;
 
-interface MenuResponse {
-  items: (ComposerMenuOption & { index?: number })[];
-}
-
 export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
-  const [openMenu, setOpenMenu] = useState<
-    null | "plus" | "mode" | "runOn" | "toolAccess" | "context"
-  >(null);
-  const [runOnItems, setRunOnItems] = useState<(ComposerMenuOption & { index?: number })[]>([]);
-  const [toolAccessItems, setToolAccessItems] = useState<
-    (ComposerMenuOption & { index?: number })[]
-  >([]);
+  const [openMenu, setOpenMenu] = useState<null | "plus" | "mode" | "context">(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const dockRef = useRef<HTMLDivElement>(null);
@@ -69,7 +55,8 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     return null;
   }
 
-  const isEmpty = !state.hasChatMessages;
+  // Match App empty-hero rule: stay docked after clear-context when the session still has a title.
+  const isEmpty = !state.hasChatMessages && !state.currentSessionTitle;
   const selectedKnowledge = state.knowledgeCollections.filter((k) => k.selected);
 
   const handleSubmit = (text: string) => {
@@ -89,32 +76,22 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     void ipcClient.invokeWithFiles("composer.dropFiles", files).catch(() => {});
   };
 
-  const toggleRunOnMenu = async () => {
-    if (openMenu === "runOn") {
-      setOpenMenu(null);
-      return;
-    }
-    try {
-      const res = await ipcClient.invoke<MenuResponse>("composer.getRunOnMenu");
-      setRunOnItems(res?.items || []);
-      setOpenMenu("runOn");
-    } catch {
-      setOpenMenu(null);
-    }
+  const openNativeMenu = (method: string, button: HTMLElement | null) => {
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    void ipcClient
+      .invoke(method, { x: rect.left, y: rect.bottom + 4 })
+      .catch(() => {});
   };
 
-  const toggleToolAccessMenu = async () => {
-    if (openMenu === "toolAccess") {
-      setOpenMenu(null);
-      return;
-    }
-    try {
-      const res = await ipcClient.invoke<MenuResponse>("composer.getToolAccessMenu");
-      setToolAccessItems(res?.items || []);
-      setOpenMenu("toolAccess");
-    } catch {
-      setOpenMenu(null);
-    }
+  const toggleRunOnMenu = (button: HTMLElement | null) => {
+    setOpenMenu(null);
+    openNativeMenu("composer.openRunOnMenu", button);
+  };
+
+  const toggleToolAccessMenu = (button: HTMLElement | null) => {
+    setOpenMenu(null);
+    openNativeMenu("composer.openToolAccessMenu", button);
   };
 
   const handleSendPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -194,36 +171,11 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               <button
                 type="button"
                 className="composer-selector-btn"
-                onClick={() => void toggleRunOnMenu()}
+                onClick={(e) => toggleRunOnMenu(e.currentTarget)}
               >
                 <span className="composer-selector-label">{state.runOnDisplayName}</span>
                 <ChevronDown size={12} />
               </button>
-              {openMenu === "runOn" ? (
-                <div className="composer-popover composer-menu-popover">
-                  {runOnItems.map((item) =>
-                    item.isDivider ? (
-                      <div key={item.id} className="composer-menu-divider" />
-                    ) : (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={item.disabled}
-                        className={`composer-menu-item${item.selected ? " is-selected" : ""}`}
-                        onClick={() => {
-                          setOpenMenu(null);
-                          void ipcClient
-                            .invoke("composer.invokeRunOnItem", { index: item.index ?? -1 })
-                            .catch(() => {});
-                        }}
-                      >
-                        <span className="composer-menu-item-label">{item.label}</span>
-                        {item.selected ? <Check size={13} /> : null}
-                      </button>
-                    )
-                  )}
-                </div>
-              ) : null}
             </div>
           ) : null}
 
@@ -232,36 +184,11 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               <button
                 type="button"
                 className="composer-selector-btn"
-                onClick={() => void toggleToolAccessMenu()}
+                onClick={(e) => toggleToolAccessMenu(e.currentTarget)}
               >
                 <span className="composer-selector-label">{state.toolAccessDisplayName}</span>
                 <ChevronDown size={12} />
               </button>
-              {openMenu === "toolAccess" ? (
-                <div className="composer-popover composer-menu-popover">
-                  {toolAccessItems.map((item) =>
-                    item.isDivider ? (
-                      <div key={item.id} className="composer-menu-divider" />
-                    ) : (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={item.disabled}
-                        className={`composer-menu-item${item.selected ? " is-selected" : ""}`}
-                        onClick={() => {
-                          setOpenMenu(null);
-                          void ipcClient
-                            .invoke("composer.invokeToolAccessItem", { index: item.index ?? -1 })
-                            .catch(() => {});
-                        }}
-                      >
-                        <span className="composer-menu-item-label">{item.label}</span>
-                        {item.selected ? <Check size={13} /> : null}
-                      </button>
-                    )
-                  )}
-                </div>
-              ) : null}
             </div>
           ) : null}
         </div>
@@ -440,33 +367,89 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
                   </button>
                   {openMenu === "context" ? (
                     <div className="composer-popover composer-context-popover">
-                      <div className="composer-context-title">{state.contextMeter.label}</div>
-                      {state.contextMeter.tooltip ? (
-                        <div className="composer-context-sub">{state.contextMeter.tooltip}</div>
+                      <div className="composer-context-header">
+                        <div className="composer-context-title">
+                          {state.contextMeter.title || "Context usage"}
+                        </div>
+                        <button
+                          type="button"
+                          className="composer-context-close"
+                          aria-label="Close"
+                          onClick={() => setOpenMenu(null)}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div className="composer-context-stats">
+                        <span className="composer-context-percent">{state.contextMeter.label}</span>
+                        {state.contextMeter.tooltip ? (
+                          <span className="composer-context-sub">{state.contextMeter.tooltip}</span>
+                        ) : null}
+                      </div>
+                      {(state.contextMeter.categories?.length ?? 0) > 0 ? (
+                        <>
+                          <div className="composer-context-bar">
+                            {state.contextMeter.categories!.map((cat) => (
+                              <span
+                                key={cat.id}
+                                className="composer-context-bar-seg"
+                                style={{
+                                  flexGrow: cat.share,
+                                  background: cat.color,
+                                }}
+                                title={`${cat.label}: ${cat.tokensLabel}`}
+                              />
+                            ))}
+                          </div>
+                          <div className="composer-context-cats">
+                            {state.contextMeter.categories!.map((cat) => (
+                              <div key={cat.id} className="composer-context-cat">
+                                <span
+                                  className="composer-context-swatch"
+                                  style={{ background: cat.color }}
+                                />
+                                <span className="composer-context-cat-label">{cat.label}</span>
+                                <span className="composer-context-cat-tokens">{cat.tokensLabel}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
+                      {state.contextMeter.breakdownNote ? (
+                        <div className="composer-context-note">{state.contextMeter.breakdownNote}</div>
+                      ) : null}
+                      {state.contextMeter.isCompacting ? (
+                        <div className="composer-context-note">
+                          {state.contextMeter.compactingLabel || "Compacting…"}
+                        </div>
                       ) : null}
                       <div className="composer-context-actions">
                         {state.contextMeter.canCompact ? (
                           <button
                             type="button"
-                            className="composer-pill-btn primary"
+                            className={`composer-pill-btn${
+                              state.contextMeter.isCritical ? " primary danger" : ""
+                            }`}
                             onClick={() => {
                               setOpenMenu(null);
                               void ipcClient.invoke("composer.compactContext").catch(() => {});
                             }}
                           >
-                            Compact
+                            {state.contextMeter.compactLabel || "Compact"}
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          className="composer-pill-btn"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            void ipcClient.invoke("composer.clearContext").catch(() => {});
-                          }}
-                        >
-                          Clear
-                        </button>
+                        {state.contextMeter.canClear !== false ? (
+                          <button
+                            type="button"
+                            className="composer-pill-btn"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              void ipcClient.invoke("composer.clearContext").catch(() => {});
+                            }}
+                          >
+                            {state.contextMeter.clearLabel || "Clear"}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}

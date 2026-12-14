@@ -183,8 +183,13 @@ export function App() {
     }
   };
 
+  // Keep the composer docked after clear-context (messages empty but session is still active).
+  // Centered empty-hero only for a brand-new session with no title yet.
   const isEmptyWithComposer =
-    composerState.enabled && !composerState.hasChatMessages && displayEntries.length === 0;
+    composerState.enabled &&
+    !composerState.hasChatMessages &&
+    displayEntries.length === 0 &&
+    !composerState.currentSessionTitle;
 
   return (
     <div className="chat-shell">

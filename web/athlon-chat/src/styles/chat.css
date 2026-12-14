@@ -1482,13 +1482,53 @@ body,
   padding: 4px 8px 2px;
 }
 
+/* Context meter flyout — match WPF ComposerContextMeterControl */
 .composer-context-popover {
-  padding: 10px 12px;
-  min-width: 210px;
-  gap: 6px;
+  min-width: 280px;
+  padding: 14px 12px 12px;
+  gap: 0;
+}
+
+.composer-context-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .composer-context-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.composer-context-close {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--c-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.composer-context-close:hover {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text);
+}
+
+.composer-context-stats {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.composer-context-percent {
   font-size: 13px;
   font-weight: 600;
 }
@@ -1498,10 +1538,70 @@ body,
   color: var(--c-muted);
 }
 
-.composer-context-actions {
+.composer-context-bar {
   display: flex;
-  gap: 6px;
-  margin-top: 4px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--c-hover-tint);
+  margin-bottom: 12px;
+}
+
+.composer-context-bar-seg {
+  height: 100%;
+  min-width: 1px;
+}
+
+.composer-context-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.composer-context-cat {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 18px;
+  font-size: 13px;
+}
+
+.composer-context-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.composer-context-cat-label {
+  color: var(--c-muted);
+}
+
+.composer-context-cat-tokens {
+  color: var(--assistant-text);
+}
+
+.composer-context-note {
+  font-size: 11px;
+  color: var(--c-muted);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.composer-context-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.composer-pill-btn.danger {
+  background: var(--c-danger, #dc2626);
+  color: #fff;
+  border-color: var(--c-danger, #dc2626);
 }
 
 .composer-completion-popup {
@@ -2608,3 +2708,4 @@ body,
   border: 0;
   background: #fff;
 }
+

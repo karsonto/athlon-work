@@ -108,7 +108,6 @@ public partial class MainWindow : Window
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
             Dispatcher);
-        _layoutBridge.NativeSlotChanged += OnNativeSlotChanged;
         _editorBridge = new EditorBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,
@@ -131,51 +130,60 @@ public partial class MainWindow : Window
         _editorBridge?.SchedulePushState();
     }
 
-    private void OnNativeSlotChanged(object? sender, NativeSlotRect rect)
-    {
-        ExecuteOnUiThread(() => ApplyNativeSlotRect(rect));
-    }
-
-    private void ApplyNativeSlotRect(NativeSlotRect rect)
-    {
-        var show = rect.Visible
-            && _viewModel.CurrentPage == AppPage.Chat
-            && rect.Width > 0
-            && rect.Height > 0;
-
-        if (!show)
-        {
-            NativeSlotHost.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        Canvas.SetLeft(NativeSlotHost, rect.X);
-        Canvas.SetTop(NativeSlotHost, rect.Y);
-        NativeSlotHost.Width = rect.Width;
-        NativeSlotHost.Height = rect.Height;
-        NativeSlotHost.Visibility = Visibility.Visible;
-    }
-
     private void SyncHostPageMode()
     {
         var isChat = _viewModel.CurrentPage == AppPage.Chat;
         if (isChat)
         {
-            Grid.SetColumnSpan(UnifiedShellWebView, 2);
             MainWorkspaceCard.Visibility = Visibility.Collapsed;
             NativePageSidebarSplitter.Visibility = Visibility.Collapsed;
             NavigationSidebarCollapsedRail.Visibility = Visibility.Collapsed;
             NavigationSidebarColumn.MinWidth = 0;
             NavigationSidebarColumn.Width = new GridLength(0);
-            if (_layoutBridge is not null)
+
+            // React shell draws sidebar|chat inside the main column; workspace is native WPF.
+            Grid.SetColumn(UnifiedShellWebView, 1);
+            Grid.SetColumnSpan(UnifiedShellWebView, 1);
+
+            var workspaceVisible = _viewModel.IsContextSidebarVisible;
+            var maximized = _viewModel.IsWorkspaceMaximized && workspaceVisible;
+            if (maximized)
             {
-                ApplyNativeSlotRect(_layoutBridge.NativeSlot);
+                MainContentColumn.Width = new GridLength(0);
+                ContextSidebarColumn.MinWidth = 0;
+                ContextSidebarColumn.Width = new GridLength(1, GridUnitType.Star);
+                ContextSidebarPanel.Visibility = Visibility.Visible;
+                ContextSidebarSplitter.Visibility = Visibility.Collapsed;
             }
+            else if (workspaceVisible)
+            {
+                MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
+                ContextSidebarColumn.MinWidth = MainShellViewModel.ContextSidebarMinWidth;
+                ContextSidebarColumn.MaxWidth = MainShellViewModel.ContextSidebarMaxWidth;
+                ContextSidebarColumn.Width = new GridLength(_viewModel.ContextSidebarWidth);
+                ContextSidebarPanel.Visibility = Visibility.Visible;
+                ContextSidebarSplitter.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
+                ContextSidebarColumn.MinWidth = 0;
+                ContextSidebarColumn.Width = new GridLength(0);
+                ContextSidebarPanel.Visibility = Visibility.Collapsed;
+                ContextSidebarSplitter.Visibility = Visibility.Collapsed;
+            }
+
             return;
         }
 
-        // Transition mode: keep React sidebar in column 0, host native WPF page in column 1.
-        NativeSlotHost.Visibility = Visibility.Collapsed;
+        // Settings / Knowledge / ... : React sidebar in column 0, WPF page in column 1, hide workspace.
+        ContextSidebarPanel.Visibility = Visibility.Collapsed;
+        ContextSidebarSplitter.Visibility = Visibility.Collapsed;
+        ContextSidebarColumn.MinWidth = 0;
+        ContextSidebarColumn.Width = new GridLength(0);
+        MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
+
+        Grid.SetColumn(UnifiedShellWebView, 0);
         Grid.SetColumnSpan(UnifiedShellWebView, 1);
         var sidebarVisible = _viewModel.IsNavigationSidebarVisible;
         NavigationSidebarColumn.MinWidth = sidebarVisible
@@ -208,6 +216,25 @@ public partial class MainWindow : Window
         }
 
         _viewModel.UpdateNavigationSidebarWidth(width);
+        _ = _viewModel.PersistUiLayoutForSidebarAsync();
+    }
+
+    private void ContextSidebarSplitter_OnDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (_viewModel.CurrentPage != AppPage.Chat
+            || !_viewModel.IsContextSidebarVisible
+            || _viewModel.IsWorkspaceMaximized)
+        {
+            return;
+        }
+
+        var width = ContextSidebarColumn.ActualWidth;
+        if (width < MainShellViewModel.ContextSidebarMinWidth)
+        {
+            return;
+        }
+
+        _viewModel.UpdateContextSidebarWidth(width);
         _ = _viewModel.PersistUiLayoutForSidebarAsync();
     }
 
@@ -281,12 +308,8 @@ public partial class MainWindow : Window
         UnifiedShellWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
         UnifiedShellWebView.ShellReady -= OnUnifiedShellReady;
 
-        if (_layoutBridge is not null)
-        {
-            _layoutBridge.NativeSlotChanged -= OnNativeSlotChanged;
-            _layoutBridge.Dispose();
-            _layoutBridge = null;
-        }
+        _layoutBridge?.Dispose();
+        _layoutBridge = null;
 
         _editorBridge?.Dispose();
         _editorBridge = null;
@@ -326,7 +349,10 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainShellViewModel.CurrentPage)
             or nameof(MainShellViewModel.CurrentPageView)
             or nameof(MainShellViewModel.IsNavigationSidebarVisible)
-            or nameof(MainShellViewModel.NavigationSidebarWidth))
+            or nameof(MainShellViewModel.NavigationSidebarWidth)
+            or nameof(MainShellViewModel.IsContextSidebarVisible)
+            or nameof(MainShellViewModel.ContextSidebarWidth)
+            or nameof(MainShellViewModel.IsWorkspaceMaximized))
         {
             ExecuteOnUiThread(SyncHostPageMode);
         }

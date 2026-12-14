@@ -85,6 +85,15 @@ export interface QuestionBarState {
   questions: QuestionItemState[];
 }
 
+export interface ContextMeterCategory {
+  id: string;
+  label: string;
+  tokensLabel: string;
+  tokens: number;
+  share: number;
+  color: string;
+}
+
 export interface ContextMeterState {
   visible: boolean;
   percent: number;
@@ -93,8 +102,16 @@ export interface ContextMeterState {
   usedTokens: number;
   maxTokens: number;
   canCompact: boolean;
+  canClear?: boolean;
+  compactLabel?: string;
+  clearLabel?: string;
+  title?: string;
+  breakdownNote?: string;
+  isCompacting?: boolean;
+  compactingLabel?: string;
   isWarning?: boolean;
   isCritical?: boolean;
+  categories?: ContextMeterCategory[];
 }
 
 export interface AtCompletionItem {
@@ -207,6 +224,8 @@ const DEFAULT_COMPOSER_STATE: ComposerStateSnapshot = {
     usedTokens: 0,
     maxTokens: 0,
     canCompact: false,
+    canClear: false,
+    categories: [],
   },
   debugBar: { visible: false },
   planBar: { visible: false },
