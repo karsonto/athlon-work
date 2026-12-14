@@ -253,20 +253,30 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   const [foldOpen, setFoldOpen] = useState(hasLiveStreamOutput);
   const [openKeys, setOpenKeys] = useState<Record<string, boolean>>(initialOpenKeys);
   const requestedDetailRef = useRef<Set<string>>(new Set());
+  // Live stream patches rewrite entry.items often; without this flag the auto-open effect
+  // would undo an explicit Collapse all / summary fold on every output delta.
+  const userCollapsedRef = useRef(false);
 
   useEffect(() => {
-    if (hasLiveStreamOutput) {
-      setFoldOpen(true);
-      setOpenKeys((prev) => {
-        const next = { ...prev };
-        entry.items.forEach((item, idx) => {
-          if ((isCommandRunning(item) && item.body) || isFileWriteStreaming(item)) {
-            next[getItemKey(item, idx)] = true;
-          }
-        });
-        return next;
-      });
+    if (!hasLiveStreamOutput || userCollapsedRef.current) {
+      return;
     }
+
+    setFoldOpen(true);
+    setOpenKeys((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      entry.items.forEach((item, idx) => {
+        if ((isCommandRunning(item) && item.body) || isFileWriteStreaming(item)) {
+          const key = getItemKey(item, idx);
+          if (!next[key]) {
+            next[key] = true;
+            changed = true;
+          }
+        }
+      });
+      return changed ? next : prev;
+    });
   }, [hasLiveStreamOutput, entry.items]);
 
   const expandableKeys = useMemo(() => {
@@ -294,6 +304,7 @@ export const TurnActivityCard = memo(function TurnActivityCard({
 
   const handleToggleAll = () => {
     const expand = !allExpanded;
+    userCollapsedRef.current = !expand;
     setFoldOpen(expand);
     const next: Record<string, boolean> = {};
     entry.items.forEach((item, idx) => {
@@ -309,7 +320,10 @@ export const TurnActivityCard = memo(function TurnActivityCard({
     const key = getItemKey(item, idx);
     setOpenKeys((prev) => {
       const opening = !prev[key];
-      if (opening) requestLazyDetail(item, key);
+      if (opening) {
+        userCollapsedRef.current = false;
+        requestLazyDetail(item, key);
+      }
       return { ...prev, [key]: opening };
     });
   };
@@ -349,7 +363,12 @@ export const TurnActivityCard = memo(function TurnActivityCard({
           className="turn-activity-summary"
           aria-expanded={foldOpen}
           onClick={() => {
-            if (!thinking) setFoldOpen((prev) => !prev);
+            if (thinking) return;
+            setFoldOpen((prev) => {
+              const next = !prev;
+              userCollapsedRef.current = !next;
+              return next;
+            });
           }}
         >
           {thinking ? (

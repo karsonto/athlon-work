@@ -292,6 +292,59 @@ describe("TurnActivityCard", () => {
     expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 
+  it("keeps Collapse all after live stream output patches", () => {
+    const base: TurnActivityEntry = {
+      kind: "turnActivity",
+      key: "activity:live",
+      seq: 12,
+      editedFileCount: 0,
+      exploredFileCount: 0,
+      searchCount: 0,
+      commandCount: 1,
+      thoughtCount: 0,
+      totalAdded: 0,
+      totalRemoved: 0,
+      durationMs: 1000,
+      upsert: true,
+      items: [
+        {
+          kind: "command",
+          verb: "Ran",
+          detail: "tail -f log",
+          command: "tail -f log",
+          body: "line 1\n",
+          status: "running",
+          toolCallId: "c-live",
+        },
+      ],
+    };
+
+    const { rerender } = render(<TurnActivityCard entry={base} />);
+    expect(screen.getByText("line 1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Collapse all/i }));
+    expect(screen.queryByText("line 1")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Expand all/i })).toBeInTheDocument();
+
+    rerender(
+      <TurnActivityCard
+        entry={{
+          ...base,
+          durationMs: 2500,
+          items: [
+            {
+              ...base.items[0],
+              body: "line 1\nline 2\n",
+            },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.queryByText("line 1")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Expand all/i })).toBeInTheDocument();
+  });
+
   it("consolidates multiple TURN_ACTIVITY folds within one turn into a single card", () => {
     const store = new TimelineStore();
     store.handleCommand(
