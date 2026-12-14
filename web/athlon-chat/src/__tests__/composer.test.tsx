@@ -137,6 +137,25 @@ describe("ComposerDock", () => {
     );
   });
 
+  it("renders task panel above composer with clear action", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    render(
+      <ComposerDock
+        state={makeState({
+          showTaskPanel: true,
+          tasks: [{ id: "t1", title: "Ship design parity", status: "in_progress" }],
+        })}
+      />
+    );
+
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
+    expect(screen.getByText("Ship design parity")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear task plan" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "rpcRequest", method: "composer.deleteTaskPlan" })
+    );
+  });
+
   it("protects Chinese IME composition from accidental Enter submit", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     render(<ComposerDock state={makeState({ composerText: "你好" })} />);

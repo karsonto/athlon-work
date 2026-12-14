@@ -39,25 +39,24 @@ public static class DarkAppThemePalette
 
     private static UiChromeColors CreateChrome() => new()
     {
-        // Base — Calm Intelligence dark theme
-        AppBackground = C("#0A0A0C"),
-        Chrome = C("#121214"),
-        Panel = C("#1A1A1E"),
-        PanelAlt = C("#222226"),
+        // Base — Cursor-like zinc dark (flat near-black)
+        AppBackground = C("#141414"),
+        Chrome = C("#141414"),
+        Panel = C("#1C1C1E"),
+        PanelAlt = C("#27272A"),
         Composer = C("#1C1C1E"),
-        // Slightly above panel fill so 1px rounded strokes stay readable on dark chrome
-        ComposerBorder = C("#3A3A40"),
+        ComposerBorder = C("#2A2A2E"),
 
-        // Borders
-        Border = C("#27272A"),
+        // Borders — low-contrast white ~8–10%
+        Border = C("#2A2A2E"),
         BorderHover = C("#3F3F46"),
 
-        // Text — VS Code Dark+ ramp: body #CCC, dimmed #8A8A8A, disabled #6E6E6E
-        Text = C("#CCCCCC"),
-        TextSecondary = C("#B8B8B8"),
-        SubtleText = C("#8A8A8A"),
-        DisabledText = C("#6E6E6E"),
-        DisabledBackground = C("#323236"),
+        // Text — zinc ramp: body #E4E4E7, secondary #A1A1AA, subtle #71717A
+        Text = C("#E4E4E7"),
+        TextSecondary = C("#A1A1AA"),
+        SubtleText = C("#71717A"),
+        DisabledText = C("#52525B"),
+        DisabledBackground = C("#27272A"),
 
         // Accent — solid product blue (aligned with Teams / Skill Hub)
         Accent = C("#3B82F6"),
@@ -82,13 +81,13 @@ public static class DarkAppThemePalette
         ModeTeamsBg = C("#0F1C24"),
         ModeTeamsBorder = C("#22D3EE"),
         ModeTeamsForeground = C("#F4F4F5"),
-        SurfaceHover = C("#1A1A1E"),
-        SurfaceActive = C("#222226"),
+        SurfaceHover = C("#1C1C1E"),
+        SurfaceActive = C("#27272A"),
 
         // Chat bubbles
-        UserBubble = C("#3A3A3C"),
+        UserBubble = C("#27272A"),
         UserBubbleOpacity = 1,
-        AssistantBubble = C("#121214"),
+        AssistantBubble = C("#141414"),
 
         // Semantic
         Success = C("#10B981"),
@@ -100,41 +99,41 @@ public static class DarkAppThemePalette
         Warning = C("#F59E0B"),
         WarningSubtle = Ca(0x26, "#F59E0B"),
 
-        // Navigation — accent subtle for active session
-        NavActiveBg = Ca(0x26, "#3B82F6"),
+        // Navigation — neutral zinc active (no blue tint)
+        NavActiveBg = C("#27272A"),
 
         // Tool call cards — neutral elevated surfaces
-        ToolThinkingBorder = C("#27272A"),
-        ToolThinkingBg = C("#121214"),
-        ToolThinkingText = C("#BBBBBB"),
-        ToolSuccessBorder = C("#27272A"),
-        ToolSuccessBg = C("#121214"),
+        ToolThinkingBorder = C("#2A2A2E"),
+        ToolThinkingBg = C("#18181B"),
+        ToolThinkingText = C("#A1A1AA"),
+        ToolSuccessBorder = C("#2A2A2E"),
+        ToolSuccessBg = C("#18181B"),
         ToolSuccessText = C("#10B981"),
-        ToolFailureBorder = C("#27272A"),
-        ToolFailureBg = C("#121214"),
+        ToolFailureBorder = C("#2A2A2E"),
+        ToolFailureBg = C("#18181B"),
         ToolFailureText = C("#EF4444"),
 
-        // Hover states — more distinct for better feedback
-        HoverNeutral = C("#1A1A1E"),
-        HoverNeutralAlt = C("#222226"),
-        HoverActive = C("#2A2D2E"),
-        HoverTool = C("#242237"),
-        HoverToolPressed = C("#2C2942"),
-        HoverSurface = C("#2A2D2E"),
-        HoverSurfacePressed = C("#313437"),
+        // Hover states — neutral zinc
+        HoverNeutral = C("#1C1C1E"),
+        HoverNeutralAlt = C("#27272A"),
+        HoverActive = C("#27272A"),
+        HoverTool = C("#1C1C1E"),
+        HoverToolPressed = C("#27272A"),
+        HoverSurface = C("#27272A"),
+        HoverSurfacePressed = C("#3F3F46"),
 
         // Selection
-        SelectionActive = C("#04395E"),
-        SelectionInactive = C("#37373D"),
-        SelectionBorder = C("#007FD4"),
+        SelectionActive = C("#264F78"),
+        SelectionInactive = C("#27272A"),
+        SelectionBorder = C("#3B82F6"),
 
         // Completion popup badges
         AtCompletionSkillBadgeBg = C("#1C1A2E"),
         AtCompletionSkillBadgeBorder = C("#5B21B6"),
         AtCompletionSkillBadgeText = C("#C4B5FD"),
-        AtCompletionFileBadgeBg = C("#262628"),
-        AtCompletionFileBadgeBorder = C("#323236"),
-        AtCompletionFileBadgeText = C("#9CA3AF"),
+        AtCompletionFileBadgeBg = C("#27272A"),
+        AtCompletionFileBadgeBorder = C("#3F3F46"),
+        AtCompletionFileBadgeText = C("#A1A1AA"),
         AtCompletionMcpBadgeBg = C("#14231F"),
         AtCompletionMcpBadgeBorder = C("#065F46"),
         AtCompletionMcpBadgeText = C("#6EE7B7"),
@@ -145,29 +144,29 @@ public static class DarkAppThemePalette
         // Code blocks
         CodeBackground = C("#18181B"),
         CodeBackgroundAlt = C("#202023"),
-        CodeForeground = C("#D4D4D4"),
-        CodeBorder = C("#1E293B"),
+        CodeForeground = C("#E4E4E7"),
+        CodeBorder = C("#2A2A2E"),
         CodeHighlightBlue = C("#60A5FA"),
-        TableBorder = C("#404048"),
+        TableBorder = C("#3F3F46"),
 
         // Menus
-        MenuBackground = C("#202022"),
-        MenuHover = C("#323236"),
+        MenuBackground = C("#1C1C1E"),
+        MenuHover = C("#27272A"),
 
         // Toast
-        ToastBackground = C("#0F172A"),
-        ToastBorder = C("#2D3A5A"),
+        ToastBackground = C("#18181B"),
+        ToastBorder = C("#2A2A2E"),
 
         // Preview
         PreviewContentBackground = Colors.White,
 
         // Scroll
-        ScrollThumb = C("#8888A0"),
-        ScrollThumbOpacity = 0.50,
+        ScrollThumb = C("#71717A"),
+        ScrollThumbOpacity = 0.55,
 
         // Chat — same flat surface as Chrome (no vertical gradient strip)
-        ChatBackgroundTop = C("#121214"),
-        ChatBackgroundBottom = C("#121214"),
+        ChatBackgroundTop = C("#141414"),
+        ChatBackgroundBottom = C("#141414"),
     };
 
     private static EditorThemeColors CreateEditor() => new()
@@ -185,9 +184,9 @@ public static class DarkAppThemePalette
 
     private static WorkspaceFileIconThemeColors CreateFileIcons() => new()
     {
-        Placeholder = C("#8A8A8A"),
-        Folder = C("#CCCCCC"),
-        File = C("#CCCCCC"),
+        Placeholder = C("#71717A"),
+        Folder = C("#E4E4E7"),
+        File = C("#A1A1AA"),
         CSharp = C("#519ABA"),
         Project = C("#8B5CF6"),
         Solution = C("#D4D4D4"),

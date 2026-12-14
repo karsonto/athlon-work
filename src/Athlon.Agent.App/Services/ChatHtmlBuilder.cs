@@ -208,7 +208,7 @@ public sealed class ChatHtmlBuilder
         return $$"""
             :root {
               --chat-bg: {{AppThemeColor.ToHex(chrome.ChatBackgroundTop)}};
-              --assistant-text: {{(isLight ? "#1E293B" : "#F4F4F5")}};
+              --assistant-text: {{AppThemeColor.ToHex(chrome.Text)}};
               --scroll-thumb: {{scrollThumb}};
               --user-bubble: {{AppThemeColor.ToHex(chrome.UserBubble)}};
               --user-bubble-text: {{AppThemeColor.ToHex(chrome.Text)}};

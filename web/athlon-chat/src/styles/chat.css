@@ -16,10 +16,10 @@
   --c-danger: var(--danger, var(--diff-del-text, #f87171));
   --c-danger-soft: var(--danger-soft, var(--diff-del-bg, rgba(239, 68, 68, 0.14)));
   --c-warning: var(--warning, #f59e0b);
-  --c-muted: var(--subtle-text, #9ca3af);
-  --c-disabled: var(--disabled-text, var(--subtle-text, #71717a));
-  --c-code-bg: var(--code-bg, var(--md-code-block-bg, #0d1117));
-  --c-hover-tint: color-mix(in srgb, var(--assistant-text, #f4f4f5) 5%, transparent);
+  --c-muted: var(--subtle-text, #71717a);
+  --c-disabled: var(--disabled-text, var(--subtle-text, #52525b));
+  --c-code-bg: var(--code-bg, var(--md-code-block-bg, #18181b));
+  --c-hover-tint: color-mix(in srgb, var(--assistant-text, #e4e4e7) 5%, transparent);
 }
 
 html,
@@ -28,8 +28,8 @@ body,
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.5;
-  color: var(--assistant-text, #f4f4f5);
-  background: var(--chat-bg, #121215);
+  color: var(--assistant-text, #e4e4e7);
+  background: var(--chat-bg, #141414);
   height: 100%;
   overflow: hidden;
   -webkit-font-smoothing: auto;
@@ -41,7 +41,7 @@ body,
   flex-direction: column;
   height: 100%;
   width: 100%;
-  background: var(--chat-bg, #121215);
+  background: var(--chat-bg, #141414);
   overflow: hidden;
 }
 
@@ -1115,7 +1115,7 @@ body,
   flex: 0 0 auto;
   width: 100%;
   padding: 6px 20px 18px 24px;
-  background: var(--chat-bg, #121215);
+  background: var(--chat-bg, #141414);
 }
 
 .composer-dock.is-empty {
@@ -1163,13 +1163,6 @@ body,
   padding: 0 8px;
 }
 
-.composer-selectors-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px;
-}
-
 .composer-menu-anchor {
   position: relative;
   display: inline-flex;
@@ -1183,7 +1176,7 @@ body,
   gap: 4px;
   height: 26px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--c-muted);
@@ -1196,11 +1189,11 @@ body,
 .composer-selector-btn:hover,
 .composer-mode-btn:hover {
   background: var(--c-hover-tint);
-  color: var(--assistant-text, #f4f4f5);
+  color: var(--assistant-text, #e4e4e7);
 }
 
 .composer-selector-label {
-  max-width: 220px;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1208,19 +1201,23 @@ body,
 
 .composer-card {
   position: relative;
-  border-radius: 16px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  background: var(--panel-bg, var(--card-bg, rgba(255, 255, 255, 0.04)));
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
-  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--panel, var(--panel-bg, rgba(255, 255, 255, 0.04)));
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  padding: 12px 12px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
+.composer-card.is-empty-card {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
 .composer-card:focus-within {
-  border-color: color-mix(in srgb, var(--c-accent) 60%, var(--border, rgba(255, 255, 255, 0.18)));
+  border-color: var(--border-strong, color-mix(in srgb, var(--assistant-text) 18%, transparent));
 }
 
 .composer-card.is-drag-over {
@@ -1228,31 +1225,30 @@ body,
   box-shadow: 0 0 0 2px var(--c-accent-soft);
 }
 
-.composer-body {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+.composer-input-slot {
+  width: 100%;
+  min-width: 0;
+}
+
+.composer-footer {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  min-height: 30px;
 }
 
-.composer-body.is-empty-body {
-  grid-template-columns: auto 1fr auto;
-  grid-template-rows: auto auto;
+.composer-footer-left,
+.composer-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 
-.composer-body.is-empty-body .composer-input-slot {
-  grid-column: 1 / -1;
-  grid-row: 1;
-}
-
-.composer-body.is-empty-body .composer-plus-slot {
-  grid-column: 1;
-  grid-row: 2;
-}
-
-.composer-body.is-empty-body .composer-actions-slot {
-  grid-column: 3;
-  grid-row: 2;
+.composer-footer-left {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
 }
 
 .composer-editor-wrap {
@@ -1282,12 +1278,6 @@ body,
 
 .composer-textarea::placeholder {
   color: var(--c-muted);
-}
-
-.composer-actions-slot {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .composer-tool-btn,
@@ -1743,12 +1733,34 @@ body,
 .composer-queue-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: var(--panel-bg, rgba(255, 255, 255, 0.03));
+  background: var(--panel, var(--panel-bg, rgba(255, 255, 255, 0.03)));
   font-size: 12px;
+}
+
+.composer-task-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.composer-task-header-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--c-muted);
+  text-transform: uppercase;
+}
+
+.composer-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .composer-task-row,
@@ -1756,6 +1768,15 @@ body,
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.composer-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--assistant-text, #e4e4e7);
 }
 
 .composer-task-row.is-done .composer-task-title {
@@ -1805,7 +1826,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: var(--chat-bg, #121215);
+  background: var(--chat-bg, #141414);
 }
 
 .chat-header-left,
@@ -1868,8 +1889,8 @@ body,
   flex-direction: column;
   height: 100%;
   width: 100%;
-  background: var(--chat-bg, #121215);
-  color: var(--assistant-text, #f4f4f5);
+  background: var(--chat-bg, #141414);
+  color: var(--assistant-text, #e4e4e7);
   overflow: hidden;
   user-select: none;
 }
@@ -1979,7 +2000,7 @@ body,
 }
 
 .nav-session-row.is-active {
-  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  background: var(--panel-alt, var(--c-hover-tint));
 }
 
 .nav-session-main {

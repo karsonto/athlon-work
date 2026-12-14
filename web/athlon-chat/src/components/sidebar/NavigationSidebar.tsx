@@ -3,15 +3,12 @@ import {
   BookOpen,
   CalendarClock,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Circle,
   Edit3,
   Folder,
   FolderOpen,
   LayoutGrid,
-  Loader2,
   PanelLeft,
   Plus,
   Send,
@@ -238,41 +235,6 @@ export function NavigationSidebar() {
               </div>
             );
           })}
-        </div>
-      ) : null}
-
-      {state.showTaskPanel && state.tasks.length > 0 ? (
-        <div className="nav-section-card">
-          <div className="nav-section-header">
-            <span>Tasks</span>
-            <button
-              type="button"
-              className="nav-mini-btn"
-              title="Clear task plan"
-              onClick={() => call("sidebar.deleteTaskPlan")}
-            >
-              <Trash2 size={12} />
-            </button>
-          </div>
-          <div className="nav-tasks-list">
-            {state.tasks.map((task) => {
-              const s = task.status.toLowerCase();
-              const isDone = s === "completed";
-              const isActive = s === "in_progress" || s === "inprogress";
-              return (
-                <div key={task.id} className={`nav-task-row${isDone ? " is-done" : ""}`}>
-                  {isDone ? (
-                    <CheckCircle2 size={12} />
-                  ) : isActive ? (
-                    <Loader2 size={12} className="spin" />
-                  ) : (
-                    <Circle size={12} />
-                  )}
-                  <span className="nav-task-title">{task.title}</span>
-                </div>
-              );
-            })}
-          </div>
         </div>
       ) : null}
 

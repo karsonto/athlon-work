@@ -195,23 +195,37 @@ export function TaskPanelBar({
   if (!visible || tasks.length === 0) return null;
   return (
     <div className="composer-task-panel">
-      {tasks.map((task) => {
-        const status = task.status.toLowerCase();
-        const isDone = status === "completed";
-        const isActive = status === "in_progress" || status === "inprogress";
-        return (
-          <div key={task.id} className={`composer-task-row${isDone ? " is-done" : ""}`}>
-            {isDone ? (
-              <CheckCircle2 size={13} className="task-icon done" />
-            ) : isActive ? (
-              <Loader2 size={13} className="task-icon active spin" />
-            ) : (
-              <Circle size={13} className="task-icon pending" />
-            )}
-            <span className="composer-task-title">{task.title}</span>
-          </div>
-        );
-      })}
+      <div className="composer-task-header">
+        <span className="composer-task-header-title">Tasks</span>
+        <button
+          type="button"
+          className="composer-icon-btn"
+          title="Clear task plan"
+          aria-label="Clear task plan"
+          onClick={() => void ipcClient.invoke("composer.deleteTaskPlan").catch(() => {})}
+        >
+          <Trash2 size={12} />
+        </button>
+      </div>
+      <div className="composer-task-list">
+        {tasks.map((task) => {
+          const status = task.status.toLowerCase();
+          const isDone = status === "completed";
+          const isActive = status === "in_progress" || status === "inprogress";
+          return (
+            <div key={task.id} className={`composer-task-row${isDone ? " is-done" : ""}`}>
+              {isDone ? (
+                <CheckCircle2 size={13} className="task-icon done" />
+              ) : isActive ? (
+                <Loader2 size={13} className="task-icon active spin" />
+              ) : (
+                <Circle size={13} className="task-icon pending" />
+              )}
+              <span className="composer-task-title">{task.title}</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

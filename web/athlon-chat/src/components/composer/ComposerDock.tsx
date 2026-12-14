@@ -142,6 +142,281 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   const ringPercent = Math.max(0, Math.min(100, state.contextMeter.percent || 0));
   const ringDashOffset = ringCircumference * (1 - ringPercent / 100);
 
+  const plusMenu = (
+    <>
+      <button
+        type="button"
+        className="composer-tool-btn"
+        title="Add attachment or knowledge"
+        aria-label="Add attachment or knowledge"
+        onClick={() => setOpenMenu((prev) => (prev === "plus" ? null : "plus"))}
+      >
+        <Plus size={15} />
+      </button>
+      {openMenu === "plus" ? (
+        <div className="composer-popover composer-plus-popover">
+          <button
+            type="button"
+            className="composer-menu-item"
+            onClick={() => {
+              setOpenMenu(null);
+              void ipcClient.invoke("composer.selectAttachments").catch(() => {});
+            }}
+          >
+            <ImagePlus size={14} />
+            <span className="composer-menu-item-label">Add files or images</span>
+          </button>
+          {state.knowledgeCollections.length > 0 ? (
+            <>
+              <div className="composer-menu-divider" />
+              <div className="composer-menu-section-title">Knowledge</div>
+              {state.knowledgeCollections.map((mod) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  className={`composer-menu-item${mod.selected ? " is-selected" : ""}`}
+                  onClick={() =>
+                    void ipcClient
+                      .invoke("composer.toggleKnowledge", { id: mod.id })
+                      .catch(() => {})
+                  }
+                >
+                  <BookOpen size={13} />
+                  <span className="composer-menu-item-label">{mod.name}</span>
+                  {mod.selected ? <Check size={13} /> : null}
+                </button>
+              ))}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+
+  const contextMeterControl = state.contextMeter.visible ? (
+    <div className="composer-menu-anchor">
+      <button
+        type="button"
+        className={`composer-meter-btn${
+          state.contextMeter.isCritical
+            ? " is-critical"
+            : state.contextMeter.isWarning
+            ? " is-warning"
+            : ""
+        }`}
+        title={state.contextMeter.tooltip || state.contextMeter.label}
+        onClick={() => setOpenMenu((prev) => (prev === "context" ? null : "context"))}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <circle
+            cx="8"
+            cy="8"
+            r={ringRadius}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.22"
+            strokeWidth="2"
+          />
+          <circle
+            cx="8"
+            cy="8"
+            r={ringRadius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeDasharray={ringCircumference}
+            strokeDashoffset={ringDashOffset}
+            transform="rotate(-90 8 8)"
+          />
+        </svg>
+      </button>
+      {openMenu === "context" ? (
+        <div className="composer-popover composer-context-popover">
+          <div className="composer-context-header">
+            <div className="composer-context-title">
+              {state.contextMeter.title || "Context usage"}
+            </div>
+            <button
+              type="button"
+              className="composer-context-close"
+              aria-label="Close"
+              onClick={() => setOpenMenu(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="composer-context-stats">
+            <span className="composer-context-percent">{state.contextMeter.label}</span>
+            {state.contextMeter.tooltip ? (
+              <span className="composer-context-sub">{state.contextMeter.tooltip}</span>
+            ) : null}
+          </div>
+          {(state.contextMeter.categories?.length ?? 0) > 0 ? (
+            <>
+              <div className="composer-context-bar">
+                {state.contextMeter.categories!.map((cat) => (
+                  <span
+                    key={cat.id}
+                    className="composer-context-bar-seg"
+                    style={{
+                      flexGrow: cat.share,
+                      background: cat.color,
+                    }}
+                    title={`${cat.label}: ${cat.tokensLabel}`}
+                  />
+                ))}
+              </div>
+              <div className="composer-context-cats">
+                {state.contextMeter.categories!.map((cat) => (
+                  <div key={cat.id} className="composer-context-cat">
+                    <span
+                      className="composer-context-swatch"
+                      style={{ background: cat.color }}
+                    />
+                    <span className="composer-context-cat-label">{cat.label}</span>
+                    <span className="composer-context-cat-tokens">{cat.tokensLabel}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+          {state.contextMeter.breakdownNote ? (
+            <div className="composer-context-note">{state.contextMeter.breakdownNote}</div>
+          ) : null}
+          {state.contextMeter.isCompacting ? (
+            <div className="composer-context-note">
+              {state.contextMeter.compactingLabel || "Compacting…"}
+            </div>
+          ) : null}
+          <div className="composer-context-actions">
+            {state.contextMeter.canCompact ? (
+              <button
+                type="button"
+                className={`composer-pill-btn${
+                  state.contextMeter.isCritical ? " primary danger" : ""
+                }`}
+                onClick={() => {
+                  setOpenMenu(null);
+                  void ipcClient.invoke("composer.compactContext").catch(() => {});
+                }}
+              >
+                {state.contextMeter.compactLabel || "Compact"}
+              </button>
+            ) : null}
+            {state.contextMeter.canClear !== false ? (
+              <button
+                type="button"
+                className="composer-pill-btn"
+                onClick={() => {
+                  setOpenMenu(null);
+                  void ipcClient.invoke("composer.clearContext").catch(() => {});
+                }}
+              >
+                {state.contextMeter.clearLabel || "Clear"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  const modeControl = (
+    <div className="composer-menu-anchor">
+      <button
+        type="button"
+        className="composer-mode-btn"
+        title={state.modeTooltip || state.selectedMode}
+        onClick={() => setOpenMenu((prev) => (prev === "mode" ? null : "mode"))}
+      >
+        <span>{state.selectedMode}</span>
+        <ChevronDown size={12} />
+      </button>
+      {openMenu === "mode" ? (
+        <div className="composer-popover composer-mode-popover">
+          {MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`composer-menu-item${
+                state.selectedMode === mode ? " is-selected" : ""
+              }`}
+              onClick={() => {
+                setOpenMenu(null);
+                void ipcClient.invoke("composer.selectMode", { mode }).catch(() => {});
+              }}
+            >
+              <span className="composer-menu-item-label">{mode}</span>
+              {state.selectedMode === mode ? <Check size={13} /> : null}
+            </button>
+          ))}
+          {state.selectedMode === "Teams" && state.availableTeams.length > 0 ? (
+            <>
+              <div className="composer-menu-divider" />
+              <div className="composer-menu-section-title">Teams</div>
+              {state.availableTeams.map((team) => (
+                <button
+                  key={team.id}
+                  type="button"
+                  className={`composer-menu-item${
+                    state.selectedTeamId === team.id ? " is-selected" : ""
+                  }`}
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void ipcClient
+                      .invoke("composer.selectTeam", { teamId: team.id })
+                      .catch(() => {});
+                  }}
+                >
+                  <span className="composer-menu-item-label">{team.name}</span>
+                  {state.selectedTeamId === team.id ? <Check size={13} /> : null}
+                </button>
+              ))}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const sendControls = (
+    <>
+      {state.isStopVisible ? (
+        <button
+          type="button"
+          className="composer-circle-btn is-stop"
+          title="Stop"
+          aria-label="Stop"
+          onClick={() => void ipcClient.invoke("composer.stop").catch(() => {})}
+        >
+          <Square size={11} fill="currentColor" />
+        </button>
+      ) : null}
+
+      {!state.isCompacting ? (
+        <button
+          type="button"
+          className={`composer-circle-btn is-send${
+            state.isSpeechListening ? " is-listening" : ""
+          }${state.isReadingAttachments ? " is-disabled" : ""}`}
+          title={state.sendButtonTooltip || "Send"}
+          aria-label={state.isSpeechListening ? "Stop voice input" : "Send"}
+          disabled={state.isReadingAttachments}
+          onPointerDown={handleSendPointerDown}
+          onPointerUp={handleSendPointerUp}
+          onPointerCancel={handleSendPointerCancel}
+          onPointerLeave={() => {
+            if (sendPressActiveRef.current && !speechTriggeredRef.current) {
+              handleSendPointerCancel();
+            }
+          }}
+        >
+          {state.isSpeechListening ? <Mic size={14} /> : <ArrowUp size={15} />}
+        </button>
+      ) : null}
+    </>
+  );
+
   return (
     <div
       ref={dockRef}
@@ -164,34 +439,6 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
         {state.isStatusVisible && state.statusText ? (
           <div className="composer-status-line">{state.statusText}</div>
         ) : null}
-
-        <div className="composer-selectors-row">
-          {state.runOnDisplayName ? (
-            <div className="composer-menu-anchor">
-              <button
-                type="button"
-                className="composer-selector-btn"
-                onClick={(e) => toggleRunOnMenu(e.currentTarget)}
-              >
-                <span className="composer-selector-label">{state.runOnDisplayName}</span>
-                <ChevronDown size={12} />
-              </button>
-            </div>
-          ) : null}
-
-          {state.toolAccessDisplayName ? (
-            <div className="composer-menu-anchor">
-              <button
-                type="button"
-                className="composer-selector-btn"
-                onClick={(e) => toggleToolAccessMenu(e.currentTarget)}
-              >
-                <span className="composer-selector-label">{state.toolAccessDisplayName}</span>
-                <ChevronDown size={12} />
-              </button>
-            </div>
-          ) : null}
-        </div>
 
         <DebugActionBar state={state.debugBar} />
         <PlanActionBar state={state.planBar} />
@@ -265,287 +512,49 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
             </div>
           ) : null}
 
-          <div className={`composer-body${isEmpty ? " is-empty-body" : ""}`}>
-            <div className="composer-plus-slot composer-menu-anchor">
-              <button
-                type="button"
-                className="composer-tool-btn"
-                title="Add attachment or knowledge"
-                aria-label="Add attachment or knowledge"
-                onClick={() => setOpenMenu((prev) => (prev === "plus" ? null : "plus"))}
-              >
-                <Plus size={15} />
-              </button>
-              {openMenu === "plus" ? (
-                <div className="composer-popover composer-plus-popover">
-                  <button
-                    type="button"
-                    className="composer-menu-item"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      void ipcClient.invoke("composer.selectAttachments").catch(() => {});
-                    }}
-                  >
-                    <ImagePlus size={14} />
-                    <span className="composer-menu-item-label">Add files or images</span>
-                  </button>
-                  {state.knowledgeCollections.length > 0 ? (
-                    <>
-                      <div className="composer-menu-divider" />
-                      <div className="composer-menu-section-title">Knowledge</div>
-                      {state.knowledgeCollections.map((mod) => (
-                        <button
-                          key={mod.id}
-                          type="button"
-                          className={`composer-menu-item${mod.selected ? " is-selected" : ""}`}
-                          onClick={() =>
-                            void ipcClient
-                              .invoke("composer.toggleKnowledge", { id: mod.id })
-                              .catch(() => {})
-                          }
-                        >
-                          <BookOpen size={13} />
-                          <span className="composer-menu-item-label">{mod.name}</span>
-                          {mod.selected ? <Check size={13} /> : null}
-                        </button>
-                      ))}
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+          <div className="composer-input-slot">
+            <ComposerEditor
+              value={state.composerText}
+              valueVersion={state.composerTextVersion}
+              placeholder={state.placeholder || "Ask anything — @ for files, / for commands"}
+              isEmptyLayout={isEmpty}
+              onChange={(text) => composerStore.setLocalText(text)}
+              onSubmit={handleSubmit}
+              onFilesDrop={handleDropFiles}
+            />
+          </div>
 
-            <div className="composer-input-slot">
-              <ComposerEditor
-                value={state.composerText}
-                valueVersion={state.composerTextVersion}
-                placeholder={state.placeholder || "Message..."}
-                isEmptyLayout={isEmpty}
-                onChange={(text) => composerStore.setLocalText(text)}
-                onSubmit={handleSubmit}
-                onFilesDrop={handleDropFiles}
-              />
-            </div>
+          <div className="composer-footer">
+            <div className="composer-footer-left">
+              <div className="composer-menu-anchor">{plusMenu}</div>
 
-            <div className="composer-actions-slot">
-              {state.contextMeter.visible ? (
-                <div className="composer-menu-anchor">
-                  <button
-                    type="button"
-                    className={`composer-meter-btn${
-                      state.contextMeter.isCritical
-                        ? " is-critical"
-                        : state.contextMeter.isWarning
-                        ? " is-warning"
-                        : ""
-                    }`}
-                    title={state.contextMeter.tooltip || state.contextMeter.label}
-                    onClick={() => setOpenMenu((prev) => (prev === "context" ? null : "context"))}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                      <circle
-                        cx="8"
-                        cy="8"
-                        r={ringRadius}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeOpacity="0.22"
-                        strokeWidth="2"
-                      />
-                      <circle
-                        cx="8"
-                        cy="8"
-                        r={ringRadius}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={ringDashOffset}
-                        transform="rotate(-90 8 8)"
-                      />
-                    </svg>
-                  </button>
-                  {openMenu === "context" ? (
-                    <div className="composer-popover composer-context-popover">
-                      <div className="composer-context-header">
-                        <div className="composer-context-title">
-                          {state.contextMeter.title || "Context usage"}
-                        </div>
-                        <button
-                          type="button"
-                          className="composer-context-close"
-                          aria-label="Close"
-                          onClick={() => setOpenMenu(null)}
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                      <div className="composer-context-stats">
-                        <span className="composer-context-percent">{state.contextMeter.label}</span>
-                        {state.contextMeter.tooltip ? (
-                          <span className="composer-context-sub">{state.contextMeter.tooltip}</span>
-                        ) : null}
-                      </div>
-                      {(state.contextMeter.categories?.length ?? 0) > 0 ? (
-                        <>
-                          <div className="composer-context-bar">
-                            {state.contextMeter.categories!.map((cat) => (
-                              <span
-                                key={cat.id}
-                                className="composer-context-bar-seg"
-                                style={{
-                                  flexGrow: cat.share,
-                                  background: cat.color,
-                                }}
-                                title={`${cat.label}: ${cat.tokensLabel}`}
-                              />
-                            ))}
-                          </div>
-                          <div className="composer-context-cats">
-                            {state.contextMeter.categories!.map((cat) => (
-                              <div key={cat.id} className="composer-context-cat">
-                                <span
-                                  className="composer-context-swatch"
-                                  style={{ background: cat.color }}
-                                />
-                                <span className="composer-context-cat-label">{cat.label}</span>
-                                <span className="composer-context-cat-tokens">{cat.tokensLabel}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      ) : null}
-                      {state.contextMeter.breakdownNote ? (
-                        <div className="composer-context-note">{state.contextMeter.breakdownNote}</div>
-                      ) : null}
-                      {state.contextMeter.isCompacting ? (
-                        <div className="composer-context-note">
-                          {state.contextMeter.compactingLabel || "Compacting…"}
-                        </div>
-                      ) : null}
-                      <div className="composer-context-actions">
-                        {state.contextMeter.canCompact ? (
-                          <button
-                            type="button"
-                            className={`composer-pill-btn${
-                              state.contextMeter.isCritical ? " primary danger" : ""
-                            }`}
-                            onClick={() => {
-                              setOpenMenu(null);
-                              void ipcClient.invoke("composer.compactContext").catch(() => {});
-                            }}
-                          >
-                            {state.contextMeter.compactLabel || "Compact"}
-                          </button>
-                        ) : null}
-                        {state.contextMeter.canClear !== false ? (
-                          <button
-                            type="button"
-                            className="composer-pill-btn"
-                            onClick={() => {
-                              setOpenMenu(null);
-                              void ipcClient.invoke("composer.clearContext").catch(() => {});
-                            }}
-                          >
-                            {state.contextMeter.clearLabel || "Clear"}
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="composer-menu-anchor">
+              {state.runOnDisplayName ? (
                 <button
                   type="button"
-                  className="composer-mode-btn"
-                  title={state.modeTooltip || state.selectedMode}
-                  onClick={() => setOpenMenu((prev) => (prev === "mode" ? null : "mode"))}
+                  className="composer-selector-btn"
+                  onClick={(e) => toggleRunOnMenu(e.currentTarget)}
                 >
-                  <span>{state.selectedMode}</span>
+                  <span className="composer-selector-label">{state.runOnDisplayName}</span>
                   <ChevronDown size={12} />
                 </button>
-                {openMenu === "mode" ? (
-                  <div className="composer-popover composer-mode-popover">
-                    {MODES.map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`composer-menu-item${
-                          state.selectedMode === mode ? " is-selected" : ""
-                        }`}
-                        onClick={() => {
-                          setOpenMenu(null);
-                          void ipcClient.invoke("composer.selectMode", { mode }).catch(() => {});
-                        }}
-                      >
-                        <span className="composer-menu-item-label">{mode}</span>
-                        {state.selectedMode === mode ? <Check size={13} /> : null}
-                      </button>
-                    ))}
-                    {state.selectedMode === "Teams" && state.availableTeams.length > 0 ? (
-                      <>
-                        <div className="composer-menu-divider" />
-                        <div className="composer-menu-section-title">Teams</div>
-                        {state.availableTeams.map((team) => (
-                          <button
-                            key={team.id}
-                            type="button"
-                            className={`composer-menu-item${
-                              state.selectedTeamId === team.id ? " is-selected" : ""
-                            }`}
-                            onClick={() => {
-                              setOpenMenu(null);
-                              void ipcClient
-                                .invoke("composer.selectTeam", { teamId: team.id })
-                                .catch(() => {});
-                            }}
-                          >
-                            <span className="composer-menu-item-label">{team.name}</span>
-                            {state.selectedTeamId === team.id ? <Check size={13} /> : null}
-                          </button>
-                        ))}
-                      </>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
+              ) : null}
 
-              {state.isStopVisible ? (
+              {state.toolAccessDisplayName ? (
                 <button
                   type="button"
-                  className="composer-circle-btn is-stop"
-                  title="Stop"
-                  aria-label="Stop"
-                  onClick={() => void ipcClient.invoke("composer.stop").catch(() => {})}
+                  className="composer-selector-btn"
+                  onClick={(e) => toggleToolAccessMenu(e.currentTarget)}
                 >
-                  <Square size={11} fill="currentColor" />
+                  <span className="composer-selector-label">{state.toolAccessDisplayName}</span>
+                  <ChevronDown size={12} />
                 </button>
               ) : null}
 
-              {!state.isCompacting ? (
-                <button
-                  type="button"
-                  className={`composer-circle-btn is-send${
-                    state.isSpeechListening ? " is-listening" : ""
-                  }${state.isReadingAttachments ? " is-disabled" : ""}`}
-                  title={state.sendButtonTooltip || "Send"}
-                  aria-label={state.isSpeechListening ? "Stop voice input" : "Send"}
-                  disabled={state.isReadingAttachments}
-                  onPointerDown={handleSendPointerDown}
-                  onPointerUp={handleSendPointerUp}
-                  onPointerCancel={handleSendPointerCancel}
-                  onPointerLeave={() => {
-                    if (sendPressActiveRef.current && !speechTriggeredRef.current) {
-                      handleSendPointerCancel();
-                    }
-                  }}
-                >
-                  {state.isSpeechListening ? <Mic size={14} /> : <ArrowUp size={15} />}
-                </button>
-              ) : null}
+              {modeControl}
+              {contextMeterControl}
             </div>
+
+            <div className="composer-footer-right">{sendControls}</div>
           </div>
 
           {selectedKnowledge.length > 0 ? (

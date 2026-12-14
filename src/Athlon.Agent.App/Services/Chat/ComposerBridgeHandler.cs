@@ -350,6 +350,17 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.Register("composer.deleteTaskPlan", async _ =>
+        {
+            if (_shell.ComposerHarness.DeleteTaskPlanCommand.CanExecute(null))
+            {
+                await _shell.ComposerHarness.DeleteTaskPlanCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
         // Prefer native WPF ContextMenus so nested SSH items and PackIcon headers render correctly.
         // Absolute (x,y) are CSS px relative to the WebView top-left.
         bridge.RegisterSync("composer.openRunOnMenu", parameters =>

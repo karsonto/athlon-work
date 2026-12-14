@@ -2,16 +2,18 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-      App typography scale (VS Code Dark+ inspired density):
+      App typography scale (Cursor-like density):
         Caption   11 — section labels, meta, hints (small caps, SemiBold)
-        Secondary 12 — list secondary, compact labels
+        Secondary 12 — list secondary, compact labels / composer pills
         Body      13 — nav rows, tree rows, dense UI copy
-        Title     14 — page/session titles
+        Title     14 — page/session titles (Medium)
         Display   26 — empty-state hero
 
-      Text ramp (see Dark/LightAppThemePalette):
-        Text #CCC → TextSecondary #B8B8B8 → SubtleText #8A8A8A → DisabledText #6E6E6E
-      Weights: Normal for rows and body copy; SemiBold only for titles/section headers.
+      Text ramp (see Dark/LightAppThemePalette — zinc):
+        Dark:  Text #E4E4E7 → TextSecondary #A1A1AA → SubtleText #71717A → Disabled #52525B
+        Light: Text #18181B → TextSecondary #52525B → SubtleText #71717A → Disabled #A1A1AA
+      Weights: Normal for rows and body copy; Medium/SemiBold only for titles/section headers.
+      Font stack: Segoe UI Variable + CJK fallbacks (no webfont).
       Rendering: Display formatting + ClearType keeps 11–13px text crisp at 125%/150% DPI.
     -->
 
