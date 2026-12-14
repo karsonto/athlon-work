@@ -99,13 +99,14 @@ describe("ShellLayout", () => {
 });
 
 describe("ShellLayout modes", () => {
-  it("sidebar-only mode renders just the sidebar and its right-edge splitter", () => {
+  it("sidebar-only mode fills the WebView with the sidebar (no in-page splitter)", () => {
     render(<ShellLayout {...baseProps({ chatVisible: false, workspaceVisible: false })} />);
     const grid = screen.getByTestId("shell-layout");
-    expect(grid.style.gridTemplateColumns).toBe("280px 6px 0px 0px 0px");
+    expect(grid.style.gridTemplateColumns).toBe("minmax(0, 1fr) 0px 0px 0px 0px");
+    expect(screen.getByText("sidebar-body")).toBeTruthy();
     expect(screen.queryByText("chat-body")).toBeNull();
     expect(screen.queryByText("workspace-body")).toBeNull();
-    expect(screen.getByLabelText("Resize sidebar")).toBeTruthy();
+    expect(screen.queryByLabelText("Resize sidebar")).toBeNull();
     expect(screen.queryByLabelText("Resize workspace")).toBeNull();
   });
 

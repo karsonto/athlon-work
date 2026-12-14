@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Threading;
 using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Navigation;
@@ -162,7 +163,10 @@ public partial class MainWindow : Window
         {
             Grid.SetColumnSpan(UnifiedShellWebView, 2);
             MainWorkspaceCard.Visibility = Visibility.Collapsed;
+            NativePageSidebarSplitter.Visibility = Visibility.Collapsed;
             NavigationSidebarCollapsedRail.Visibility = Visibility.Collapsed;
+            NavigationSidebarColumn.MinWidth = 0;
+            NavigationSidebarColumn.Width = new GridLength(0);
             if (_layoutBridge is not null)
             {
                 ApplyNativeSlotRect(_layoutBridge.NativeSlot);
@@ -174,13 +178,37 @@ public partial class MainWindow : Window
         NativeSlotHost.Visibility = Visibility.Collapsed;
         Grid.SetColumnSpan(UnifiedShellWebView, 1);
         var sidebarVisible = _viewModel.IsNavigationSidebarVisible;
+        NavigationSidebarColumn.MinWidth = sidebarVisible
+            ? MainShellViewModel.NavigationSidebarMinWidth
+            : 0;
+        NavigationSidebarColumn.MaxWidth = MainShellViewModel.NavigationSidebarMaxWidth;
         NavigationSidebarColumn.Width = sidebarVisible
             ? new GridLength(_viewModel.NavigationSidebarWidth)
             : new GridLength(0);
         MainWorkspaceCard.Visibility = Visibility.Visible;
+        NativePageSidebarSplitter.Visibility = sidebarVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         NavigationSidebarCollapsedRail.Visibility = sidebarVisible
             ? Visibility.Collapsed
             : Visibility.Visible;
+    }
+
+    private void NativePageSidebarSplitter_OnDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (_viewModel.CurrentPage == AppPage.Chat || !_viewModel.IsNavigationSidebarVisible)
+        {
+            return;
+        }
+
+        var width = NavigationSidebarColumn.ActualWidth;
+        if (width < MainShellViewModel.NavigationSidebarMinWidth)
+        {
+            return;
+        }
+
+        _viewModel.UpdateNavigationSidebarWidth(width);
+        _ = _viewModel.PersistUiLayoutForSidebarAsync();
     }
 
     private void OnChatWebViewInitializationFailed(object? sender, string message)

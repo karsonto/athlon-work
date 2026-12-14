@@ -23,6 +23,9 @@ public sealed class EditorBridgeHandler : IDisposable
     private long _stateVersion;
     private bool _pushScheduled;
     private bool _disposed;
+    /// <summary>True while applying an <c>editor.setContent</c> write from the page, so we do not
+    /// echo the full document back on every keystroke (which would reset the CodeMirror cursor).</summary>
+    private bool _applyingFromPage;
 
     public EditorBridgeHandler(
         WebBridgeDispatcher bridge,
@@ -88,7 +91,15 @@ public sealed class EditorBridgeHandler : IDisposable
                 : Editor.FindOpenDocument(path);
             if (doc is not null && !doc.IsReadOnly && !string.Equals(doc.Content, content, StringComparison.Ordinal))
             {
-                doc.Content = content;
+                _applyingFromPage = true;
+                try
+                {
+                    doc.Content = content;
+                }
+                finally
+                {
+                    _applyingFromPage = false;
+                }
             }
 
             return new { ok = true, isDirty = doc?.IsDirty ?? false };
@@ -161,11 +172,17 @@ public sealed class EditorBridgeHandler : IDisposable
 
     private void OnActiveDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_applyingFromPage)
+        {
+            return;
+        }
+
+        // Do not push on Content alone: page-driven edits are suppressed above, and host-side
+        // reloads also flip IsDirty / TabTitle which is enough to refresh the snapshot.
         if (e.PropertyName is nameof(EditorDocumentViewModel.IsDirty)
             or nameof(EditorDocumentViewModel.TabTitle)
             or nameof(EditorDocumentViewModel.ViewMode)
-            or nameof(EditorDocumentViewModel.IsReadOnly)
-            or nameof(EditorDocumentViewModel.Content))
+            or nameof(EditorDocumentViewModel.IsReadOnly))
         {
             SchedulePushState();
         }

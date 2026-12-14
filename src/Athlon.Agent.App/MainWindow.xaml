@@ -212,6 +212,20 @@
             </Grid>
         </Canvas>
 
+        <!-- Sidebar | WPF-page splitter (only when a native Settings/Knowledge/... page is open) -->
+        <GridSplitter x:Name="NativePageSidebarSplitter"
+                      Grid.Row="1"
+                      Grid.RowSpan="2"
+                      Grid.Column="0"
+                      Width="6"
+                      HorizontalAlignment="Right"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="CurrentAndNext"
+                      Background="Transparent"
+                      Panel.ZIndex="12"
+                      Visibility="Collapsed"
+                      DragCompleted="NativePageSidebarSplitter_OnDragCompleted" />
+
         <!-- Collapsed left affordance: shown only on native WPF pages when sidebar is hidden -->
         <Button x:Name="NavigationSidebarCollapsedRail"
                 Grid.Row="1"

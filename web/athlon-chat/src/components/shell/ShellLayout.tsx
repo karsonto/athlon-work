@@ -45,19 +45,24 @@ export function ShellLayout(props: ShellLayoutProps) {
 
   const showWorkspace = workspaceVisible;
   const maximized = workspaceMaximized && showWorkspace;
-  const sidebarCol = sidebarVisible ? sidebarWidth : 0;
+  // When only the sidebar is shown (native WPF page on the right), it must fill the WebView:
+  // the host already sized the left column to sidebarWidth, so using a fixed px + splitter
+  // would overflow by SPLITTER_THICKNESS.
+  const sidebarOnly = sidebarVisible && !chatVisible && !showWorkspace;
+  const sidebarCol = !sidebarVisible ? "0px" : sidebarOnly ? "minmax(0, 1fr)" : `${sidebarWidth}px`;
   const chatCol = chatVisible ? (maximized ? "0px" : "minmax(0, 1fr)") : "0px";
   const workspaceCol = !showWorkspace
     ? "0px"
     : maximized
       ? "minmax(0, 1fr)"
       : `${workspaceWidth}px`;
+  const sidebarSplitterVisible = sidebarVisible && !sidebarOnly;
   const chatSplitterVisible = chatVisible && showWorkspace && !maximized;
 
   const style: CSSProperties = {
     gridTemplateColumns: [
-      `${sidebarCol}px`,
-      sidebarVisible ? `${SPLITTER_THICKNESS}px` : "0px",
+      sidebarCol,
+      sidebarSplitterVisible ? `${SPLITTER_THICKNESS}px` : "0px",
       chatCol,
       chatSplitterVisible ? `${SPLITTER_THICKNESS}px` : "0px",
       workspaceCol,
@@ -69,7 +74,7 @@ export function ShellLayout(props: ShellLayoutProps) {
       <div className="shell-pane shell-pane-sidebar" aria-hidden={!sidebarVisible}>
         {sidebarVisible ? sidebar : null}
       </div>
-      {sidebarVisible ? (
+      {sidebarSplitterVisible ? (
         <Splitter
           label="Resize sidebar"
           value={sidebarWidth}
