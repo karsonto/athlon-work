@@ -83,7 +83,8 @@ public sealed record StreamingToolCallDelta(
     int Index,
     string? Id,
     string? Name,
-    string ArgumentsJson);
+    string ArgumentsJson,
+    string? ContentDelta = null);
 
 public interface IAgentModelClient
 {

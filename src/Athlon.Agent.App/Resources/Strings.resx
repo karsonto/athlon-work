@@ -236,7 +236,7 @@
     <value>{0} 次搜索</value>
   </data>
   <data name="Chat_ActivityVerbEdited" xml:space="preserve">
-    <value>编辑</value>
+    <value>写入</value>
   </data>
   <data name="Chat_ActivityVerbRead" xml:space="preserve">
     <value>读取</value>

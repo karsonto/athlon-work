@@ -132,6 +132,42 @@ describe("MarkdownContent", () => {
 });
 
 describe("TurnActivityCard", () => {
+  it("streams file write body line-by-line in a Wrote panel", () => {
+    const entry: TurnActivityEntry = {
+      kind: "turnActivity",
+      key: "activity:write",
+      seq: 11,
+      editedFileCount: 1,
+      exploredFileCount: 0,
+      searchCount: 0,
+      commandCount: 0,
+      thoughtCount: 0,
+      totalAdded: 0,
+      totalRemoved: 0,
+      durationMs: 0,
+      upsert: true,
+      items: [
+        {
+          kind: "edited",
+          verb: "Writing",
+          detail: "src/render.sh",
+          path: "src/render.sh",
+          body: "#!/bin/bash\nset -euo pipefail\n",
+          status: "running",
+          toolCallId: "fw1",
+        },
+      ],
+    };
+
+    render(<TurnActivityCard entry={entry} />);
+
+    expect(screen.getByText("Wrote")).toBeInTheDocument();
+    expect(screen.getByText("src/render.sh")).toBeInTheDocument();
+    expect(screen.getByText("+2")).toBeInTheDocument();
+    expect(screen.getByText("#!/bin/bash")).toBeInTheDocument();
+    expect(screen.getByText("set -euo pipefail")).toBeInTheDocument();
+  });
+
   it("renders minimal tool count, external worked-for divider, expand-all and split command card", () => {
     const entry: TurnActivityEntry = {
       kind: "turnActivity",

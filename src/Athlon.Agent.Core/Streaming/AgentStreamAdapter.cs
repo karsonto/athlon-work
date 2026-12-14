@@ -67,6 +67,13 @@ public sealed class AgentStreamAdapter
             events.Add(new AgentStreamEvent.ToolCallArgs(toolCallId, delta.ArgumentsJson));
         }
 
+        // file_write body chunks ride ToolCallOutput so the chat view can stream lines without
+        // re-copying the growing arguments JSON through TOOL_CALL_ARGS.
+        if (!string.IsNullOrEmpty(delta.ContentDelta))
+        {
+            events.Add(new AgentStreamEvent.ToolCallOutput(toolCallId, delta.ContentDelta));
+        }
+
         return events;
     }
 

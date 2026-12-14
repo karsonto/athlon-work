@@ -4,6 +4,7 @@ import { type TurnActivityEntry, type TurnActivityItem } from "../protocol/types
 import { postToHost } from "../protocol/bridge";
 import { formatWorkedFor, t } from "../utils/i18n";
 import { DiffLinesView } from "./DiffLinesView";
+import { FileWriteStreamView, countContentLines } from "./FileWriteStreamView";
 
 function getItemKey(item: TurnActivityItem, idx: number): string {
   return item.toolCallId || item.messageId || `${item.kind}-${idx}`;
@@ -14,6 +15,7 @@ function isItemExpandable(item: TurnActivityItem): boolean {
   return Boolean(
     (item.lines && item.lines.length > 0) ||
       item.kind === "command" ||
+      item.kind === "edited" ||
       item.body ||
       item.messageId ||
       item.toolCallId
@@ -22,6 +24,18 @@ function isItemExpandable(item: TurnActivityItem): boolean {
 
 function isCommandRunning(item: TurnActivityItem): boolean {
   return item.kind === "command" && (item.status === "running" || item.status === "preparing");
+}
+
+function isFileWriteStreaming(item: TurnActivityItem): boolean {
+  return (
+    item.kind === "edited" &&
+    (item.status === "running" || item.status === "preparing") &&
+    Boolean(item.body)
+  );
+}
+
+function isFileWriteItem(item: TurnActivityItem): boolean {
+  return item.kind === "edited" && Boolean(item.body);
 }
 
 function getSummaryText(entry: TurnActivityEntry): string {
@@ -83,15 +97,22 @@ const ActivityStepItem = memo(function ActivityStepItem({
 
   const hasDiff = Boolean(item.lines && item.lines.length > 0);
   const isCommand = item.kind === "command";
+  const isWrite = isFileWriteItem(item);
+  const writeStreaming = isFileWriteStreaming(item);
+  const writeLines = isWrite ? countContentLines(item.body) : 0;
   const expandable = isItemExpandable(item);
   const statusClass = mapStatusClass(item.status);
   const detailText = item.detail || item.path || "";
+  // Match Cursor: streaming/available file body uses "Wrote" (host may send Edited/Writing/编辑).
+  const verbText = isWrite ? t("wrote", "Wrote") : item.verb;
 
   return (
     <div
       className={`turn-activity-item${hasDiff ? " has-diff" : ""}${
         isCommand ? " is-command" : ""
-      }${expandable ? " is-expandable" : ""}${open ? " open" : ""}`}
+      }${isWrite ? " is-file-write" : ""}${expandable ? " is-expandable" : ""}${
+        open ? " open" : ""
+      }`}
       data-tool-call-id={item.toolCallId || undefined}
     >
       <button
@@ -104,9 +125,14 @@ const ActivityStepItem = memo(function ActivityStepItem({
       >
         {statusClass ? <span className={`turn-activity-dot ${statusClass}`} /> : null}
         <span className="turn-activity-line">
-          {item.verb ? <span className="turn-activity-verb">{item.verb}</span> : null}
+          {verbText ? <span className="turn-activity-verb">{verbText}</span> : null}
           {detailText ? <span className="turn-activity-detail">{detailText}</span> : null}
         </span>
+        {writeLines > 0 ? (
+          <span className="turn-activity-item-counts">
+            <span className="turn-activity-add">+{writeLines}</span>
+          </span>
+        ) : null}
         {statusClass && item.statusLabel ? (
           <span className={`tool-status ${statusClass} turn-activity-status`}>
             {item.statusLabel}
@@ -123,7 +149,11 @@ const ActivityStepItem = memo(function ActivityStepItem({
         </div>
       ) : null}
 
-      {open && !hasDiff && isCommand ? (
+      {open && !hasDiff && isWrite ? (
+        <FileWriteStreamView content={item.body || ""} streaming={writeStreaming} />
+      ) : null}
+
+      {open && !hasDiff && !isWrite && isCommand ? (
         <div className="turn-activity-cmd-card">
           {item.command ? (
             <div className="turn-activity-cmd-header">
@@ -139,7 +169,7 @@ const ActivityStepItem = memo(function ActivityStepItem({
         </div>
       ) : null}
 
-      {open && !hasDiff && !isCommand && expandable ? (
+      {open && !hasDiff && !isWrite && !isCommand && expandable ? (
         <pre className="turn-activity-tool-detail">{item.body || "…"}</pre>
       ) : null}
     </div>
@@ -151,27 +181,39 @@ export const TurnActivityCard = memo(function TurnActivityCard({
 }: {
   entry: TurnActivityEntry;
 }) {
-  const hasRunningCommandOutput = entry.items.some(
-    (item) => isCommandRunning(item) && Boolean(item.body)
+  const hasLiveStreamOutput = entry.items.some(
+    (item) =>
+      (isCommandRunning(item) && Boolean(item.body)) || isFileWriteStreaming(item)
   );
-  const [foldOpen, setFoldOpen] = useState(hasRunningCommandOutput);
-  const [openKeys, setOpenKeys] = useState<Record<string, boolean>>({});
+
+  const initialOpenKeys = useMemo(() => {
+    const keys: Record<string, boolean> = {};
+    entry.items.forEach((item, idx) => {
+      if ((isCommandRunning(item) && item.body) || isFileWriteStreaming(item)) {
+        keys[getItemKey(item, idx)] = true;
+      }
+    });
+    return keys;
+  }, [entry.items]);
+
+  const [foldOpen, setFoldOpen] = useState(hasLiveStreamOutput);
+  const [openKeys, setOpenKeys] = useState<Record<string, boolean>>(initialOpenKeys);
   const requestedDetailRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (hasRunningCommandOutput) {
+    if (hasLiveStreamOutput) {
       setFoldOpen(true);
       setOpenKeys((prev) => {
         const next = { ...prev };
         entry.items.forEach((item, idx) => {
-          if (isCommandRunning(item) && item.body) {
+          if ((isCommandRunning(item) && item.body) || isFileWriteStreaming(item)) {
             next[getItemKey(item, idx)] = true;
           }
         });
         return next;
       });
     }
-  }, [hasRunningCommandOutput, entry.items]);
+  }, [hasLiveStreamOutput, entry.items]);
 
   const expandableKeys = useMemo(() => {
     const keys: string[] = [];

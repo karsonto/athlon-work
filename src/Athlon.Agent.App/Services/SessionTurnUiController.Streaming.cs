@@ -363,10 +363,17 @@ public sealed partial class SessionTurnUiController
     private void AcceptCommandOutput(AgentStreamEvent.ToolCallOutput output)
     {
         _turnActivityTracker.Process(output);
-        if (!IsDisplayed
-            || !TurnActivitySummaryBuilder.CommandTools.Contains(
-                _turnActivityTracker.ResolveToolName(output.ToolCallId) ?? string.Empty)
-            || string.IsNullOrEmpty(output.Delta))
+        if (!IsDisplayed || string.IsNullOrEmpty(output.Delta))
+        {
+            return;
+        }
+
+        var toolName = _turnActivityTracker.ResolveToolName(output.ToolCallId) ?? string.Empty;
+        // Commands stream stdout; file_write streams the body for the Wrote line UI.
+        var streamToActivity =
+            TurnActivitySummaryBuilder.CommandTools.Contains(toolName)
+            || string.Equals(toolName, "file_write", StringComparison.Ordinal);
+        if (!streamToActivity)
         {
             return;
         }

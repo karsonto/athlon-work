@@ -322,7 +322,8 @@ internal static class OpenAiChatResponseParser
     }
 
     /// <summary>
-    /// Edit tools emit one path-only snapshot, then stay silent so later chunks are not copied.
+    /// Edit tools emit one path-only snapshot so later argument chunks are not copied wholesale.
+    /// <c>file_write</c> then streams unescaped <c>content</c> deltas for the Wrote line UI.
     /// Other tools keep the accumulated arguments snapshot.
     /// </summary>
     private static bool TryBuildToolCallDelta(
@@ -333,7 +334,7 @@ internal static class OpenAiChatResponseParser
         delta = null!;
         if (state.DisplayPathEmitted)
         {
-            return false;
+            return TryBuildFileWriteContentDelta(index, state, out delta);
         }
 
         if (ToolCallStreamingJsonHelper.IsEditTool(state.Name))
@@ -351,15 +352,49 @@ internal static class OpenAiChatResponseParser
             }
 
             state.DisplayPathEmitted = true;
+            // Seed any content already present when the path first appears (path-after-content JSON).
+            _ = TryBuildFileWriteContentDelta(index, state, out var contentDelta);
             delta = new StreamingToolCallDelta(
                 index,
                 state.Id,
                 state.Name,
-                ToolCallStreamingJsonHelper.PathOnlyArgumentsJson(path));
+                ToolCallStreamingJsonHelper.PathOnlyArgumentsJson(path),
+                contentDelta?.ContentDelta);
             return true;
         }
 
         delta = new StreamingToolCallDelta(index, state.Id, state.Name, state.Arguments.ToString());
+        return true;
+    }
+
+    private static bool TryBuildFileWriteContentDelta(
+        int index,
+        StreamingToolCallState state,
+        out StreamingToolCallDelta delta)
+    {
+        delta = null!;
+        if (!string.Equals(state.Name, "file_write", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!ToolCallStreamingJsonHelper.TryExtractPartialStringProperty(
+                state.Arguments.ToString(),
+                "content",
+                out var content)
+            || content.Length <= state.EmittedContentLength)
+        {
+            return false;
+        }
+
+        var piece = content[state.EmittedContentLength..];
+        state.EmittedContentLength = content.Length;
+        if (string.IsNullOrEmpty(piece))
+        {
+            return false;
+        }
+
+        delta = new StreamingToolCallDelta(index, state.Id, state.Name, ArgumentsJson: string.Empty, ContentDelta: piece);
         return true;
     }
 
@@ -401,6 +436,7 @@ internal static class OpenAiChatResponseParser
         public string? Name { get; set; }
         public StringBuilder Arguments { get; } = new();
         public bool DisplayPathEmitted { get; set; }
+        public int EmittedContentLength { get; set; }
     }
 
     private static async Task AppendReasoningDelta(

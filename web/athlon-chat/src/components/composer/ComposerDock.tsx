@@ -452,7 +452,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
         <div
           className={`composer-card${isDragOver ? " is-drag-over" : ""}${
             isEmpty ? " is-empty-card" : ""
-          }`}
+          }${state.isBusy || state.isStopVisible ? " is-generating" : ""}`}
           onDragOver={(e) => {
             if (e.dataTransfer?.types?.includes("Files")) {
               e.preventDefault();

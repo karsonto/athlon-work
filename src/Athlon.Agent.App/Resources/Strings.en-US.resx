@@ -236,7 +236,7 @@
     <value>{0} searches</value>
   </data>
   <data name="Chat_ActivityVerbEdited" xml:space="preserve">
-    <value>Edited</value>
+    <value>Wrote</value>
   </data>
   <data name="Chat_ActivityVerbRead" xml:space="preserve">
     <value>Read</value>

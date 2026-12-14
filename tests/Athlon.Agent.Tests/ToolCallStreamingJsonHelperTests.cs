@@ -50,4 +50,22 @@ public sealed class ToolCallStreamingJsonHelperTests
         Assert.Equal("hello\nworld", content);
         Assert.Equal(11, content.Length);
     }
+
+    [Fact]
+    public void TryExtractPartialStringProperty_reads_unterminated_content()
+    {
+        const string partial = """{"path":"a.ts","content":"hello\nwor""";
+
+        Assert.True(ToolCallStreamingJsonHelper.TryExtractPartialStringProperty(partial, "content", out var content));
+        Assert.Equal("hello\nwor", content);
+    }
+
+    [Fact]
+    public void TryExtractPartialStringProperty_unescapes_quotes_in_partial()
+    {
+        const string partial = """{"path":"a.ts","content":"say \"hi""";
+
+        Assert.True(ToolCallStreamingJsonHelper.TryExtractPartialStringProperty(partial, "content", out var content));
+        Assert.Equal("say \"hi", content);
+    }
 }

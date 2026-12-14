@@ -133,6 +133,34 @@ public static class ToolCallStreamingJsonHelper
     public static bool TryEstimateStringPropertyLength(string? partialJson, string propertyName, out int length)
     {
         length = 0;
+        if (!TryFindStringPropertyValueStart(partialJson, propertyName, out var valueStart))
+        {
+            return false;
+        }
+
+        length = CountJsonStringContentLength(partialJson!, valueStart);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a JSON string property from partial/streaming arguments, including an unterminated
+    /// value. Used to stream <c>file_write</c> bodies line-by-line while arguments are still open.
+    /// </summary>
+    public static bool TryExtractPartialStringProperty(string? partialJson, string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!TryFindStringPropertyValueStart(partialJson, propertyName, out var valueStart))
+        {
+            return false;
+        }
+
+        value = UnescapeJsonString(ReadJsonStringRawContent(partialJson!, valueStart));
+        return true;
+    }
+
+    private static bool TryFindStringPropertyValueStart(string? partialJson, string propertyName, out int valueStart)
+    {
+        valueStart = -1;
         if (string.IsNullOrWhiteSpace(partialJson) || string.IsNullOrWhiteSpace(propertyName))
         {
             return false;
@@ -157,8 +185,7 @@ public static class ToolCallStreamingJsonHelper
             return false;
         }
 
-        var index = startIndex + marker.Length;
-        length = CountJsonStringContentLength(partialJson, index);
+        valueStart = startIndex + marker.Length;
         return true;
     }
 
@@ -200,20 +227,29 @@ public static class ToolCallStreamingJsonHelper
         }
     }
 
-    private static int CountJsonStringContentLength(string text, int startIndex)
+    private static int CountJsonStringContentLength(string text, int startIndex) =>
+        ReadJsonStringRawContent(text, startIndex).Length;
+
+    private static string ReadJsonStringRawContent(string text, int startIndex)
     {
-        var length = 0;
+        if (startIndex < 0 || startIndex > text.Length)
+        {
+            return string.Empty;
+        }
+
+        var raw = new System.Text.StringBuilder(Math.Max(16, text.Length - startIndex));
         for (var i = startIndex; i < text.Length; i++)
         {
             if (text[i] == '\\')
             {
                 if (i + 1 >= text.Length)
                 {
-                    length++;
+                    raw.Append('\\');
                     break;
                 }
 
-                length++;
+                raw.Append(text[i]);
+                raw.Append(text[i + 1]);
                 i++;
                 continue;
             }
@@ -223,10 +259,10 @@ public static class ToolCallStreamingJsonHelper
                 break;
             }
 
-            length++;
+            raw.Append(text[i]);
         }
 
-        return length;
+        return raw.ToString();
     }
 
     private static string UnescapeJsonString(string value) =>
