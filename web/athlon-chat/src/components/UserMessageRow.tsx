@@ -1,9 +1,11 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Check, Copy, GitFork } from "lucide-react";
 import { type UserEntry } from "../protocol/types";
 import { postToHost } from "../protocol/bridge";
 import { timelineStore } from "../state/timelineStore";
+import { parseClarificationAnswers } from "../utils/clarificationAnswers";
 import { t } from "../utils/i18n";
+import { ClarificationAnswerBubble } from "./ClarificationAnswerBubble";
 
 export const UserMessageRow = memo(function UserMessageRow({
   entry,
@@ -11,6 +13,10 @@ export const UserMessageRow = memo(function UserMessageRow({
   entry: UserEntry;
 }) {
   const [copied, setCopied] = useState(false);
+  const clarification = useMemo(
+    () => (entry.text ? parseClarificationAnswers(entry.text) : null),
+    [entry.text]
+  );
 
   useEffect(() => {
     if (!copied) return;
@@ -27,9 +33,12 @@ export const UserMessageRow = memo(function UserMessageRow({
   };
 
   return (
-    <div className="message-row user" data-message-id={entry.messageId}>
+    <div
+      className={`message-row user${clarification ? " is-clarification" : ""}`}
+      data-message-id={entry.messageId}
+    >
       <div className="message-stack">
-        <div className="bubble">
+        <div className={`bubble${clarification ? " is-clarification" : ""}`}>
           {entry.images.length > 0 ? (
             <div className="user-image-grid">
               {entry.images.map((img, idx) => {
@@ -47,7 +56,11 @@ export const UserMessageRow = memo(function UserMessageRow({
               })}
             </div>
           ) : null}
-          {entry.text ? <div className="user-text">{entry.text}</div> : null}
+          {clarification ? (
+            <ClarificationAnswerBubble data={clarification} />
+          ) : entry.text ? (
+            <div className="user-text">{entry.text}</div>
+          ) : null}
         </div>
         <div className="message-actions">
           <button

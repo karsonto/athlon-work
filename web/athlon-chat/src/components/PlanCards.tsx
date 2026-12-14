@@ -94,7 +94,30 @@ export const PlanClarifyCard = memo(function PlanClarifyCard({
           </>
         ) : (
           <div className="plan-clarify-answered">
-            {t("planClarifyAnswered", "Answered")}
+            <span className="plan-clarify-answered-badge">
+              {t("planClarifyAnswered", "Answered")}
+            </span>
+            <div className="plan-clarify-answered-list">
+              {entry.questions.map((q) => {
+                const ids = entry.answers?.[q.id] || [];
+                const labels = (q.options || [])
+                  .filter((opt) => ids.includes(opt.id))
+                  .map((opt) => opt.label);
+                if (labels.length === 0) return null;
+                return (
+                  <div key={q.id} className="plan-clarify-answered-row">
+                    <span className="plan-clarify-answered-prompt">{q.question}</span>
+                    <div className="plan-clarify-answered-chips">
+                      {labels.map((label) => (
+                        <span key={label} className="plan-clarify-answered-chip">
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

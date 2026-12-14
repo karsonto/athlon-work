@@ -280,6 +280,10 @@ class TimelineStore {
           this.currentSessionId = command.sessionId;
         }
         this.beginBatch();
+        // Authoritative: replace the whole timeline. An empty event list still means
+        // "this is the full transcript" (clear-context / new chat), so always reset
+        // first — otherwise a host empty-replay leaves the previous session on screen.
+        this.resetTimeline();
         for (const ev of command.events || []) {
           this.handleEvent(ev);
         }

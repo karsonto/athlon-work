@@ -319,15 +319,18 @@ public partial class WebChatView
             // Zero events means the page receives replayComplete without a single row. That is a
             // legitimate outcome for an empty session, but it is also what a "collection was empty
             // when snapshotted" bug looks like, so the count is always reported.
+            // Still emit RESET_TIMELINE so the page drops any prior session DOM — an empty events
+            // array alone used to leave the previous transcript on screen after clear-context.
             ChatRenderTrace.Record(
                 "replayEmpty",
                 $"gen={expectedGeneration} msgs={messages.Count} session={sessionId ?? "-"}");
             ChatWebView.CoreWebView2.PostWebMessageAsJson(
                 ChatEventSerializer.SerializeEventsCommand(
                     "replay",
-                    Array.Empty<string>(),
+                    [ChatEventSerializer.SerializeResetTimeline()],
                     expectedGeneration,
                     replayComplete: true,
+                    sessionId: sessionId,
                     revision: revision));
             return;
         }
@@ -500,9 +503,10 @@ public partial class WebChatView
             ChatWebView.CoreWebView2.PostWebMessageAsJson(
                 ChatEventSerializer.SerializeEventsCommand(
                     "replay",
-                    Array.Empty<string>(),
+                    [ChatEventSerializer.SerializeResetTimeline()],
                     expectedGeneration,
                     replayComplete: true,
+                    sessionId: sessionId,
                     revision: revision));
             return;
         }

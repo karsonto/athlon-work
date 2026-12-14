@@ -15,6 +15,47 @@ import {
 } from "../protocol/types";
 
 describe("TimelineStore", () => {
+  it("clears prior transcript when replay has an empty event list", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s-clear",
+        revision: "rev-full",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u1", text: "keep me", seq: 0 },
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a1",
+            markdown: "visible context",
+            seq: 1,
+          },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+    expect(store.getSnapshot().entries).toHaveLength(2);
+
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s-clear",
+        revision: "rev-empty",
+        renderGeneration: 2,
+        replayComplete: true,
+        events: [],
+      },
+      (p) => posted.push(p)
+    );
+
+    expect(store.getSnapshot().entries).toEqual([]);
+    expect(posted.some((p) => p.type === "replayComplete" && p.renderGeneration === 2)).toBe(true);
+  });
+
   it("orders entries strictly by seq and appends streaming command output", () => {
     const store = new TimelineStore();
     const posted: Record<string, unknown>[] = [];

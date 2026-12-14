@@ -147,6 +147,10 @@ public partial class MainShellViewModel
             await _runtime.ReplaceDisplayAsync(_session, Array.Empty<ChatMessage>()).ConfigureAwait(true);
             _runtime.Attach(_session, hydrated: true);
             _sessionNavigation.Invalidate(_session.Id);
+            // Drop cached replay shards / in-page DOM snapshots for this session so a fast
+            // session-switch restore cannot put the pre-clear transcript back on screen.
+            _activeUi.ReplayCache?.Remove(_session.Id);
+            _activeUi.ChatView?.InvalidateSessionSnapshotInPage(_session.Id);
             _activeUi.UpdateSurfaceCursor(null);
 
             await _activeUi.HydrateDisplayAsync(
