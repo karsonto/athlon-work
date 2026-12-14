@@ -6,6 +6,7 @@ import {
   Circle,
   Edit3,
   Loader2,
+  MessageCircleQuestion,
   Trash2,
   X,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import {
   type SessionTaskItem,
 } from "../../state/composerStore";
 import { ipcClient } from "../../protocol/ipc";
+import { t } from "../../utils/i18n";
 
 export function DebugActionBar({ state }: { state: DebugBarState }) {
   if (!state.visible) return null;
@@ -103,11 +105,13 @@ export function PlanActionBar({ state }: { state: PlanBarState }) {
 export function QuestionBar({ state }: { state: QuestionBarState }) {
   const [selections, setSelections] = useState<Record<string, string[]>>({});
   const [freeText, setFreeText] = useState("");
+  const [entered, setEntered] = useState(false);
 
   useEffect(() => {
     if (!state.visible) {
       setSelections({});
       setFreeText("");
+      setEntered(false);
       return;
     }
     const next: Record<string, string[]> = {};
@@ -115,6 +119,11 @@ export function QuestionBar({ state }: { state: QuestionBarState }) {
       next[q.id] = q.options.filter((o) => o.selected).map((o) => o.id);
     }
     setSelections(next);
+    setEntered(false);
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setEntered(true));
+    });
+    return () => cancelAnimationFrame(raf);
   }, [state.visible, state.questions]);
 
   if (!state.visible || state.questions.length === 0) return null;
@@ -141,38 +150,68 @@ export function QuestionBar({ state }: { state: QuestionBarState }) {
   };
 
   return (
-    <div className="composer-action-bar question-bar">
-      <div className="question-bar-list">
-        {state.questions.map((q) => {
+    <div
+      className={`ask-user-bubble${entered ? " is-entered" : ""}`}
+      role="region"
+      aria-label={t("askUserTitle", "模型提问")}
+    >
+      <div className="ask-user-bubble-glow" aria-hidden="true" />
+      <header className="ask-user-bubble-header">
+        <span className="ask-user-bubble-icon" aria-hidden="true">
+          <MessageCircleQuestion size={15} />
+          <span className="ask-user-bubble-pulse" />
+        </span>
+        <div className="ask-user-bubble-heading">
+          <span className="ask-user-bubble-title">{t("askUserTitle", "模型提问")}</span>
+          {state.questions.length > 1 ? (
+            <span className="ask-user-bubble-hint">{state.questions.length}</span>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="ask-user-bubble-body">
+        {state.questions.map((q, qIndex) => {
           const picked = selections[q.id] || [];
           return (
-            <div key={q.id} className="question-bar-item">
-              <div className="question-bar-prompt">{q.prompt}</div>
-              <div className="question-bar-options">
-                {q.options.map((opt) => {
-                  const active = picked.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className={`composer-pill-btn${active ? " primary" : ""}`}
-                      onClick={() => toggleOption(q.id, opt.id, Boolean(q.allowMultiple))}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div
+              key={q.id}
+              className="ask-user-question"
+              style={{ ["--ask-stagger" as string]: String(qIndex) }}
+            >
+              <div className="ask-user-prompt">{q.prompt}</div>
+              {q.options.length > 0 ? (
+                <div className="ask-user-options" role="group">
+                  {q.options.map((opt, optIndex) => {
+                    const active = picked.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`ask-user-option${active ? " is-selected" : ""}`}
+                        style={{ ["--ask-opt-stagger" as string]: String(optIndex) }}
+                        aria-pressed={active}
+                        onClick={() => toggleOption(q.id, opt.id, Boolean(q.allowMultiple))}
+                      >
+                        <span className="ask-user-option-check" aria-hidden="true">
+                          {active ? <Check size={12} strokeWidth={2.6} /> : null}
+                        </span>
+                        <span className="ask-user-option-label">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           );
         })}
+
         {state.showFreeText ? (
           <input
             type="text"
-            className="question-bar-input"
+            className="ask-user-notes"
             value={freeText}
             onChange={(e) => setFreeText(e.target.value)}
-            placeholder="Additional notes..."
+            placeholder={t("askUserNotes", "可选：补充说明")}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -182,14 +221,15 @@ export function QuestionBar({ state }: { state: QuestionBarState }) {
           />
         ) : null}
       </div>
-      <div className="composer-action-bar-actions">
-        <button type="button" className="composer-pill-btn" onClick={handleCancel}>
-          Cancel
+
+      <footer className="ask-user-bubble-footer">
+        <button type="button" className="ask-user-btn" onClick={handleCancel}>
+          {t("askUserCancel", "取消")}
         </button>
-        <button type="button" className="composer-pill-btn primary" onClick={handleSubmit}>
-          Submit
+        <button type="button" className="ask-user-btn is-primary" onClick={handleSubmit}>
+          {t("askUserSubmit", "提交")}
         </button>
-      </div>
+      </footer>
     </div>
   );
 }

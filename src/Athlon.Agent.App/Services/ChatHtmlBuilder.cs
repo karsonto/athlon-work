@@ -188,6 +188,10 @@ public sealed class ChatHtmlBuilder
             ["planBuild"] = Strings.Get("Harness_PlanBuild"),
             ["planRevise"] = Strings.Get("Harness_PlanRevise"),
             ["teamsTraceOpen"] = Strings.Get("Teams_TraceBubbleLabel"),
+            ["askUserTitle"] = Strings.Get("AskUser_Title"),
+            ["askUserNotes"] = Strings.Get("AskUser_NotesPlaceholder"),
+            ["askUserSubmit"] = Strings.Get("AskUser_Submit"),
+            ["askUserCancel"] = Strings.Get("AskUser_Cancel"),
         };
 
     private static string BuildEmptyStateHtml(string? ssoDisplayName)
@@ -264,6 +268,17 @@ public sealed class ChatHtmlBuilder
               --warning: {{AppThemeColor.ToHex(chrome.Warning)}};
               --warning-soft: {{AppThemeColor.ToRgba(chrome.Warning, isLight ? 0.12 : 0.16)}};
               --shadow-color: {{(isLight ? "rgba(15,23,42,0.08)" : "rgba(0,0,0,0.45)")}};
+              /* Composer generating border shine — silver on dark, graphite on light. */
+              --composer-shine-border: {{(isLight ? "rgba(24,24,27,0.14)" : "rgba(255,255,255,0.08)")}};
+              --composer-shine-ring: {{(isLight ? "rgba(24,24,27,0.06)" : "rgba(255,255,255,0.03)")}};
+              --composer-shine-soft: {{(isLight ? "rgba(24,24,27,0.05)" : "rgba(255,255,255,0.04)")}};
+              --composer-shine-mid: {{(isLight ? "rgba(63,63,70,0.40)" : "rgba(200,210,225,0.35)")}};
+              --composer-shine-core: {{(isLight ? "rgba(24,24,27,0.88)" : "rgba(255,255,255,0.92)")}};
+              --composer-shine-bright: {{(isLight ? "rgba(82,82,91,0.55)" : "rgba(210,220,235,0.45)")}};
+              --composer-shine-tail: {{(isLight ? "rgba(24,24,27,0.08)" : "rgba(255,255,255,0.06)")}};
+              --composer-shine-glow: {{(isLight ? "rgba(39,39,42,0.28)" : "rgba(255,255,255,0.18)")}};
+              --composer-shine-glow-opacity: {{(isLight ? "0.85" : "0.7")}};
+              --color-scheme: {{(isLight ? "light" : "dark")}};
               --tool-thinking-bg: {{AppThemeColor.ToHex(chrome.ToolThinkingBg)}};
               --tool-thinking-text: {{AppThemeColor.ToHex(chrome.ToolThinkingText)}};
               --tool-success-bg: {{AppThemeColor.ToHex(chrome.ToolSuccessBg)}};

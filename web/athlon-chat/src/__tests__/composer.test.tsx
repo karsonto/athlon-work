@@ -496,4 +496,45 @@ describe("ComposerDock", () => {
       expect.objectContaining({ method: "composer.selectMode", params: { mode: "Agent" } })
     );
   });
+
+  it("renders ask-user as an animated bubble with selectable options", () => {
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    render(
+      <ComposerDock
+        state={makeState({
+          questionBar: {
+            visible: true,
+            showFreeText: true,
+            questions: [
+              {
+                id: "q1",
+                prompt: "Which approach?",
+                options: [
+                  { id: "a", label: "Refactor" },
+                  { id: "b", label: "Rewrite" },
+                ],
+              },
+            ],
+          },
+        })}
+      />
+    );
+
+    expect(screen.getByRole("region", { name: "模型提问" })).toBeInTheDocument();
+    expect(screen.getByText("Which approach?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Refactor/i }));
+    expect(screen.getByRole("button", { name: /Refactor/i })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "提交" }));
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "composer.questionSubmit",
+        params: expect.objectContaining({
+          selections: { q1: ["a"] },
+        }),
+      })
+    );
+  });
 });

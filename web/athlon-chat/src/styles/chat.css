@@ -1323,7 +1323,7 @@ body,
   box-shadow: 0 0 0 2px var(--c-accent-soft);
 }
 
-/* Silver flash that slowly travels the composer border while the model is generating. */
+/* Border shine while generating — silver (dark) / graphite (light) via theme tokens. */
 @property --composer-shine-angle {
   syntax: "<angle>";
   inherits: false;
@@ -1331,10 +1331,10 @@ body,
 }
 
 .composer-card.is-generating {
-  border-color: rgba(255, 255, 255, 0.08);
+  border-color: var(--composer-shine-border, rgba(255, 255, 255, 0.08));
   box-shadow:
-    0 2px 12px rgba(0, 0, 0, 0.18),
-    0 0 0 1px rgba(255, 255, 255, 0.03);
+    0 2px 12px var(--shadow-color, rgba(0, 0, 0, 0.18)),
+    0 0 0 1px var(--composer-shine-ring, rgba(255, 255, 255, 0.03));
 }
 
 .composer-card.is-generating::before {
@@ -1347,11 +1347,11 @@ body,
     from var(--composer-shine-angle),
     transparent 0deg,
     transparent 250deg,
-    rgba(255, 255, 255, 0.04) 275deg,
-    rgba(200, 210, 225, 0.35) 300deg,
-    rgba(255, 255, 255, 0.92) 318deg,
-    rgba(210, 220, 235, 0.45) 332deg,
-    rgba(255, 255, 255, 0.06) 348deg,
+    var(--composer-shine-soft, rgba(255, 255, 255, 0.04)) 275deg,
+    var(--composer-shine-mid, rgba(200, 210, 225, 0.35)) 300deg,
+    var(--composer-shine-core, rgba(255, 255, 255, 0.92)) 318deg,
+    var(--composer-shine-bright, rgba(210, 220, 235, 0.45)) 332deg,
+    var(--composer-shine-tail, rgba(255, 255, 255, 0.06)) 348deg,
     transparent 360deg
   );
   -webkit-mask:
@@ -1377,12 +1377,12 @@ body,
     from var(--composer-shine-angle),
     transparent 0deg,
     transparent 300deg,
-    rgba(255, 255, 255, 0.18) 318deg,
+    var(--composer-shine-glow, rgba(255, 255, 255, 0.18)) 318deg,
     transparent 340deg,
     transparent 360deg
   );
   filter: blur(3px);
-  opacity: 0.7;
+  opacity: var(--composer-shine-glow-opacity, 0.7);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
@@ -1400,6 +1400,19 @@ body,
   to {
     --composer-shine-angle: 360deg;
   }
+}
+
+/* Fallback when host tokens lag: graphite shine on light theme. */
+html[data-theme="light"] {
+  --composer-shine-border: rgba(24, 24, 27, 0.14);
+  --composer-shine-ring: rgba(24, 24, 27, 0.06);
+  --composer-shine-soft: rgba(24, 24, 27, 0.05);
+  --composer-shine-mid: rgba(63, 63, 70, 0.4);
+  --composer-shine-core: rgba(24, 24, 27, 0.88);
+  --composer-shine-bright: rgba(82, 82, 91, 0.55);
+  --composer-shine-tail: rgba(24, 24, 27, 0.08);
+  --composer-shine-glow: rgba(39, 39, 42, 0.28);
+  --composer-shine-glow-opacity: 0.85;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2008,7 +2021,8 @@ body,
 }
 
 .question-bar-input,
-.composer-queue-input {
+.composer-queue-input,
+.ask-user-notes {
   flex: 1 1 auto;
   padding: 5px 8px;
   border-radius: 6px;
@@ -2018,6 +2032,304 @@ body,
   font-size: 12.5px;
   font-family: inherit;
   outline: none;
+}
+
+/* Ask-user bubble — dynamic card above the composer */
+.ask-user-bubble {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 12px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--c-accent, #3b82f6) 42%, var(--border, rgba(255, 255, 255, 0.12)));
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--c-accent, #3b82f6) 12%, transparent) 0%,
+      transparent 42%
+    ),
+    var(--panel, var(--panel-bg, rgba(255, 255, 255, 0.04)));
+  box-shadow:
+    0 10px 28px color-mix(in srgb, var(--c-accent, #3b82f6) 14%, transparent),
+    0 2px 10px var(--shadow-color, rgba(0, 0, 0, 0.18));
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(12px) scale(0.985);
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ask-user-bubble.is-entered {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.ask-user-bubble-glow {
+  position: absolute;
+  inset: -40% -20% auto;
+  height: 70%;
+  background: radial-gradient(
+    ellipse at 30% 0%,
+    color-mix(in srgb, var(--c-accent, #3b82f6) 28%, transparent),
+    transparent 65%
+  );
+  pointer-events: none;
+  z-index: 0;
+  animation: ask-user-glow-breathe 2.8s ease-in-out infinite;
+}
+
+@keyframes ask-user-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(4px);
+  }
+}
+
+.ask-user-bubble-header,
+.ask-user-bubble-body,
+.ask-user-bubble-footer {
+  position: relative;
+  z-index: 1;
+}
+
+.ask-user-bubble-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ask-user-bubble-icon {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-accent, #60a5fa);
+  background: color-mix(in srgb, var(--c-accent, #3b82f6) 16%, transparent);
+  flex: 0 0 auto;
+}
+
+.ask-user-bubble-pulse {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1.5px solid color-mix(in srgb, var(--c-accent, #3b82f6) 55%, transparent);
+  animation: ask-user-icon-pulse 1.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes ask-user-icon-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+.ask-user-bubble-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ask-user-bubble-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.ask-user-bubble-hint {
+  font-size: 11px;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ask-user-bubble-hint:empty {
+  display: none;
+}
+
+.ask-user-bubble-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ask-user-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: ask-user-item-in 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(80ms + var(--ask-stagger, 0) * 70ms);
+}
+
+@keyframes ask-user-item-in {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ask-user-prompt {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.ask-user-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask-user-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 7px 11px 7px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 3%, transparent);
+  color: var(--assistant-text, #f4f4f5);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  animation: ask-user-opt-in 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(140ms + var(--ask-stagger, 0) * 70ms + var(--ask-opt-stagger, 0) * 45ms);
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+@keyframes ask-user-opt-in {
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ask-user-option:hover {
+  border-color: color-mix(in srgb, var(--c-accent, #3b82f6) 45%, var(--border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--c-accent, #3b82f6) 10%, transparent);
+}
+
+.ask-user-option.is-selected {
+  border-color: color-mix(in srgb, var(--c-accent, #3b82f6) 70%, transparent);
+  background: color-mix(in srgb, var(--c-accent, #3b82f6) 18%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-accent, #3b82f6) 25%, transparent);
+}
+
+.ask-user-option-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #fff;
+  background: transparent;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.ask-user-option.is-selected .ask-user-option-check {
+  border-color: transparent;
+  background: var(--c-accent, #3b82f6);
+}
+
+.ask-user-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-user-notes {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--chat-bg, #121215) 80%, transparent);
+}
+
+.ask-user-notes:focus {
+  border-color: color-mix(in srgb, var(--c-accent, #3b82f6) 55%, var(--border, rgba(255, 255, 255, 0.14)));
+}
+
+.ask-user-bubble-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ask-user-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--assistant-text, #f4f4f5);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.ask-user-btn:hover {
+  background: var(--c-hover-tint);
+}
+
+.ask-user-btn:active {
+  transform: translateY(1px);
+}
+
+.ask-user-btn.is-primary {
+  border-color: transparent;
+  background: var(--c-accent, #3b82f6);
+  color: #fff;
+}
+
+.ask-user-btn.is-primary:hover {
+  filter: brightness(1.06);
+  background: var(--c-accent, #3b82f6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-user-bubble,
+  .ask-user-question,
+  .ask-user-option,
+  .ask-user-bubble-glow,
+  .ask-user-bubble-pulse {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 .composer-action-bar-actions {

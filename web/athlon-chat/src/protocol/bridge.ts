@@ -69,6 +69,13 @@ function applyThemeUpdate(highlightHref: string, tokensB64: string, syntaxB64: s
   const tokensStyle = document.getElementById("chat-theme-tokens");
   if (tokensStyle && tokensB64) {
     tokensStyle.textContent = decodeBase64Utf8(tokensB64);
+    const scheme = getComputedStyle(document.documentElement)
+      .getPropertyValue("--color-scheme")
+      .trim();
+    if (scheme === "light" || scheme === "dark") {
+      document.documentElement.dataset.theme = scheme;
+      document.documentElement.style.colorScheme = scheme;
+    }
   }
   const syntaxStyle = document.getElementById("chat-code-syntax");
   if (syntaxStyle && syntaxB64) {
