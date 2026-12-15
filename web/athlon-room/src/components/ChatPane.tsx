@@ -3,6 +3,7 @@ import { Pencil, Square, Users } from "lucide-react";
 import type {
   AgentTraceStep,
   PendingFile,
+  ReasoningEffort,
   RoomMessage,
   RoomMeta,
   RoomPresenceMember,
@@ -39,6 +40,8 @@ interface ChatPaneProps {
   onPreviewImage: (src: string, alt: string) => void;
   onOpenSettings?: () => void;
   onStopAgent?: () => void;
+  reasoningEffort?: ReasoningEffort | string;
+  onReasoningEffortChange?: (effort: ReasoningEffort) => void;
 }
 
 /** Only the current browser's senderId is "me" (right). Agent + all peers stay left. */
@@ -73,6 +76,8 @@ export function ChatPane({
   onPreviewImage,
   onOpenSettings,
   onStopAgent,
+  reasoningEffort,
+  onReasoningEffortChange,
 }: ChatPaneProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const membersRef = useRef<HTMLDivElement>(null);
@@ -259,6 +264,8 @@ export function ChatPane({
         sending={sending}
         members={members}
         selfSenderId={senderId}
+        reasoningEffort={reasoningEffort}
+        onReasoningEffortChange={onReasoningEffortChange}
         onDraftChange={onDraftChange}
         onSend={onSend}
         onPickFiles={onPickFiles}

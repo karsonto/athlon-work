@@ -2160,7 +2160,10 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             {
                 toolAllowList = profile.ToolAllowList,
                 skillNames = profile.SkillNames,
-                mcpServerNames = profile.McpServerNames
+                mcpServerNames = profile.McpServerNames,
+                reasoningEffort = string.IsNullOrWhiteSpace(profile.ReasoningEffort)
+                    ? _settings.Model.ReasoningEffort
+                    : profile.ReasoningEffort
             },
             catalog = new
             {
@@ -2213,6 +2216,15 @@ public sealed class AthlonRoomServer : IAsyncDisposable
                     .Select(s => s!.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+            }
+
+            if (root.TryGetProperty("reasoningEffort", out var effortEl)
+                && effortEl.ValueKind == JsonValueKind.String)
+            {
+                var effort = effortEl.GetString()?.Trim().ToLowerInvariant();
+                profile.ReasoningEffort = effort is "off" or "low" or "high" or "max"
+                    ? effort
+                    : profile.ReasoningEffort;
             }
 
             if (!profile.ToolAllowList.Any(t => string.Equals(t, "room_share_file", StringComparison.OrdinalIgnoreCase)))

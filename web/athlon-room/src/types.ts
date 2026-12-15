@@ -133,10 +133,13 @@ export interface RoomAgentTypingEvent {
   at?: string;
 }
 
+export type ReasoningEffort = "off" | "low" | "high" | "max";
+
 export interface RoomAgentProfileData {
   toolAllowList: string[];
   skillNames: string[];
   mcpServerNames: string[];
+  reasoningEffort?: ReasoningEffort | string | null;
 }
 
 export interface RoomAgentCatalog {

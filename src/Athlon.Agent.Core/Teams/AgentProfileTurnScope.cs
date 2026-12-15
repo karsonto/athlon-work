@@ -11,7 +11,9 @@ public sealed record AgentProfileTurnOptions(
     bool IsLeader = false,
     string? TeamTaskId = null,
     string? RootSessionId = null,
-    string? SubTaskId = null);
+    string? SubTaskId = null,
+    /// <summary>When set, overrides global Model.ReasoningEffort for this turn.</summary>
+    string? ReasoningEffort = null);
 
 /// <summary>
 /// Ambient profile capability filter for Team member turns.

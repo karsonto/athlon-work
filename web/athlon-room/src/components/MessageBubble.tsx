@@ -7,6 +7,7 @@ import { splitMentionSegments } from "../lib/mentions";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { AthlonIcon } from "./AthlonIcon";
 import { MarkdownContent } from "./MarkdownContent";
+import { ThoughtPanel, splitAgentTrace } from "./ThoughtPanel";
 
 interface MessageBubbleProps {
   message: RoomMessage;
@@ -39,6 +40,7 @@ export function MessageBubble({
   const [htmlLoadingId, setHtmlLoadingId] = useState<string | null>(null);
   const isAgent = message.kind === "agent" || message.senderId === "athlon-agent";
   const name = message.displayName || (isAgent ? "Athlon" : "用户");
+  const { thoughts, tools } = splitAgentTrace(agentTrace);
 
   const avatar = isAgent ? (
     <AthlonIcon className="h-10 w-10 shrink-0 rounded-2xl shadow-sm" alt={name} />
@@ -72,6 +74,7 @@ export function MessageBubble({
         </time>
       </div>
       <div className={`text-[15px] leading-relaxed ${bubbleClass}`}>
+        {isAgent && thoughts.length > 0 ? <ThoughtPanel steps={thoughts} /> : null}
         {message.text ? (
           isAgent ? (
             <MarkdownContent content={message.text} onPreviewHtml={onPreviewHtml} />
@@ -183,9 +186,9 @@ export function MessageBubble({
             </div>
           );
         })}
-        {isAgent && agentTrace && agentTrace.length > 0 ? (
+        {isAgent && tools.length > 0 ? (
           <AgentTracePanel
-            steps={agentTrace}
+            steps={tools}
             onStop={onStopAgent}
             stopping={stoppingAgent}
           />

@@ -259,6 +259,7 @@ public sealed class RoomAgentProfileStore
         SoulMd = source.SoulMd,
         AgentMd = source.AgentMd,
         ModelNameOverride = source.ModelNameOverride,
+        ReasoningEffort = source.ReasoningEffort,
         ToolAllowList = source.ToolAllowList.ToList(),
         SkillNames = source.SkillNames.ToList(),
         McpServerNames = source.McpServerNames.ToList(),

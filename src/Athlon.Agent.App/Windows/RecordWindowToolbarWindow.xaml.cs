@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using Athlon.Agent.App.Themes;
 
 namespace Athlon.Agent.App.Windows;
 
@@ -10,13 +11,18 @@ public sealed partial class RecordWindowToolbarWindow : Window
 
     private Point? _dragOffset;
     private readonly Window _owner;
+    private string _phase = "idle";
 
     public RecordWindowToolbarWindow(Window owner)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         InitializeComponent();
         Owner = owner;
+        AppThemeResourceBuilder.ApplyPalette(Resources, AppThemeManager.Current);
+        ApplyThemeChrome();
+        AppThemeManager.ThemeChanged += OnAppThemeChanged;
         Loaded += (_, _) => PositionDefault();
+        Closed += (_, _) => AppThemeManager.ThemeChanged -= OnAppThemeChanged;
     }
 
     public bool PrivacyEnabled => PrivacyCheck.IsChecked == true;
@@ -24,6 +30,7 @@ public sealed partial class RecordWindowToolbarWindow : Window
     public void ApplyState(string phase, long elapsedMs, string? error, bool hasRecording)
     {
         var normalized = string.IsNullOrWhiteSpace(phase) ? "idle" : phase.Trim().ToLowerInvariant();
+        _phase = normalized;
         var isLive = normalized == "recording";
         var isPaused = normalized == "paused";
         var isIdle = !isLive && !isPaused;
@@ -36,12 +43,7 @@ public sealed partial class RecordWindowToolbarWindow : Window
         PrivacyCheck.IsEnabled = isIdle;
         SaveButton.IsEnabled = hasRecording || isLive || isPaused;
         ElapsedText.Text = FormatElapsed(elapsedMs);
-
-        RootBorder.BorderBrush = isLive
-            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x8C, 0xEF, 0x44, 0x44))
-            : isPaused
-                ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x80, 0xF5, 0x9E, 0x0B))
-                : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+        ApplyPhaseBorder();
 
         if (string.IsNullOrWhiteSpace(error))
         {
@@ -53,6 +55,33 @@ public sealed partial class RecordWindowToolbarWindow : Window
             ErrorText.Text = error;
             ErrorText.Visibility = Visibility.Visible;
         }
+    }
+
+    private void OnAppThemeChanged(object? sender, EventArgs e)
+    {
+        AppThemeResourceBuilder.ApplyPalette(Resources, AppThemeManager.Current);
+        ApplyThemeChrome();
+        ApplyPhaseBorder();
+    }
+
+    private void ApplyThemeChrome()
+    {
+        var isLight = AppThemeManager.CurrentKind == AppThemeKind.Light;
+        if (RootShadow is not null)
+        {
+            RootShadow.Opacity = isLight ? 0.18 : 0.45;
+        }
+    }
+
+    private void ApplyPhaseBorder()
+    {
+        var chrome = AppThemeManager.Current.Chrome;
+        RootBorder.BorderBrush = _phase switch
+        {
+            "recording" => AppThemeColor.ToFrozenBrush(Color.FromArgb(0x8C, 0xEF, 0x44, 0x44)),
+            "paused" => AppThemeColor.ToFrozenBrush(Color.FromArgb(0x80, 0xF5, 0x9E, 0x0B)),
+            _ => AppThemeColor.ToFrozenBrush(chrome.Border),
+        };
     }
 
     /// <summary>Screen-space bounds of the floating chrome (for capture masking).</summary>

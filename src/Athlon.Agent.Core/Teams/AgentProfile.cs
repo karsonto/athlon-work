@@ -16,6 +16,12 @@ public sealed class AgentProfile
 
     public string? ModelNameOverride { get; set; }
 
+    /// <summary>
+    /// Reasoning effort for this profile/room (off|low|high|max). Null/empty inherits
+    /// the global <c>Model.ReasoningEffort</c> setting.
+    /// </summary>
+    public string? ReasoningEffort { get; set; }
+
     /// <summary>Empty = default safe tool set for Workers / Leader orchestration set for Leaders.</summary>
     public List<string> ToolAllowList { get; set; } = new();
 

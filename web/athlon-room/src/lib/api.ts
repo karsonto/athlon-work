@@ -238,7 +238,7 @@ export async function fetchRoomAgentProfile(
 
 export async function saveRoomAgentProfile(
   roomId: string,
-  profile: RoomAgentProfileData,
+  profile: Partial<RoomAgentProfileData>,
   baseUrl = "",
 ): Promise<RoomAgentProfileResponse> {
   const res = await fetch(

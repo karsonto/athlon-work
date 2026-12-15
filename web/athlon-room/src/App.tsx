@@ -35,6 +35,7 @@ import { applyDarkMode, readStoredDarkMode } from "./lib/theme";
 import type {
   AgentTraceStep,
   PendingFile,
+  ReasoningEffort,
   RoomAgentCatalog,
   RoomAgentProfileData,
   RoomMemorySnapshot,
@@ -75,6 +76,8 @@ interface SessionBundle {
   agentTraces: Record<string, AgentTraceStep[]>;
   members: RoomPresenceMember[];
   agentTyping: boolean;
+  /** Host-only @agent reasoning effort for this room. */
+  reasoningEffort: string;
 }
 
 function emptySession(): SessionBundle {
@@ -89,6 +92,7 @@ function emptySession(): SessionBundle {
     agentTraces: {},
     members: [],
     agentTyping: false,
+    reasoningEffort: "high",
   };
 }
 
@@ -355,14 +359,19 @@ export default function App() {
     setSessions((prev) => {
       const cur = prev[key] ?? emptySession();
       const list = cur.agentTraces[step.messageId] ?? [];
-      if (list.some((s) => s.id === step.id)) return prev;
+      const existingIdx = list.findIndex((s) => s.id === step.id);
+      // Reasoning streams reuse a stable id so Thought updates in place.
+      const nextList =
+        existingIdx >= 0
+          ? list.map((s, i) => (i === existingIdx ? { ...s, ...step } : s))
+          : [...list, step];
       return {
         ...prev,
         [key]: {
           ...cur,
           agentTraces: {
             ...cur.agentTraces,
-            [step.messageId]: [...list, step],
+            [step.messageId]: nextList,
           },
         },
       };
@@ -419,12 +428,24 @@ export default function App() {
         const meta = await fetchRoom(tab.baseUrl, tab.id, tab.token);
         const history = await fetchMessages(tab.baseUrl, tab.id, tab.token);
         const seenIds = new Set(history.map((m) => m.id));
+        let reasoningEffort = existing?.reasoningEffort ?? "high";
+        if (tab.role === "host") {
+          try {
+            const profile = await fetchRoomAgentProfile(tab.id);
+            if (profile.profile?.reasoningEffort) {
+              reasoningEffort = String(profile.profile.reasoningEffort);
+            }
+          } catch {
+            // Host-only API; ignore when unavailable.
+          }
+        }
         patchSession(key, {
           meta,
           messages: history,
           seenIds,
           loaded: true,
           error: null,
+          reasoningEffort,
         });
         setRooms((prev) =>
           prev.map((r) =>
@@ -1089,6 +1110,21 @@ export default function App() {
           }
           onStopAgent={
             activeTab.role === "host" ? () => void onStopAgent() : undefined
+          }
+          reasoningEffort={activeSession.reasoningEffort}
+          onReasoningEffortChange={
+            activeTab.role === "host"
+              ? (effort: ReasoningEffort) => {
+                  const key = roomKey(activeTab);
+                  patchSession(key, { reasoningEffort: effort });
+                  // Partial PUT — server merges reasoningEffort only.
+                  void saveRoomAgentProfile(activeTab.id, { reasoningEffort: effort })
+                    .then((data) => {
+                      if (data.profile) setAgentProfile(data.profile);
+                    })
+                    .catch(() => {});
+                }
+              : undefined
           }
         />
       ) : (

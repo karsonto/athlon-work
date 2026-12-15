@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.Teams;
 using Athlon.Agent.Infrastructure.Chat;
 
 namespace Athlon.Agent.Infrastructure;
@@ -32,7 +33,13 @@ internal static class OpenAiChatRequestFactory
             payload["max_tokens"] = maxTokens.Value;
         }
 
-        ReasoningEffortMapper.Apply(payload, modelName, settings.Model.ReasoningEffort);
+        var reasoningEffort = AgentProfileTurnScope.Current?.Options.ReasoningEffort;
+        if (string.IsNullOrWhiteSpace(reasoningEffort))
+        {
+            reasoningEffort = settings.Model.ReasoningEffort;
+        }
+
+        ReasoningEffortMapper.Apply(payload, modelName, reasoningEffort);
 
         return payload;
     }

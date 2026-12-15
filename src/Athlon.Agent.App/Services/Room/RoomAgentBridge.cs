@@ -538,7 +538,10 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             KnowledgeModuleIds: profile.KnowledgeModuleIds,
             IsLeader: false,
             TeamTaskId: "room-" + roomId,
-            RootSessionId: session.Id);
+            RootSessionId: session.Id,
+            ReasoningEffort: string.IsNullOrWhiteSpace(profile.ReasoningEffort)
+                ? null
+                : profile.ReasoningEffort.Trim());
 
         var streamed = new StringBuilder();
         var lastFlush = 0L;
@@ -547,13 +550,22 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         var toolArgs = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
         var lastArgsPublish = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var reasoning = new StringBuilder();
-        // Light / chat turns stay human-like: no host Trace panel.
-        var publishTraces = enableTools
+        var lastReasoningPublish = 0L;
+        var reasoningStepId = "reasoning:" + messageId;
+        // Tool timeline is host-only for full agent turns; Thought always publishes so the
+        // chat pane can separate thinking from the answer bubble.
+        var publishToolTraces = enableTools
             && decision.Action == RoomParticipationActions.FullAgentTurn;
 
-        void PublishTrace(string type, string? toolCallId = null, string? toolName = null, string? summary = null)
+        void PublishTrace(
+            string type,
+            string? toolCallId = null,
+            string? toolName = null,
+            string? summary = null,
+            string? id = null)
         {
-            if (!publishTraces)
+            var isReasoning = string.Equals(type, "reasoning", StringComparison.OrdinalIgnoreCase);
+            if (!isReasoning && !publishToolTraces)
             {
                 return;
             }
@@ -562,6 +574,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             {
                 _store.PublishTrace(roomId, new RoomAgentTraceEvent
                 {
+                    Id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id!,
                     MessageId = messageId,
                     Type = type,
                     ToolCallId = toolCallId,
@@ -573,6 +586,23 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             {
                 _logger.LogDebug(ex, "Failed to publish room agent trace.");
             }
+        }
+
+        void FlushReasoning(bool force)
+        {
+            if (reasoning.Length == 0)
+            {
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            if (!force && now - lastReasoningPublish < 120)
+            {
+                return;
+            }
+
+            lastReasoningPublish = now;
+            PublishTrace("reasoning", summary: reasoning.ToString(), id: reasoningStepId);
         }
 
         void FlushText(bool force, bool resolveMentions = false)
@@ -724,15 +754,11 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                             case AgentStreamEvent.ReasoningMessageContent reasoningDelta
                                 when !string.IsNullOrEmpty(reasoningDelta.Delta):
                                 reasoning.Append(reasoningDelta.Delta);
+                                FlushReasoning(force: false);
                                 break;
 
                             case AgentStreamEvent.ReasoningMessageEnd:
-                                if (reasoning.Length > 0)
-                                {
-                                    PublishTrace("reasoning", summary: reasoning.ToString());
-                                    reasoning.Clear();
-                                }
-
+                                FlushReasoning(force: true);
                                 break;
                         }
 

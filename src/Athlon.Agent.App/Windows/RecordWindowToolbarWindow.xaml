@@ -14,9 +14,9 @@
         UseLayoutRounding="True">
     <Window.Resources>
         <Style x:Key="RecordToolbarButtonStyle" TargetType="Button">
-            <Setter Property="Foreground" Value="#E4E4E7" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
@@ -35,7 +35,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.45" />
@@ -50,6 +50,7 @@
                BasedOn="{StaticResource RecordToolbarButtonStyle}">
             <Setter Property="Background" Value="#33EF4444" />
             <Setter Property="BorderBrush" Value="#88EF4444" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
         </Style>
     </Window.Resources>
 
@@ -58,13 +59,14 @@
             Padding="10,10,10,12"
             CornerRadius="14"
             BorderThickness="1"
-            BorderBrush="#33FFFFFF"
-            Background="#EB141418">
+            BorderBrush="{DynamicResource Brush.Border}"
+            Background="{DynamicResource Brush.Panel}">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="24"
+            <DropShadowEffect x:Name="RootShadow"
+                              BlurRadius="24"
                               ShadowDepth="4"
                               Direction="270"
-                              Opacity="0.45"
+                              Opacity="0.28"
                               Color="#000000" />
         </Border.Effect>
         <StackPanel>
@@ -76,16 +78,17 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Record Window"
+                    <TextBlock x:Name="TitleText"
+                               Text="Record Window"
                                FontSize="13"
                                FontWeight="SemiBold"
-                               Foreground="#E4E4E7"
+                               Foreground="{DynamicResource Brush.Text}"
                                VerticalAlignment="Center" />
                     <TextBlock x:Name="ElapsedText"
                                Margin="10,0,0,0"
                                FontSize="12"
                                FontWeight="Medium"
-                               Foreground="#A1A1AA"
+                               Foreground="{DynamicResource Brush.SubtleText}"
                                VerticalAlignment="Center"
                                Text="0:00" />
                     <Ellipse x:Name="RecordingDot"
@@ -96,13 +99,14 @@
                              VerticalAlignment="Center"
                              Visibility="Collapsed" />
                 </StackPanel>
-                <Button Grid.Column="1"
+                <Button x:Name="CloseButton"
+                        Grid.Column="1"
                         Width="28"
                         Height="28"
                         Padding="0"
                         Content="✕"
                         FontSize="11"
-                        Foreground="#A1A1AA"
+                        Foreground="{DynamicResource Brush.SubtleText}"
                         Background="Transparent"
                         BorderThickness="0"
                         Cursor="Hand"
@@ -160,14 +164,14 @@
             <CheckBox x:Name="PrivacyCheck"
                       Content="Privacy"
                       IsChecked="True"
-                      Foreground="#A1A1AA"
+                      Foreground="{DynamicResource Brush.SubtleText}"
                       FontSize="12"
                       VerticalContentAlignment="Center" />
 
             <TextBlock x:Name="ErrorText"
                        Margin="0,8,0,0"
                        FontSize="12"
-                       Foreground="#FCA5A5"
+                       Foreground="{DynamicResource Brush.Danger}"
                        TextWrapping="Wrap"
                        Visibility="Collapsed" />
         </StackPanel>
