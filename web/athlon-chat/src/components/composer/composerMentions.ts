@@ -213,6 +213,25 @@ export function hydrateEditor(
 
     root.appendChild(createChipElement(segment.span, segment.label));
   }
+
+  // Trailing contentEditable=false chips leave nowhere for Chromium/WebView2 to type.
+  ensureEditableTail(root);
+}
+
+export function countMentionChips(root: HTMLElement | null | undefined): number {
+  if (!root) return 0;
+  return root.querySelectorAll(`[${CHIP_ATTR}]`).length;
+}
+
+function ensureEditableTail(root: HTMLElement): void {
+  const last = root.lastChild;
+  if (
+    last &&
+    last.nodeType === Node.ELEMENT_NODE &&
+    (last as HTMLElement).hasAttribute(CHIP_ATTR)
+  ) {
+    root.appendChild(document.createTextNode(""));
+  }
 }
 
 export function serializeEditor(root: HTMLElement): string {
@@ -400,7 +419,13 @@ function placeCaret(root: HTMLElement, el: HTMLElement, where: "before" | "after
   if (where === "before") {
     range.setStartBefore(el);
   } else {
-    range.setStartAfter(el);
+    // Prefer an editable text node after the chip when present.
+    const next = el.nextSibling;
+    if (next && next.nodeType === Node.TEXT_NODE) {
+      range.setStart(next, 0);
+    } else {
+      range.setStartAfter(el);
+    }
   }
   range.collapse(true);
   const sel = window.getSelection();

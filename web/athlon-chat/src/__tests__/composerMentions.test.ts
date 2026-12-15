@@ -58,6 +58,13 @@ describe("composerMentions", () => {
     expect(serializeEditor(root)).toBe(text);
   });
 
+  it("keeps an editable text node after a trailing chip", () => {
+    const root = document.createElement("div");
+    hydrateEditor(root, "//skill:clone ", new Map([["//skill:clone", "clone"]]));
+    expect(root.lastChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(serializeEditor(root)).toBe("//skill:clone ");
+  });
+
   it("keeps incomplete @query as plain text during hydrate", () => {
     const root = document.createElement("div");
     const text = "open @par";

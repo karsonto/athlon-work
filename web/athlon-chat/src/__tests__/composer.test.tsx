@@ -461,6 +461,13 @@ describe("ComposerDock", () => {
       screen.getByRole("textbox").querySelector(".composer-mention-chip.kind-skill")?.textContent
     ).toContain("/skills:clone");
 
+    const acceptedEditor = screen.getByRole("textbox");
+    acceptedEditor.appendChild(document.createTextNode("now type"));
+    fireEvent.input(acceptedEditor);
+    expect(onChange).toHaveBeenLastCalledWith("//skill:clone now type");
+    // Chip must remain; typing after accept must not wipe/rebuild away the selection.
+    expect(acceptedEditor.querySelectorAll(".composer-mention-chip")).toHaveLength(1);
+
     vi.useRealTimers();
   });
 

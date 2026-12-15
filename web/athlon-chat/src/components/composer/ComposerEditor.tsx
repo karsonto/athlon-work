@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AtCompletionItem } from "../../state/composerStore";
 import { ipcClient } from "../../protocol/ipc";
 import {
+  countMentionChips,
   detectCompletionMode,
   getActiveExcludeRange,
   getSerializedCaretOffset,
   hydrateEditor,
   normalizeInsertKey,
+  parseMentions,
   serializeEditor,
   setSerializedCaretOffset,
   skillChipLabel,
@@ -133,6 +135,8 @@ export function ComposerEditor({
   const hydrateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVersionRef = useRef(valueVersion);
   const lastEmittedRef = useRef(value);
+  const preferredCaretRef = useRef<number | null>(null);
+  const completionGenerationRef = useRef(0);
   const displayOverridesRef = useRef(new Map<string, string>());
 
   const [completionOpen, setCompletionOpen] = useState(false);
@@ -176,18 +180,21 @@ export function ComposerEditor({
 
   useEffect(() => {
     if (composingRef.current) return;
+    const caretHint = preferredCaretRef.current ?? value.length;
     if (value === lastEmittedRef.current && valueVersion === lastVersionRef.current) {
       // Still ensure DOM exists on first mount / empty clear.
       const el = editorRef.current;
       if (el && serializeEditor(el) !== value) {
-        applyDom(value);
+        applyDom(value, caretHint);
+        preferredCaretRef.current = null;
       }
       return;
     }
     lastEmittedRef.current = value;
     lastVersionRef.current = valueVersion;
     cancelPendingSync();
-    applyDom(value);
+    applyDom(value, caretHint);
+    preferredCaretRef.current = null;
   }, [value, valueVersion, applyDom, cancelPendingSync]);
 
   useEffect(() => {
@@ -213,6 +220,7 @@ export function ComposerEditor({
     const mode = detectCompletionMode(text, caretIndex);
     const hasTrigger = mode !== null || text.includes("@") || text.trimStart().startsWith("/");
     if (!hasTrigger) {
+      completionGenerationRef.current += 1;
       if (completionOpen) {
         setCompletionOpen(false);
         setCompletionItems([]);
@@ -222,10 +230,12 @@ export function ComposerEditor({
       return;
     }
 
+    const generation = ++completionGenerationRef.current;
     completeTimerRef.current = setTimeout(() => {
       void ipcClient
         .invoke<CompletionResponse>("composer.complete", { text, caretIndex })
         .then((res) => {
+          if (generation !== completionGenerationRef.current) return;
           if (res && res.isOpen && res.items.length > 0) {
             setCompletionOpen(true);
             setCompletionItems(res.items);
@@ -275,6 +285,12 @@ export function ComposerEditor({
   };
 
   const acceptCompletion = async (idx: number) => {
+    if (completeTimerRef.current) {
+      clearTimeout(completeTimerRef.current);
+      completeTimerRef.current = null;
+    }
+    completionGenerationRef.current += 1;
+
     const { text, caretIndex } = readEditorState();
     const selected = completionItems[idx];
     try {
@@ -293,12 +309,13 @@ export function ComposerEditor({
             selected.displayText
           );
         }
+        preferredCaretRef.current = res.caretIndex;
         lastEmittedRef.current = res.text;
+        // Hydrate synchronously so the following host value sync does not place the caret
+        // with a stale offset still sitting inside the old /query or @query.
+        applyDom(res.text, res.caretIndex);
         onChange(res.text);
-        requestAnimationFrame(() => {
-          applyDom(res.text, res.caretIndex);
-          editorRef.current?.focus();
-        });
+        editorRef.current?.focus();
       }
     } catch {
       setCompletionOpen(false);
@@ -309,9 +326,12 @@ export function ComposerEditor({
   const handleInput = () => {
     if (syncingDomRef.current || composingRef.current) return;
     const { text, caretIndex } = readEditorState();
+    // Only rehydrate when a mention token is missing its chip. Rebuilding on every keypress
+    // after @file / //skill:… permanently breaks typing in WebView2.
+    const activeExclude = getActiveExcludeRange(text, caretIndex);
+    const mentions = activeExclude ? [] : parseMentions(text);
     const shouldHydrate =
-      Boolean(getActiveExcludeRange(text, caretIndex)) === false &&
-      (text.includes("@") || text.includes("//skill:") || text.includes("//mcp:"));
+      !activeExclude && mentions.length > countMentionChips(editorRef.current);
     emitTextChange(text, caretIndex, shouldHydrate);
   };
 
