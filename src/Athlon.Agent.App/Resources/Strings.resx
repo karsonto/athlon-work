@@ -1393,6 +1393,9 @@
   <data name="SkillHub_InstallSuccess" xml:space="preserve">
     <value>已安装 Skill：{0}</value>
   </data>
+  <data name="SkillHub_UninstallSuccess" xml:space="preserve">
+    <value>已删除 Skill：{0}</value>
+  </data>
   <data name="Nav_NewSessionTooltip" xml:space="preserve">
     <value>新建会话</value>
   </data>

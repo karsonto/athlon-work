@@ -13,12 +13,21 @@ export interface SkillHubItem {
   installed?: boolean;
 }
 
+export interface InstalledSkillItem {
+  name: string;
+  description?: string;
+  directoryPath?: string;
+  enabled?: boolean;
+}
+
 export interface SkillHubStateSnapshot {
   isLoading: boolean;
   error?: string | null;
   emptyMessage?: string;
   items: SkillHubItem[];
+  installedItems: InstalledSkillItem[];
   installingIds: Record<string, "use" | "update">;
+  uninstallingNames: Record<string, true>;
 }
 
 export const DEFAULT_SKILL_HUB_STATE: SkillHubStateSnapshot = {
@@ -26,7 +35,9 @@ export const DEFAULT_SKILL_HUB_STATE: SkillHubStateSnapshot = {
   error: null,
   emptyMessage: "",
   items: [],
+  installedItems: [],
   installingIds: {},
+  uninstallingNames: {},
 };
 
 type Listener = () => void;
@@ -52,7 +63,11 @@ class SkillHubStore {
       ...this.state,
       ...incoming,
       items: Array.isArray(incoming.items) ? incoming.items : this.state.items,
+      installedItems: Array.isArray(incoming.installedItems)
+        ? incoming.installedItems
+        : this.state.installedItems,
       installingIds: this.state.installingIds,
+      uninstallingNames: this.state.uninstallingNames,
     };
     this.emit();
   }
@@ -62,6 +77,20 @@ class SkillHubStore {
     if (mode) next[id] = mode;
     else delete next[id];
     this.state = { ...this.state, installingIds: next };
+    this.emit();
+  }
+
+  setUninstalling(name: string, pending: boolean): void {
+    const next = { ...this.state.uninstallingNames };
+    if (pending) next[name] = true;
+    else delete next[name];
+    this.state = { ...this.state, uninstallingNames: next };
+    this.emit();
+  }
+
+  /** Local merge that does not advance host patch version. */
+  setInstalledItems(items: InstalledSkillItem[]): void {
+    this.state = { ...this.state, installedItems: items };
     this.emit();
   }
 

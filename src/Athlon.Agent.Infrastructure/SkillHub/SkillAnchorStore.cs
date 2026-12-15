@@ -30,26 +30,7 @@ internal static class SkillAnchorStore
 
     public static void Advance(string anchorsPath, string skillId, long commitSeq)
     {
-        var map = new Dictionary<string, long>(StringComparer.Ordinal);
-        if (File.Exists(anchorsPath))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(File.ReadAllText(anchorsPath));
-                foreach (var property in document.RootElement.EnumerateObject())
-                {
-                    if (property.Value.TryGetInt64(out var seq))
-                    {
-                        map[property.Name] = seq;
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                map.Clear();
-            }
-        }
-
+        var map = LoadMap(anchorsPath);
         var current = map.TryGetValue(skillId, out var existing) ? existing : 0;
         if (commitSeq < current)
         {
@@ -57,6 +38,54 @@ internal static class SkillAnchorStore
         }
 
         map[skillId] = commitSeq;
+        WriteMap(anchorsPath, map);
+    }
+
+    public static void Remove(string anchorsPath, string skillId)
+    {
+        if (string.IsNullOrWhiteSpace(skillId) || !File.Exists(anchorsPath))
+        {
+            return;
+        }
+
+        var map = LoadMap(anchorsPath);
+        if (!map.Remove(skillId))
+        {
+            return;
+        }
+
+        WriteMap(anchorsPath, map);
+    }
+
+    private static Dictionary<string, long> LoadMap(string anchorsPath)
+    {
+        var map = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (!File.Exists(anchorsPath))
+        {
+            return map;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(anchorsPath));
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Value.TryGetInt64(out var seq))
+                {
+                    map[property.Name] = seq;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            map.Clear();
+        }
+
+        return map;
+    }
+
+    private static void WriteMap(string anchorsPath, Dictionary<string, long> map)
+    {
         var directory = Path.GetDirectoryName(anchorsPath);
         if (!string.IsNullOrEmpty(directory))
         {

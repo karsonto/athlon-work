@@ -5581,6 +5581,63 @@ html[data-capture-privacy="1"] .nav-account-title {
   cursor: pointer;
 }
 
+.skillhub-installed-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.skillhub-table-wrap {
+  padding: 0 24px 24px;
+  overflow: auto;
+}
+
+.skillhub-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.skillhub-table th,
+.skillhub-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  vertical-align: top;
+}
+
+.skillhub-table th {
+  color: var(--c-muted);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.skillhub-table-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.skillhub-table-desc {
+  color: var(--c-muted);
+  max-width: 280px;
+}
+
+.skillhub-table-path {
+  color: var(--c-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skillhub-uninstall-btn {
+  color: var(--c-danger, #f87171);
+}
+
 /* Knowledge two-pane */
 .knowledge-layout {
   display: grid;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Athlon.Agent.App.Localization;
 using Athlon.Agent.Core;
 using Athlon.Agent.Infrastructure;
+using Athlon.Agent.Infrastructure.Prompt;
 using Athlon.Agent.Infrastructure.SkillHub;
 using Athlon.Agent.Skills;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -15,6 +16,7 @@ public sealed partial class SkillHubViewModel : ObservableObject
     private readonly SkillPackageInstaller _installer;
     private readonly IAgentSkillCatalog _catalog;
     private readonly IAppPathProvider _paths;
+    private readonly AppSettings _settings;
     private readonly ILocalizationService _localization;
     private readonly IUserNotifier _notifier;
     private Action _onSkillsInstalled = () => { };
@@ -28,6 +30,7 @@ public sealed partial class SkillHubViewModel : ObservableObject
         SkillPackageInstaller installer,
         IAgentSkillCatalog catalog,
         IAppPathProvider paths,
+        AppSettings settings,
         ILocalizationService localization,
         IUserNotifier notifier)
     {
@@ -35,6 +38,7 @@ public sealed partial class SkillHubViewModel : ObservableObject
         _installer = installer;
         _catalog = catalog;
         _paths = paths;
+        _settings = settings;
         _localization = localization;
         _notifier = notifier;
     }
@@ -59,8 +63,72 @@ public sealed partial class SkillHubViewModel : ObservableObject
         error = _catalogError ?? LastError,
         emptyMessage = _emptyMessage ?? _localization["SkillHub_Empty"],
         items = _wireItems,
-        installed = Array.Empty<string>(),
+        installedItems = BuildInstalledItems(),
     };
+
+    public IReadOnlyList<object> BuildInstalledItems()
+    {
+        try
+        {
+            _catalog.Reload();
+        }
+        catch (Exception ex)
+        {
+            App.StartupTrace($"SkillHub installed list reload failed: {ex.Message}");
+        }
+
+        return _catalog.Skills
+            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(skill => (object)new
+            {
+                name = skill.Name,
+                description = skill.Description,
+                directoryPath = skill.SkillDirectory ?? string.Empty,
+                enabled = SkillFilter.IsEnabled(skill, _settings)
+            })
+            .ToArray();
+    }
+
+    public async Task<object> UninstallLocalAsync(
+        string skillName,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(skillName))
+        {
+            return new { ok = false, error = "missing name" };
+        }
+
+        try
+        {
+            await _installer.UninstallLocalAsync(skillName.Trim(), cancellationToken).ConfigureAwait(true);
+            try
+            {
+                _onSkillsInstalled();
+            }
+            catch (Exception ex)
+            {
+                App.StartupTrace($"SkillHub post-uninstall refresh failed: {ex.Message}");
+            }
+
+            _notifier.InfoText(
+                "SkillHub_Title",
+                _localization.Format("SkillHub_UninstallSuccess", skillName.Trim()));
+
+            if (_client.IsConfigured && _items.Count > 0)
+            {
+                var availability = await ClassifyAllAsync(cancellationToken).ConfigureAwait(true);
+                EmitCatalog(availability);
+            }
+
+            CatalogChanged?.Invoke(this, EventArgs.Empty);
+            return new { ok = true, name = skillName.Trim() };
+        }
+        catch (Exception ex)
+        {
+            _notifier.WarningText("SkillHub_Title", ex.Message);
+            return new { ok = false, name = skillName.Trim(), error = ex.Message };
+        }
+    }
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {

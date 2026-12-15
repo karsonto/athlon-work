@@ -123,6 +123,91 @@ public sealed class SkillPackageInstaller(
         await storage.SaveSettingsAsync(settings, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Deletes a locally installed skill folder under <see cref="IAppPathProvider.SkillsPath"/>
+    /// and refreshes the settings catalog. Does not call the remote hub.
+    /// </summary>
+    public async Task UninstallLocalAsync(string skillName, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(skillName);
+        catalog.Reload();
+        var skill = catalog.Skills.FirstOrDefault(item =>
+            string.Equals(item.Name, skillName, StringComparison.OrdinalIgnoreCase));
+        if (skill is null || string.IsNullOrWhiteSpace(skill.SkillDirectory))
+        {
+            throw new InvalidOperationException($"Skill '{skillName}' is not installed.");
+        }
+
+        var directory = Path.GetFullPath(skill.SkillDirectory);
+        EnsureUnderSkillsRoot(directory);
+        if (!Directory.Exists(directory))
+        {
+            throw new InvalidOperationException($"Skill folder is missing: {directory}");
+        }
+
+        ClearReadOnly(directory);
+        Directory.Delete(directory, recursive: true);
+
+        settings.Skills = settings.Skills
+            .Where(item =>
+                !string.Equals(item.Name, skillName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var folderName = Path.GetFileName(PathUtil.TrimTrailingSeparators(directory));
+        TryRemoveLocalArtifacts(skillName, folderName);
+
+        await PersistCatalogAsync(cancellationToken).ConfigureAwait(false);
+        _logger.Information("Uninstalled local skill {SkillName} from {Directory}", skillName, directory);
+    }
+
+    private void TryRemoveLocalArtifacts(string skillName, string folderName)
+    {
+        foreach (var id in new[] { skillName, folderName }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            try
+            {
+                SkillAnchorStore.Remove(paths.SkillAnchorsPath, id);
+                var manifestPath = SkillAnchorStore.ManifestPath(paths.SkillManifestDirectory, id);
+                if (File.Exists(manifestPath))
+                {
+                    File.SetAttributes(manifestPath, FileAttributes.Normal);
+                    File.Delete(manifestPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning("Failed to clean skill artifacts for {Id}: {Message}", id, ex.Message);
+            }
+        }
+    }
+
+    private void EnsureUnderSkillsRoot(string directory)
+    {
+        var root = Path.GetFullPath(paths.SkillsPath);
+        if (!root.EndsWith(Path.DirectorySeparatorChar)
+            && !root.EndsWith(Path.AltDirectorySeparatorChar))
+        {
+            root += Path.DirectorySeparatorChar;
+        }
+
+        var candidate = directory;
+        if (!candidate.EndsWith(Path.DirectorySeparatorChar)
+            && !candidate.EndsWith(Path.AltDirectorySeparatorChar))
+        {
+            candidate += Path.DirectorySeparatorChar;
+        }
+
+        if (!candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Skill folder is outside the skills directory.");
+        }
+    }
+
     private async Task<Dictionary<string, byte[]>> ReadObjectZipAsync(
         IReadOnlyList<string> hashes,
         string stagingRoot,

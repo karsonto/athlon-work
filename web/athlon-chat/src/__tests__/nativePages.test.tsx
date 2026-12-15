@@ -35,6 +35,14 @@ describe("SkillHubPage", () => {
           availability: "use",
         },
       ],
+      installedItems: [
+        {
+          name: "local-skill",
+          description: "Local only",
+          directoryPath: "/tmp/skills/local-skill",
+          enabled: true,
+        },
+      ],
     });
   });
 
@@ -45,5 +53,16 @@ describe("SkillHubPage", () => {
     const input = screen.getByPlaceholderText(/搜索技能/);
     fireEvent.change(input, { target: { value: "zzz-no-match" } });
     expect(screen.queryByText("Demo Skill")).toBeNull();
+  });
+
+  it("opens installed skills table without leaving Skill Hub", async () => {
+    const { ipcClient } = await import("../protocol/ipc");
+    render(<SkillHubPage />);
+    fireEvent.click(screen.getByRole("button", { name: /管理已安装/ }));
+    expect(screen.getByTestId("skillhub-installed")).toBeTruthy();
+    expect(screen.getByText("local-skill")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /删除/ })).toBeTruthy();
+    expect(ipcClient.invoke).toHaveBeenCalledWith("skillhub.openInstalled");
+    expect(ipcClient.invoke).not.toHaveBeenCalledWith("skillhub.navigateChat");
   });
 });

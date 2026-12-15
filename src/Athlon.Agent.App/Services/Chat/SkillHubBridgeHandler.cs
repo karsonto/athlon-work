@@ -68,17 +68,24 @@ public sealed class SkillHubBridgeHandler : IDisposable
             return result;
         });
 
+        // Kept for older clients: stay on Skill Hub and push the installed list.
         bridge.RegisterSync("skillhub.openInstalled", _ =>
         {
-            _shell.CurrentPage = Navigation.AppPage.Chat;
-            _shell.SetContextSidebarVisible(true, animate: false);
-            if (_shell.WorkspacePane.AddSkillsTabCommand.CanExecute(null))
+            SchedulePushState();
+            return new { ok = true, installedItems = _shell.SkillHubVm.BuildInstalledItems() };
+        });
+
+        bridge.Register("skillhub.uninstall", async parameters =>
+        {
+            var name = GetString(parameters, "name");
+            if (string.IsNullOrWhiteSpace(name))
             {
-                _shell.WorkspacePane.AddSkillsTabCommand.Execute(null);
+                return new { ok = false, error = "missing name" };
             }
 
+            var result = await _shell.SkillHubVm.UninstallLocalAsync(name).ConfigureAwait(true);
             SchedulePushState();
-            return new { ok = true };
+            return result;
         });
 
         bridge.RegisterSync("skillhub.navigateChat", _ =>

@@ -1384,6 +1384,9 @@ Error: {1}</value>
   <data name="SkillHub_InstallSuccess" xml:space="preserve">
     <value>Installed skill: {0}</value>
   </data>
+  <data name="SkillHub_UninstallSuccess" xml:space="preserve">
+    <value>Removed skill: {0}</value>
+  </data>
   <data name="Nav_NewSessionTooltip" xml:space="preserve">
     <value>New session</value>
   </data>
