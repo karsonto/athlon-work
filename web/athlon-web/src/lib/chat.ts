@@ -1,4 +1,6 @@
 import type { AppSettings, ChatRequestMessage } from "../types";
+import { applyReasoningEffort, normalizeReasoningEffort } from "./reasoning";
+import { readReasoningDelta, ThinkingStreamSplitter } from "./thinkingStream";
 
 interface StreamHandlers {
   onChunk: (chunk: string) => void;
@@ -21,17 +23,34 @@ function resolveChatTarget(settings: AppSettings) {
   };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
-    return { url: settings.apiUrl, headers };
+    return { url: settings.apiUrl, headers, usesAgentProxy: false };
   }
 
   if (isAgentHostedPage()) {
-    return { url: `${window.location.origin}/v1/chat/completions`, headers };
+    return {
+      url: `${window.location.origin}/v1/chat/completions`,
+      headers,
+      usesAgentProxy: true,
+    };
   }
 
   throw new Error("请先在设置中填写 API Key");
 }
 
-function processDataLine(line: string, handlers: StreamHandlers) {
+/**
+ * Agent proxy overwrites `model` with the desktop-configured name. Apply the dual
+ * SGLang-compatible thinking fields so DeepSeek/Qwen backends both receive them.
+ */
+function modelForReasoning(settings: AppSettings, usesAgentProxy: boolean) {
+  return usesAgentProxy ? "athlon-coder" : settings.model;
+}
+
+function processDataLine(
+  line: string,
+  handlers: StreamHandlers,
+  splitter: ThinkingStreamSplitter | null,
+  state: { sawDedicatedReasoning: boolean },
+) {
   if (!line.startsWith("data:")) {
     return;
   }
@@ -43,17 +62,27 @@ function processDataLine(line: string, handlers: StreamHandlers) {
 
   try {
     const parsed = JSON.parse(payload) as {
-      choices?: Array<{ delta?: { content?: string; reasoning?: string } }>;
+      choices?: Array<{ delta?: Record<string, unknown> }>;
     };
     const delta = parsed.choices?.[0]?.delta;
-    const reasoning = delta?.reasoning ?? "";
+    const reasoning = readReasoningDelta(delta);
     if (reasoning && handlers.onReasoningChunk) {
+      state.sawDedicatedReasoning = true;
+      splitter?.allowOutsideAsContent();
       handlers.onReasoningChunk(reasoning);
     }
-    const content = delta?.content ?? "";
-    if (content) {
-      handlers.onChunk(content);
+
+    const content = typeof delta?.content === "string" ? delta.content : "";
+    if (!content) {
+      return;
     }
+
+    if (splitter && handlers.onReasoningChunk) {
+      splitter.push(content, handlers.onChunk, handlers.onReasoningChunk);
+      return;
+    }
+
+    handlers.onChunk(content);
   } catch (error) {
     console.error("解析流式响应失败:", error);
   }
@@ -64,26 +93,28 @@ export async function streamChatCompletion(
   messages: ChatRequestMessage[],
   handlers: StreamHandlers,
   signal: AbortSignal | undefined,
-  enableThinking: boolean,
+  reasoningEffort: string,
   options?: { temperature?: number },
 ) {
-  const { url, headers } = resolveChatTarget(settings);
+  const { url, headers, usesAgentProxy } = resolveChatTarget(settings);
   const temperature = options?.temperature ?? settings.temperature;
+  const effort = normalizeReasoningEffort(reasoningEffort);
+  const thinkingEnabled = effort !== "off";
+
+  const body: Record<string, unknown> = {
+    model: settings.model,
+    messages,
+    temperature,
+    max_tokens: settings.maxTokens,
+    stream: true,
+  };
+  applyReasoningEffort(body, modelForReasoning(settings, usesAgentProxy), effort);
 
   const response = await fetch(url, {
     method: "POST",
     headers,
     signal,
-    body: JSON.stringify({
-      model: settings.model,
-      messages,
-      temperature,
-      max_tokens: settings.maxTokens,
-      stream: true,
-      chat_template_kwargs: {
-        enable_thinking: enableThinking,
-      },
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!response.ok || !response.body) {
@@ -93,6 +124,8 @@ export async function streamChatCompletion(
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
+  const splitter = thinkingEnabled ? new ThinkingStreamSplitter(true) : null;
+  const state = { sawDedicatedReasoning: false };
 
   try {
     while (true) {
@@ -106,13 +139,17 @@ export async function streamChatCompletion(
       buffer = lines.pop() ?? "";
 
       for (const rawLine of lines) {
-        processDataLine(rawLine.trim(), handlers);
+        processDataLine(rawLine.trim(), handlers, splitter, state);
       }
     }
 
     buffer += decoder.decode();
     if (buffer.trim()) {
-      processDataLine(buffer.trim(), handlers);
+      processDataLine(buffer.trim(), handlers, splitter, state);
+    }
+
+    if (splitter && handlers.onReasoningChunk) {
+      splitter.complete(handlers.onChunk, handlers.onReasoningChunk);
     }
   } finally {
     reader.releaseLock();

@@ -16,12 +16,15 @@ import {
   isLegacyPresentationFileName,
 } from "./lib/file-extract";
 import { createId } from "./lib/id";
+import type { ReasoningEffort } from "./lib/reasoning";
 import {
   loadDocumentParseMode,
+  loadReasoningEffort,
   clearSettingsStorage,
   loadHistory,
   loadSettings,
   saveDocumentParseMode,
+  saveReasoningEffort,
   saveHistory,
   saveSettings,
 } from "./lib/storage";
@@ -269,7 +272,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [draftSettings, setDraftSettings] = useState<AppSettings>(() => loadSettings());
   const [documentParseMode, setDocumentParseMode] = useState<DocumentParseMode>(() => loadDocumentParseMode());
-  const [deepThinkEnabled, setDeepThinkEnabled] = useState(false);
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(() => loadReasoningEffort());
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<FileAttachment[]>([]);
   const [pendingDocumentFiles, setPendingDocumentFiles] = useState<Array<{ id: string; file: File }>>(
@@ -684,7 +687,7 @@ export default function App() {
     resetComposer();
     setIsSending(true);
 
-    const enableThinkingSnapshot = deepThinkEnabled;
+    const reasoningEffortSnapshot = reasoningEffort;
     const responseStartedAt = performance.now();
 
     if (usePairwise) {
@@ -756,7 +759,7 @@ export default function App() {
               },
             },
             controller.signal,
-            enableThinkingSnapshot,
+            reasoningEffortSnapshot,
             { temperature: temperatureA },
           ),
           streamChatCompletion(
@@ -773,7 +776,7 @@ export default function App() {
               },
             },
             controller.signal,
-            enableThinkingSnapshot,
+            reasoningEffortSnapshot,
             { temperature: temperatureB },
           ),
         ]);
@@ -857,7 +860,7 @@ export default function App() {
           },
         },
         controller.signal,
-        enableThinkingSnapshot,
+        reasoningEffortSnapshot,
       );
       finish(assistantContent);
     } catch (error) {
@@ -943,8 +946,11 @@ export default function App() {
     onRemovePendingDocument: (id: string) => {
       setPendingDocumentFiles((prev) => prev.filter((item) => item.id !== id));
     },
-    deepThinkEnabled,
-    onDeepThinkChange: setDeepThinkEnabled,
+    reasoningEffort,
+    onReasoningEffortChange: (value: ReasoningEffort) => {
+      setReasoningEffort(value);
+      saveReasoningEffort(value);
+    },
   };
 
   const hasApiKey = Boolean(settings.apiKey.trim());
@@ -1054,8 +1060,8 @@ export default function App() {
             <p>支持拖拽或点击选择代码、文本与 YAML（.yml / .yaml）、图片、PDF、Word、Excel/CSV 和 PPTX 文件。上传文档后会出现“纯文本”“智能补图”“全部页图”三档策略（图片等非文档附件仍会立即解析预览）；点击发送时才会按当前所选模式解析文档并一并发出。纯文本只提正文，智能补图会补充关键图片，全部页图更适合扫描件或图片主导文档；老式 PPT 文件会提示先转换为 PPTX。</p>
           </section>
           <section>
-            <p><strong>DeepThink</strong></p>
-            <p>输入区可开启 DeepThink：请求会携带 enable_thinking（关闭时为 false，开启时为 true）。开启且模型支持时，回复上方会出现可折叠的「思维链」区域展示流式 reasoning；回复结束后默认收起，可点击再次展开。</p>
+            <p><strong>推理强度</strong></p>
+            <p>输入区可调节 Off / Low / High / Max。选择会写入请求的 thinking / enable_thinking / reasoning_effort（按当前模型映射）。开启推理且模型支持时，回复上方会出现可折叠的「思维链」区域展示流式 reasoning；回复结束后默认收起，可点击再次展开。</p>
           </section>
           <section>
             <p><strong>双回答对比（偏好采集）</strong></p>

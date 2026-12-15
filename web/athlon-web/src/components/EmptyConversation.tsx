@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { EXAMPLE_PROMPTS } from "../lib/config";
+import type { ReasoningEffort } from "../lib/reasoning";
 import type { DocumentParseMode, FileAttachment } from "../types";
 import { Composer, type PendingDocumentItem } from "./Composer";
 
@@ -19,8 +20,8 @@ interface EmptyConversationProps {
   onRemoveFile: (id: string) => void;
   onRemovePendingDocument: (id: string) => void;
   onUseExample: (prompt: string) => void;
-  deepThinkEnabled: boolean;
-  onDeepThinkChange: (value: boolean) => void;
+  reasoningEffort: ReasoningEffort;
+  onReasoningEffortChange: (value: ReasoningEffort) => void;
 }
 
 /** Match Athlon chat empty hero: brand title + short supporting line, then composer. */

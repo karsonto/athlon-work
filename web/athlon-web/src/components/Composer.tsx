@@ -1,6 +1,12 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Atom, FileImage, FileText, Loader2, Paperclip, Upload, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, ChevronDown, FileImage, FileText, Lightbulb, Loader2, Paperclip, Upload, X } from "lucide-react";
 import { ACCEPTED_FILE_TYPES } from "../lib/config";
+import {
+  REASONING_OPTIONS,
+  REASONING_SLIDER_LEVELS,
+  reasoningEffortIndex,
+  type ReasoningEffort,
+} from "../lib/reasoning";
 import type { DocumentParseMode, FileAttachment } from "../types";
 
 const TEXTAREA_MIN_HEIGHT = 28;
@@ -27,8 +33,8 @@ interface ComposerProps {
   onSelectFiles: (files: FileList | null) => void;
   onRemoveFile: (id: string) => void;
   onRemovePendingDocument: (id: string) => void;
-  deepThinkEnabled: boolean;
-  onDeepThinkChange: (value: boolean) => void;
+  reasoningEffort: ReasoningEffort;
+  onReasoningEffortChange: (value: ReasoningEffort) => void;
 }
 
 const DOCUMENT_PARSE_MODE_OPTIONS: Array<{
@@ -76,15 +82,21 @@ export function Composer({
   onSelectFiles,
   onRemoveFile,
   onRemovePendingDocument,
-  deepThinkEnabled,
-  onDeepThinkChange,
+  reasoningEffort,
+  onReasoningEffortChange,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const reasoningMenuRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [reasoningOpen, setReasoningOpen] = useState(false);
   const showDocumentParseMode = pendingDocuments.length > 0;
   const activeParseHint = DOCUMENT_PARSE_MODE_OPTIONS.find((option) => option.value === documentParseMode)?.hint;
+  const currentReasoning =
+    REASONING_OPTIONS.find((item) => item.id === reasoningEffort) ?? REASONING_OPTIONS[2];
+  const reasoningIndex = reasoningEffortIndex(currentReasoning.id);
+  const reasoningPct = (reasoningIndex / (REASONING_OPTIONS.length - 1)) * 100;
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -96,6 +108,29 @@ export function Composer({
     textarea.style.height = `${nextHeight}px`;
     textarea.style.overflowY = textarea.scrollHeight > TEXTAREA_MAX_HEIGHT ? "auto" : "hidden";
   }, [draft]);
+
+  useEffect(() => {
+    if (!reasoningOpen) {
+      return;
+    }
+    const onDocClick = (event: MouseEvent) => {
+      if (reasoningMenuRef.current && !reasoningMenuRef.current.contains(event.target as Node)) {
+        setReasoningOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [reasoningOpen]);
+
+  const pickReasoningFromClientY = (clientY: number, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const ratio = 1 - Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+    const nextIndex = Math.round(ratio * (REASONING_OPTIONS.length - 1));
+    const next = REASONING_OPTIONS[Math.max(0, Math.min(REASONING_OPTIONS.length - 1, nextIndex))];
+    if (next && next.id !== reasoningEffort) {
+      onReasoningEffortChange(next.id);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -231,21 +266,112 @@ export function Composer({
             >
               <Paperclip size={17} />
             </button>
-            <button
-              type="button"
-              className={[
-                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition",
-                deepThinkEnabled
-                  ? "border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/15 dark:text-violet-200"
-                  : "border-line text-fg-muted hover:bg-surface-2 hover:text-fg",
-              ].join(" ")}
-              aria-pressed={deepThinkEnabled}
-              title="深度思考：请求携带 enable_thinking，并展示模型思维链"
-              onClick={() => onDeepThinkChange(!deepThinkEnabled)}
-            >
-              <Atom size={14} aria-hidden />
-              DeepThink
-            </button>
+
+            <div className="relative" ref={reasoningMenuRef}>
+              <button
+                type="button"
+                className={[
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition",
+                  reasoningOpen || currentReasoning.id !== "off"
+                    ? "border-brand/40 bg-brand-soft text-brand-fg"
+                    : "border-line text-fg-muted hover:bg-surface-2 hover:text-fg",
+                ].join(" ")}
+                aria-expanded={reasoningOpen}
+                aria-label={`推理强度: ${currentReasoning.label}`}
+                title={`推理强度: ${currentReasoning.label}`}
+                onClick={() => setReasoningOpen((open) => !open)}
+              >
+                <Lightbulb size={14} aria-hidden />
+                {currentReasoning.label}
+                <ChevronDown size={12} aria-hidden />
+              </button>
+
+              {reasoningOpen ? (
+                <div
+                  className="absolute bottom-full left-0 z-30 mb-2 w-44 rounded-2xl border border-line bg-surface-raised p-3 shadow-lg"
+                  role="dialog"
+                  aria-label="推理强度"
+                >
+                  <div className="mb-2">
+                    <div className="text-sm font-semibold text-fg">推理强度</div>
+                    <div className="text-[11px] text-fg-muted">{currentReasoning.description}</div>
+                  </div>
+                  <div className="flex items-stretch gap-3">
+                    <div
+                      className="relative flex h-36 w-7 cursor-pointer items-stretch justify-center"
+                      role="slider"
+                      aria-label="推理强度"
+                      aria-valuemin={0}
+                      aria-valuemax={REASONING_OPTIONS.length - 1}
+                      aria-valuenow={reasoningIndex}
+                      aria-valuetext={currentReasoning.label}
+                      tabIndex={0}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        const el = event.currentTarget;
+                        pickReasoningFromClientY(event.clientY, el);
+                        const move = (ev: PointerEvent) => pickReasoningFromClientY(ev.clientY, el);
+                        const up = () => {
+                          window.removeEventListener("pointermove", move);
+                          window.removeEventListener("pointerup", up);
+                        };
+                        window.addEventListener("pointermove", move);
+                        window.addEventListener("pointerup", up);
+                      }}
+                      onKeyDown={(event) => {
+                        let nextIndex = reasoningIndex;
+                        if (event.key === "ArrowUp" || event.key === "PageUp") nextIndex += 1;
+                        else if (event.key === "ArrowDown" || event.key === "PageDown") nextIndex -= 1;
+                        else if (event.key === "Home") nextIndex = 0;
+                        else if (event.key === "End") nextIndex = REASONING_OPTIONS.length - 1;
+                        else return;
+                        event.preventDefault();
+                        const next =
+                          REASONING_OPTIONS[
+                            Math.max(0, Math.min(REASONING_OPTIONS.length - 1, nextIndex))
+                          ];
+                        if (next) onReasoningEffortChange(next.id);
+                      }}
+                    >
+                      <div className="relative h-full w-1.5 rounded-full bg-surface-2">
+                        <div
+                          className="absolute right-0 bottom-0 left-0 rounded-full bg-brand"
+                          style={{ height: `${reasoningPct}%` }}
+                        />
+                        <div
+                          className="absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-brand bg-surface-raised shadow"
+                          style={{ bottom: `calc(${reasoningPct}% - 7px)` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-1 flex-col justify-between py-0.5">
+                      {REASONING_SLIDER_LEVELS.map((option) => {
+                        const selected = option.id === currentReasoning.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            className={`rounded-lg px-2 py-1 text-left transition ${
+                              selected
+                                ? "bg-brand-soft text-brand-fg"
+                                : "text-fg-muted hover:bg-surface-2 hover:text-fg"
+                            }`}
+                            onClick={() => {
+                              onReasoningEffortChange(option.id);
+                              setReasoningOpen(false);
+                            }}
+                          >
+                            <div className="text-xs font-semibold">{option.label}</div>
+                            <div className="text-[10px] opacity-70">{option.description}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             {showDocumentParseMode ? (
               <div className="flex items-center gap-0.5 rounded-full border border-line p-0.5" title={activeParseHint}>
                 {DOCUMENT_PARSE_MODE_OPTIONS.map((option) => {

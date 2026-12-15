@@ -1,4 +1,9 @@
 import { DEFAULT_SETTINGS } from "./config";
+import {
+  DEFAULT_REASONING_EFFORT,
+  normalizeReasoningEffort,
+  type ReasoningEffort,
+} from "./reasoning";
 import type {
   AppSettings,
   ChatMessage,
@@ -10,6 +15,7 @@ import type {
 const HISTORY_KEY = "conversationHistoryList";
 const SETTINGS_KEY = "appSettings";
 const DOCUMENT_PARSE_MODE_KEY = "documentParseMode";
+const REASONING_EFFORT_KEY = "reasoningEffort";
 const DB_NAME = "athlon-web";
 const DB_STORE = "kv";
 
@@ -237,6 +243,25 @@ export function saveDocumentParseMode(mode: DocumentParseMode) {
     return true;
   } catch (error) {
     console.error("保存文档解析模式失败:", error);
+    return false;
+  }
+}
+
+export function loadReasoningEffort(): ReasoningEffort {
+  try {
+    return normalizeReasoningEffort(window.localStorage.getItem(REASONING_EFFORT_KEY));
+  } catch (error) {
+    console.error("加载推理强度失败:", error);
+    return DEFAULT_REASONING_EFFORT;
+  }
+}
+
+export function saveReasoningEffort(effort: ReasoningEffort) {
+  try {
+    window.localStorage.setItem(REASONING_EFFORT_KEY, effort);
+    return true;
+  } catch (error) {
+    console.error("保存推理强度失败:", error);
     return false;
   }
 }
