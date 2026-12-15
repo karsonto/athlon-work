@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { timelineStore } from "./state/timelineStore";
 import { composerStore, type ComposerStateSnapshot } from "./state/composerStore";
 import { postToHost } from "./protocol/bridge";
@@ -23,6 +23,9 @@ import { ImageLightbox } from "./components/ImageLightbox";
 import { ComposerDock } from "./components/composer/ComposerDock";
 import { ChatHeader } from "./components/ChatHeader";
 import { StatusFooter } from "./components/StatusFooter";
+
+/** Turn-scoped Expand all: generation bumps force every fold in the turn to sync. */
+export type TurnExpandCommand = { generation: number; expand: boolean };
 
 /** True when the timeline already shows a live thinking/working affordance. */
 function hasLiveWorkingIndicator(entries: TimelineEntry[]): boolean {
@@ -109,7 +112,7 @@ function nestSubagents(items: TurnActivityItem[], subs: SubagentEntry[]): TurnAc
   return mergeActivityItems(items, subs.map(subagentToItem));
 }
 
-function activityShell(subs: SubagentEntry[]): TurnActivityEntry {
+function activityShell(subs: SubagentEntry[], turnKey: string, showExpandAll: boolean): TurnActivityEntry {
   return {
     kind: "turnActivity",
     key: `activity:subagent:${subs[0]?.toolCallId || "card"}`,
@@ -124,27 +127,40 @@ function activityShell(subs: SubagentEntry[]): TurnActivityEntry {
     totalRemoved: 0,
     durationMs: 0,
     upsert: subs.some((entry) => entry.phase === "running"),
+    turnKey,
+    showExpandAll,
   };
 }
 
 /**
- * Consolidates multiple TURN_ACTIVITY folds within the same turn (between user/compaction
- * boundaries) into a single TurnActivityEntry at the first fold's slot so "N tools used"
- * and "Worked for Xs" only appear once per turn. Sub-agent cards land inside that fold.
+ * Keeps interleaved TURN_ACTIVITY folds (narration ↔ tools) within a turn. Only nests
+ * subagent cards into the nearest activity fold and marks the first fold for Expand all.
  */
 export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEntry[] {
   const out: TimelineEntry[] = [];
-  let activeTurnActivityIndex = -1;
+  let latestTurnActivityIndex = -1;
+  let turnHasActivity = false;
+  let turnKey = "turn:0";
+  let turnSerial = 0;
   let pendingSubagents: SubagentEntry[] = [];
+
+  const beginTurn = (anchor: string) => {
+    turnSerial += 1;
+    turnKey = `turn:${turnSerial}:${anchor}`;
+    turnHasActivity = false;
+    latestTurnActivityIndex = -1;
+  };
 
   const flushPending = () => {
     if (pendingSubagents.length === 0) return;
-    if (activeTurnActivityIndex === -1) {
-      activeTurnActivityIndex = out.length;
-      out.push(activityShell(pendingSubagents));
+    if (latestTurnActivityIndex === -1) {
+      const showExpandAll = !turnHasActivity;
+      latestTurnActivityIndex = out.length;
+      out.push(activityShell(pendingSubagents, turnKey, showExpandAll));
+      turnHasActivity = true;
     } else {
-      const prev = out[activeTurnActivityIndex] as TurnActivityEntry;
-      out[activeTurnActivityIndex] = {
+      const prev = out[latestTurnActivityIndex] as TurnActivityEntry;
+      out[latestTurnActivityIndex] = {
         ...prev,
         items: nestSubagents(prev.items, pendingSubagents),
         upsert: prev.upsert || pendingSubagents.some((entry) => entry.phase === "running"),
@@ -156,7 +172,7 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
   for (const entry of entries) {
     if (entry.kind === "user" || entry.kind === "compaction") {
       flushPending();
-      activeTurnActivityIndex = -1;
+      beginTurn(entry.key);
       out.push(entry);
       continue;
     }
@@ -167,24 +183,14 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
     }
 
     if (entry.kind === "turnActivity") {
-      if (activeTurnActivityIndex === -1) {
-        activeTurnActivityIndex = out.length;
-        out.push(entry);
-      } else {
-        const prev = out[activeTurnActivityIndex] as TurnActivityEntry;
-        out[activeTurnActivityIndex] = {
-          ...prev,
-          items: mergeActivityItems(prev.items, entry.items),
-          editedFileCount: prev.editedFileCount + entry.editedFileCount,
-          exploredFileCount: prev.exploredFileCount + entry.exploredFileCount,
-          searchCount: prev.searchCount + entry.searchCount,
-          commandCount: prev.commandCount + entry.commandCount,
-          thoughtCount: prev.thoughtCount + entry.thoughtCount,
-          totalAdded: prev.totalAdded + entry.totalAdded,
-          totalRemoved: prev.totalRemoved + entry.totalRemoved,
-          durationMs: prev.durationMs + entry.durationMs,
-        };
-      }
+      const showExpandAll = !turnHasActivity;
+      latestTurnActivityIndex = out.length;
+      out.push({
+        ...entry,
+        turnKey,
+        showExpandAll,
+      });
+      turnHasActivity = true;
       flushPending();
       continue;
     }
@@ -202,7 +208,9 @@ function renderEntry(
   ttsEnabled: boolean,
   ttsMessageId: string | null,
   ttsState: "idle" | "playing" | "error",
-  themeVersion: number
+  themeVersion: number,
+  turnExpand: Record<string, TurnExpandCommand>,
+  onToggleTurnExpand: (turnKey: string, expand: boolean) => void
 ) {
   switch (entry.kind) {
     case "user":
@@ -219,7 +227,18 @@ function renderEntry(
         />
       );
     case "turnActivity":
-      return <TurnActivityCard key={entry.key} entry={entry} />;
+      return (
+        <TurnActivityCard
+          key={entry.key}
+          entry={entry}
+          turnExpand={entry.turnKey ? turnExpand[entry.turnKey] : undefined}
+          onToggleTurnExpand={
+            entry.turnKey
+              ? (expand) => onToggleTurnExpand(entry.turnKey!, expand)
+              : undefined
+          }
+        />
+      );
     case "filesChanged":
       return <FilesChangedCard key={entry.key} entry={entry} />;
     case "toolCall":
@@ -254,10 +273,20 @@ export function App() {
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const [turnExpand, setTurnExpand] = useState<Record<string, TurnExpandCommand>>({});
   const displayEntries = useMemo(
     () => consolidateTurnActivities(state.entries),
     [state.entries]
   );
+  const onToggleTurnExpand = useCallback((turnKey: string, expand: boolean) => {
+    setTurnExpand((prev) => ({
+      ...prev,
+      [turnKey]: {
+        generation: (prev[turnKey]?.generation ?? 0) + 1,
+        expand,
+      },
+    }));
+  }, []);
 
   useEffect(() => {
     void ipcClient
@@ -339,7 +368,9 @@ export function App() {
                   state.ttsEnabled,
                   state.ttsMessageId,
                   state.ttsState,
-                  state.themeVersion
+                  state.themeVersion,
+                  turnExpand,
+                  onToggleTurnExpand
                 )
               )}
               {composerState.isBusy && !hasLiveWorkingIndicator(displayEntries) ? (

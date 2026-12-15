@@ -81,7 +81,15 @@ internal static class OpenAiChatResponseParser
         var rawBuilder = new StringBuilder();
         var fallbackBuilder = new StringBuilder();
         var toolCalls = new Dictionary<int, StreamingToolCallState>();
-        var thinkingSplitter = new EmbeddedThinkingStreamSplitter();
+        // Hold ambiguous Outside content while thinking is on so end-tag-only streams do not
+        // paint the Thought body into the answer bubble before </think> arrives.
+        var holdThinkOutside =
+            ReasoningEffortMapper.SupportsModel(settings.Model.ModelName)
+            && !string.Equals(
+                ReasoningEffortMapper.Normalize(settings.Model.ReasoningEffort),
+                ReasoningEffortMapper.Off,
+                StringComparison.Ordinal);
+        var thinkingSplitter = new EmbeddedThinkingStreamSplitter(holdAmbiguousOutside: holdThinkOutside);
         var sawDedicatedReasoningDelta = false;
         ModelUsage? usage = null;
         var sawSseData = false;
@@ -177,6 +185,8 @@ internal static class OpenAiChatResponseParser
                 if (reasoningBuilder.Length > reasoningBefore)
                 {
                     sawDedicatedReasoningDelta = true;
+                    // Answer tokens in content are not think-tagged; stop holding Outside.
+                    thinkingSplitter.AllowOutsideAsContent();
                 }
 
                 if (payload.TryGetProperty("content", out var token) && token.ValueKind == JsonValueKind.String)

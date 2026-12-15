@@ -462,6 +462,12 @@ describe("ComposerDock", () => {
     ).toContain("/skills:clone");
 
     const acceptedEditor = screen.getByRole("textbox");
+    await act(async () => {
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+    expect(document.activeElement).toBe(acceptedEditor);
+
     acceptedEditor.appendChild(document.createTextNode("now type"));
     fireEvent.input(acceptedEditor);
     expect(onChange).toHaveBeenLastCalledWith("//skill:clone now type");

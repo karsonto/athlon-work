@@ -274,8 +274,12 @@ const ActivityStepItem = memo(function ActivityStepItem({
 
 export const TurnActivityCard = memo(function TurnActivityCard({
   entry,
+  turnExpand,
+  onToggleTurnExpand,
 }: {
   entry: TurnActivityEntry;
+  turnExpand?: { generation: number; expand: boolean };
+  onToggleTurnExpand?: (expand: boolean) => void;
 }) {
   const hasLiveStreamOutput = entry.items.some(
     (item) =>
@@ -300,6 +304,41 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   // Live stream patches rewrite entry.items often; without this flag the auto-open effect
   // would undo an explicit Collapse all / summary fold on every output delta.
   const userCollapsedRef = useRef(false);
+  const lastTurnExpandGenRef = useRef(0);
+
+  const requestLazyDetail = (item: TurnActivityItem, key: string) => {
+    if (item.body || requestedDetailRef.current.has(key)) return;
+    if (!item.messageId && !item.toolCallId) return;
+    requestedDetailRef.current.add(key);
+    postToHost({
+      type: "requestToolDetail",
+      messageId: item.messageId || undefined,
+      toolCallId: item.toolCallId || undefined,
+    });
+  };
+
+  const applyExpandState = (expand: boolean) => {
+    userCollapsedRef.current = !expand;
+    setFoldOpen(expand);
+    const next: Record<string, boolean> = {};
+    entry.items.forEach((item, idx) => {
+      if (!isItemExpandable(item)) return;
+      const key = getItemKey(item, idx);
+      next[key] = expand;
+      if (expand) requestLazyDetail(item, key);
+    });
+    setOpenKeys(next);
+  };
+
+  useEffect(() => {
+    if (!turnExpand || turnExpand.generation === lastTurnExpandGenRef.current) {
+      return;
+    }
+    lastTurnExpandGenRef.current = turnExpand.generation;
+    applyExpandState(turnExpand.expand);
+    // entry.items intentionally omitted: turn expand command is authoritative for this gen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnExpand?.generation, turnExpand?.expand]);
 
   useEffect(() => {
     if (!hasLiveStreamOutput || userCollapsedRef.current) {
@@ -331,33 +370,19 @@ export const TurnActivityCard = memo(function TurnActivityCard({
     return keys;
   }, [entry.items]);
 
-  const allExpanded =
+  const localAllExpanded =
     foldOpen &&
     (expandableKeys.length === 0 || expandableKeys.every((k) => Boolean(openKeys[k])));
-
-  const requestLazyDetail = (item: TurnActivityItem, key: string) => {
-    if (item.body || requestedDetailRef.current.has(key)) return;
-    if (!item.messageId && !item.toolCallId) return;
-    requestedDetailRef.current.add(key);
-    postToHost({
-      type: "requestToolDetail",
-      messageId: item.messageId || undefined,
-      toolCallId: item.toolCallId || undefined,
-    });
-  };
+  // Toolbar label follows the last turn-wide command when present; otherwise local fold state.
+  const allExpanded = turnExpand ? turnExpand.expand : localAllExpanded;
 
   const handleToggleAll = () => {
     const expand = !allExpanded;
-    userCollapsedRef.current = !expand;
-    setFoldOpen(expand);
-    const next: Record<string, boolean> = {};
-    entry.items.forEach((item, idx) => {
-      if (!isItemExpandable(item)) return;
-      const key = getItemKey(item, idx);
-      next[key] = expand;
-      if (expand) requestLazyDetail(item, key);
-    });
-    setOpenKeys(next);
+    if (onToggleTurnExpand) {
+      onToggleTurnExpand(expand);
+      return;
+    }
+    applyExpandState(expand);
   };
 
   const handleToggleItem = (item: TurnActivityItem, idx: number) => {
@@ -382,10 +407,11 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   const summaryText = thinking
     ? t("thinking", "Thinking").replace(/[.…]+$/u, "")
     : getSummaryText(entry);
+  const showExpandAll = entry.showExpandAll !== false && !thinking;
 
   return (
     <div className="message-row assistant turn-activity-host">
-      {!thinking ? (
+      {showExpandAll ? (
         <div className="turn-activity-toolbar">
           <button
             type="button"

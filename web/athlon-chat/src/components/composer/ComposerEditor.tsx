@@ -315,7 +315,19 @@ export function ComposerEditor({
         // with a stale offset still sitting inside the old /query or @query.
         applyDom(res.text, res.caretIndex);
         onChange(res.text);
-        editorRef.current?.focus();
+        const caret = res.caretIndex;
+        const restoreFocus = () => {
+          const el = editorRef.current;
+          if (!el || el.getAttribute("contenteditable") === "false") return;
+          el.focus({ preventScroll: true });
+          setSerializedCaretOffset(el, preferredCaretRef.current ?? caret);
+        };
+        restoreFocus();
+        // Popup unmount + host value sync can steal focus in WebView2; restore after paint.
+        requestAnimationFrame(() => {
+          restoreFocus();
+          requestAnimationFrame(restoreFocus);
+        });
       }
     } catch {
       setCompletionOpen(false);

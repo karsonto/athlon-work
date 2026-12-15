@@ -303,6 +303,17 @@ export function setSerializedCaretOffset(root: HTMLElement, offset: number): voi
   let remaining = target;
   let lastText: Text | null = null;
 
+  const commit = (range: Range) => {
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    // WebView2 often drops the caret blink unless the editable is focused after
+    // selection is restored (chip accept, hydrate, popup click).
+    if (document.activeElement !== root) {
+      root.focus({ preventScroll: true });
+    }
+  };
+
   while (walker.nextNode()) {
     const node = walker.currentNode;
     if (node.nodeType === Node.ELEMENT_NODE) {
@@ -339,16 +350,13 @@ export function setSerializedCaretOffset(root: HTMLElement, offset: number): voi
         const range = document.createRange();
         range.setStart(node, Math.min(remaining, (node.textContent ?? "").length));
         range.collapse(true);
-        const sel = window.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(range);
+        commit(range);
         return;
       }
       remaining -= text.length;
     }
   }
 
-  const sel = window.getSelection();
   const range = document.createRange();
   if (lastText) {
     range.setStart(lastText, lastText.textContent?.length ?? 0);
@@ -356,8 +364,7 @@ export function setSerializedCaretOffset(root: HTMLElement, offset: number): voi
     range.selectNodeContents(root);
   }
   range.collapse(false);
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  commit(range);
 }
 
 function createChipElement(span: MentionSpan, label: string): HTMLSpanElement {
@@ -424,14 +431,25 @@ function placeCaret(root: HTMLElement, el: HTMLElement, where: "before" | "after
     if (next && next.nodeType === Node.TEXT_NODE) {
       range.setStart(next, 0);
     } else {
-      range.setStartAfter(el);
+      // Ensure there is an editable tail so the caret is visible after a chip.
+      if (!el.nextSibling) {
+        el.parentElement?.appendChild(document.createTextNode(""));
+      }
+      const after = el.nextSibling;
+      if (after && after.nodeType === Node.TEXT_NODE) {
+        range.setStart(after, 0);
+      } else {
+        range.setStartAfter(el);
+      }
     }
   }
   range.collapse(true);
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(range);
-  root.focus();
+  if (document.activeElement !== root) {
+    root.focus({ preventScroll: true });
+  }
 }
 
 function tryReadFileMention(

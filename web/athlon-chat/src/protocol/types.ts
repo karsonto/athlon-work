@@ -156,6 +156,10 @@ export interface TurnActivityEntry {
   totalRemoved: number;
   durationMs: number;
   upsert: boolean;
+  /** Same user/compaction turn; used for turn-scoped Expand all. */
+  turnKey?: string;
+  /** Only the first activity fold in a turn shows the Expand all control. */
+  showExpandAll?: boolean;
 }
 
 export interface FilesChangedEntry {

@@ -19,6 +19,23 @@ internal sealed class EmbeddedThinkingStreamSplitter
 
     private readonly StringBuilder _hold = new();
     private Phase _phase = Phase.Outside;
+    private bool _holdAmbiguousOutside;
+
+    /// <param name="holdAmbiguousOutside">
+    /// When true (thinking enabled), Outside text is not painted as the answer until a
+    /// think boundary is seen or the stream completes. Prevents end-tag-only models from
+    /// streaming the Thought body into the normal bubble first.
+    /// </param>
+    public EmbeddedThinkingStreamSplitter(bool holdAmbiguousOutside = false)
+    {
+        _holdAmbiguousOutside = holdAmbiguousOutside;
+    }
+
+    /// <summary>
+    /// Dedicated <c>reasoning_content</c> is already streaming; remaining content is the
+    /// answer and must pass through Outside without holding.
+    /// </summary>
+    public void AllowOutsideAsContent() => _holdAmbiguousOutside = false;
 
     public void Push(string chunk, Action<string> onContent, Action<string> onReasoning)
     {
@@ -80,6 +97,13 @@ internal sealed class EmbeddedThinkingStreamSplitter
                         return;
                     }
 
+                    if (_holdAmbiguousOutside)
+                    {
+                        // Keep the whole window until a tag arrives so Thought does not leak
+                        // into the answer bubble chunk-by-chunk.
+                        return;
+                    }
+
                     var safe = text.Length - LongestPartialTagSuffix(text);
                     if (safe > 0)
                     {
@@ -106,7 +130,13 @@ internal sealed class EmbeddedThinkingStreamSplitter
 
                     if (flush)
                     {
-                        onContent(text);
+                        // Incomplete think block (idle timeout / truncated stream): keep it on
+                        // the reasoning channel so it is not locked into the answer bubble.
+                        if (text.Length > 0)
+                        {
+                            onReasoning(text);
+                        }
+
                         _hold.Clear();
                         _phase = Phase.After;
                         return;

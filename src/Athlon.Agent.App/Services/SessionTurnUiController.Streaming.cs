@@ -321,6 +321,10 @@ public sealed partial class SessionTurnUiController
                     streaming: false,
                     browserScreenshots: BrowserScreenshotsSoFar(),
                     seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
+                // Always advance past this bubble. Seal only increments when the fold had content;
+                // without this bump, following tool folds reuse the bubble's seq and interleaving
+                // (narration → tools → narration) collapses.
+                _turnLifecycle.IncrementActivityBlock();
             }
 
             return;

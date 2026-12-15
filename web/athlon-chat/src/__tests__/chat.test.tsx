@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TimelineStore } from "../state/timelineStore";
@@ -405,7 +406,59 @@ describe("TurnActivityCard", () => {
     expect(screen.getByRole("button", { name: /Expand all/i })).toBeInTheDocument();
   });
 
-  it("consolidates multiple TURN_ACTIVITY folds within one turn into a single card", () => {
+  it("turn Expand all expands every activity fold in the same turn", () => {
+    const first: TurnActivityEntry = {
+      kind: "turnActivity",
+      key: "activity:a",
+      seq: 10,
+      editedFileCount: 0,
+      exploredFileCount: 1,
+      searchCount: 0,
+      commandCount: 0,
+      thoughtCount: 0,
+      totalAdded: 0,
+      totalRemoved: 0,
+      durationMs: 1000,
+      upsert: false,
+      turnKey: "turn:1",
+      showExpandAll: true,
+      items: [{ kind: "read", verb: "Read", detail: "a.ts", toolCallId: "t1", body: "alpha" }],
+    };
+    const second: TurnActivityEntry = {
+      ...first,
+      key: "activity:b",
+      seq: 20,
+      showExpandAll: false,
+      items: [{ kind: "read", verb: "Read", detail: "b.ts", toolCallId: "t2", body: "beta" }],
+    };
+
+    function Harness() {
+      const [cmd, setCmd] = useState<{ generation: number; expand: boolean } | undefined>();
+      return (
+        <>
+          <TurnActivityCard
+            entry={first}
+            turnExpand={cmd}
+            onToggleTurnExpand={(expand) =>
+              setCmd((prev) => ({ generation: (prev?.generation ?? 0) + 1, expand }))
+            }
+          />
+          <TurnActivityCard entry={second} turnExpand={cmd} />
+        </>
+      );
+    }
+
+    render(<Harness />);
+    expect(screen.queryByText("alpha")).not.toBeInTheDocument();
+    expect(screen.queryByText("beta")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Expand all/i })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Expand all/i }));
+    expect(screen.getByText("alpha")).toBeInTheDocument();
+    expect(screen.getByText("beta")).toBeInTheDocument();
+  });
+
+  it("keeps interleaved TURN_ACTIVITY folds and marks only the first Expand all", () => {
     const store = new TimelineStore();
     store.handleCommand(
       {
@@ -447,25 +500,29 @@ describe("TurnActivityCard", () => {
       () => {}
     );
 
-    const consolidated = consolidateTurnActivities(store.getSnapshot().entries);
-    expect(consolidated.map((e) => e.kind)).toEqual([
+    const prepared = consolidateTurnActivities(store.getSnapshot().entries);
+    expect(prepared.map((e) => e.kind)).toEqual([
       "user",
       "turnActivity",
       "assistant",
+      "turnActivity",
       "assistant",
       "user",
       "turnActivity",
     ]);
 
-    const firstTurnActivity = consolidated[1] as TurnActivityEntry;
-    expect(firstTurnActivity.items).toHaveLength(2);
-    expect(firstTurnActivity.durationMs).toBe(30000);
-    expect(firstTurnActivity.exploredFileCount).toBe(1);
-    expect(firstTurnActivity.commandCount).toBe(1);
-
-    const secondTurnActivity = consolidated[5] as TurnActivityEntry;
-    expect(secondTurnActivity.items).toHaveLength(1);
-    expect(secondTurnActivity.durationMs).toBe(5000);
+    const first = prepared[1] as TurnActivityEntry;
+    const second = prepared[3] as TurnActivityEntry;
+    const third = prepared[6] as TurnActivityEntry;
+    expect(first.showExpandAll).toBe(true);
+    expect(second.showExpandAll).toBe(false);
+    expect(first.turnKey).toBe(second.turnKey);
+    expect(first.items).toHaveLength(1);
+    expect(second.items).toHaveLength(1);
+    expect(second.durationMs).toBe(18000);
+    expect(third.showExpandAll).toBe(true);
+    expect(third.turnKey).not.toBe(first.turnKey);
+    expect(third.durationMs).toBe(5000);
   });
 });
 
