@@ -99,20 +99,22 @@ function DiffView({ text }: { text: string }) {
   if (!text) return null;
   const lines = text.split("\n");
   return (
-    <pre className="ws-diff-pre">
-      {lines.map((line, i) => {
-        let cls = "ws-diff-line";
-        if (line.startsWith("+") && !line.startsWith("+++")) cls += " is-add";
-        else if (line.startsWith("-") && !line.startsWith("---")) cls += " is-del";
-        else if (line.startsWith("@@")) cls += " is-hunk";
-        return (
-          <span key={i} className={cls}>
-            {line || " "}
-            {"\n"}
-          </span>
-        );
-      })}
-    </pre>
+    <div className="ws-diff-pane">
+      <pre className="ws-diff-pre">
+        {lines.map((line, i) => {
+          let cls = "ws-diff-line";
+          if (line.startsWith("+") && !line.startsWith("+++")) cls += " is-add";
+          else if (line.startsWith("-") && !line.startsWith("---")) cls += " is-del";
+          else if (line.startsWith("@@")) cls += " is-hunk";
+          return (
+            <span key={i} className={cls}>
+              {line || " "}
+              {"\n"}
+            </span>
+          );
+        })}
+      </pre>
+    </div>
   );
 }
 

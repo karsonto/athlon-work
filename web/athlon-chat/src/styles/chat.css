@@ -3867,13 +3867,24 @@ html[data-theme="light"] {
   color: var(--c-muted, #a1a1aa);
 }
 
-.ws-skills-list,
-.ws-changes-files {
+.ws-skills-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
   flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* File list stays compact; do not steal vertical space from the diff. */
+.ws-changes-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 1 auto;
+  max-height: 36%;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -4083,8 +4094,15 @@ html[data-theme="light"] {
   background: rgba(79, 140, 255, 0.1);
 }
 
+.ws-diff-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .ws-diff-pre {
-  margin-top: 4px;
+  margin: 0;
   padding: 8px 0;
   border-radius: 8px;
   background: var(--c-code-bg, rgba(0, 0, 0, 0.28));
@@ -4092,11 +4110,12 @@ html[data-theme="light"] {
   font-size: 11.5px;
   line-height: 1.45;
   overflow: auto;
-  max-height: min(55vh, 420px);
   white-space: pre;
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: 0;
+  height: 100%;
 }
+
 
 @keyframes composer-spin {
   from {
