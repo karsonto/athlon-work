@@ -10,16 +10,17 @@ namespace Athlon.Agent.Infrastructure.Chat;
 /// </summary>
 internal sealed class EmbeddedThinkingDialect : IChatResponseDialect
 {
+    // Angle-bracket tags as Unicode escapes so source/tools never treat them as markup.
     private static readonly string[] EndTags =
     [
         "\u003c/redacted_thinking\u003e",
-        "\u0060/think\u0060"
+        "\u003c/think\u003e"
     ];
 
     private static readonly string[] StartTags =
     [
         "\u003credacted_thinking\u003e",
-        "\u0060think\u0060"
+        "\u003cthink\u003e"
     ];
 
     private readonly OpenAiCompatibleDialect _inner = new();

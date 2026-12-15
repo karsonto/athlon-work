@@ -82,6 +82,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   );
 
   const dockRef = useRef<HTMLDivElement>(null);
+  const reasoningMenuRef = useRef<HTMLDivElement>(null);
   const reasoningTrackRef = useRef<HTMLDivElement>(null);
   const reasoningDragRef = useRef(false);
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -91,7 +92,15 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   useEffect(() => {
     if (!openMenu) return;
     const onDocClick = (e: MouseEvent) => {
-      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      // Reasoning: dismiss on any outside click (effort already persisted on change).
+      if (openMenu === "reasoning") {
+        if (reasoningMenuRef.current && !reasoningMenuRef.current.contains(target)) {
+          setOpenMenu(null);
+        }
+        return;
+      }
+      if (dockRef.current && !dockRef.current.contains(target)) {
         setOpenMenu(null);
       }
     };
@@ -473,7 +482,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   };
 
   const reasoningControl = (
-    <div className="composer-menu-anchor">
+    <div className="composer-menu-anchor" ref={reasoningMenuRef}>
       <button
         type="button"
         className={`composer-selector-btn composer-reasoning-btn${
@@ -816,11 +825,13 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               ) : null}
 
               {modeControl}
-              {reasoningControl}
               {contextMeterControl}
             </div>
 
-            <div className="composer-footer-right">{sendControls}</div>
+            <div className="composer-footer-right">
+              {reasoningControl}
+              {sendControls}
+            </div>
           </div>
 
           {selectedKnowledge.length > 0 ? (

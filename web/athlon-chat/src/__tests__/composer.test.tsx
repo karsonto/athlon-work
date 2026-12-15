@@ -139,12 +139,21 @@ describe("ComposerDock", () => {
         />
       );
 
-      fireEvent.click(screen.getByRole("button", { name: /Reasoning: High/i }));
+      const send = screen.getByRole("button", { name: /^Send$/i });
+      const reasoningBtn = screen.getByRole("button", { name: /Reasoning: High/i });
+      expect(
+        reasoningBtn.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+
+      fireEvent.click(reasoningBtn);
       const dialog = screen.getByRole("dialog", { name: "Reasoning" });
       expect(dialog).toBeInTheDocument();
       expect(within(dialog).getByRole("slider", { name: /Reasoning effort/i })).toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole("button", { name: /Max/i }));
       expect(invoke).toHaveBeenCalledWith("composer.setReasoningEffort", { effort: "max" });
+
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole("dialog", { name: "Reasoning" })).not.toBeInTheDocument();
     } finally {
       invoke.mockRestore();
     }

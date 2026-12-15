@@ -18,6 +18,19 @@ public sealed class ChatResponseDialectTests
     }
 
     [Fact]
+    public void ParseNonStreaming_PeelsQwenStyleThinkTags()
+    {
+        // SGLang / Qwen often embed CoT in content with <think>...</think>.
+        var content = "<think>plan the fix</think>\nship the answer";
+        var response = $"{{\"choices\":[{{\"message\":{{\"content\":{JsonSerializer.Serialize(content)}}}}}]}}";
+
+        var parsed = OpenAiChatResponseParser.ParseNonStreamingResponse(response);
+
+        Assert.Equal("ship the answer", parsed.Content);
+        Assert.Equal("plan the fix", parsed.ReasoningContent);
+    }
+
+    [Fact]
     public void ParseNonStreaming_PrefersDedicatedReasoningFieldOverTags()
     {
         var content = "<redacted_thinking>ignored</redacted_thinking>\nvisible";
