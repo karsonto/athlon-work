@@ -996,10 +996,16 @@ public sealed partial class SessionTurnUiController
 
             if (message.Role == MessageRole.Assistant)
             {
-                if (_streaming.ActiveAssistantBubble is not null
-                    && string.Equals(_streaming.ActiveAssistantBubble.MessageId, message.Id, StringComparison.Ordinal))
+                // ActiveAssistantBubble may already be cleared by Reset() before finalize —
+                // still rewrite the live row so peeled Content (think tags stripped) reaches the WebView.
+                var existingAssistant = _streaming.ActiveAssistantBubble is not null
+                    && string.Equals(_streaming.ActiveAssistantBubble.MessageId, message.Id, StringComparison.Ordinal)
+                        ? _streaming.ActiveAssistantBubble
+                        : Messages.FirstOrDefault(item =>
+                            string.Equals(item.MessageId, message.Id, StringComparison.Ordinal));
+                if (existingAssistant is not null)
                 {
-                    _streaming.ActiveAssistantBubble.CompleteStreamingAssistant(message);
+                    existingAssistant.CompleteStreamingAssistant(message);
                     continue;
                 }
 

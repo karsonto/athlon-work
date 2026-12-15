@@ -37,6 +37,24 @@ public sealed class EmbeddedThinkingStreamSplitterTests
     }
 
     [Fact]
+    public void Push_EndTagOnly_DoesNotPaintThinkingAsContent()
+    {
+        var splitter = new EmbeddedThinkingStreamSplitter();
+        var content = new List<string>();
+        var reasoning = new List<string>();
+
+        // Same shape as the user screenshot: thought body + </think> + answer, no open tag.
+        splitter.Push(
+            "The user is asking who I am.</think>\n你好",
+            content.Add,
+            reasoning.Add);
+        splitter.Complete(content.Add, reasoning.Add);
+
+        Assert.Equal("The user is asking who I am.", string.Concat(reasoning));
+        Assert.Equal("\n你好", string.Concat(content));
+    }
+
+    [Fact]
     public void Push_HoldsPartialStartTagAcrossChunks()
     {
         var splitter = new EmbeddedThinkingStreamSplitter();

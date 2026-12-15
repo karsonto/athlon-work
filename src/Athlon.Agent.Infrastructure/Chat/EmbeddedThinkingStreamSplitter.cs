@@ -3,10 +3,10 @@ using System.Text;
 namespace Athlon.Agent.Infrastructure.Chat;
 
 /// <summary>
-/// Routes streamed <c>delta.content</c> that opens with a think / redacted_thinking start tag
-/// into the reasoning channel until the matching end tag, then emits the remainder as answer text.
-/// Chunks that never open a think block pass through as content (final <see cref="EmbeddedThinkingDialect.Peel"/>
-/// still cleans end-tag-only shapes after the stream completes).
+/// Routes streamed <c>delta.content</c> think blocks into the reasoning channel.
+/// Supports <c>&lt;think&gt;…&lt;/think&gt;</c> and end-tag-only shapes. When the end tag
+/// arrives in the same buffered window as the thinking text, the Thought body is not
+/// emitted on the content channel; otherwise final Peel + UI finalize still strip it.
 /// </summary>
 internal sealed class EmbeddedThinkingStreamSplitter
 {
@@ -44,7 +44,9 @@ internal sealed class EmbeddedThinkingStreamSplitter
                 case Phase.Outside:
                 {
                     var start = IndexOfAny(text, EmbeddedThinkingDialect.StartTags, out var startTag);
-                    if (start >= 0)
+                    var end = IndexOfAny(text, EmbeddedThinkingDialect.EndTags, out var endTag);
+
+                    if (start >= 0 && (end < 0 || start < end))
                     {
                         if (start > 0)
                         {
@@ -56,6 +58,21 @@ internal sealed class EmbeddedThinkingStreamSplitter
                         continue;
                     }
 
+                    if (end >= 0)
+                    {
+                        // End tag without a prior start (common when reasoning_content already
+                        // carried the Thought): do not paint the leading text as the answer.
+                        var thinking = text[..end];
+                        if (thinking.Length > 0)
+                        {
+                            onReasoning(thinking);
+                        }
+
+                        _hold.Remove(0, end + endTag!.Length);
+                        _phase = Phase.After;
+                        continue;
+                    }
+
                     if (flush)
                     {
                         onContent(text);
@@ -63,7 +80,7 @@ internal sealed class EmbeddedThinkingStreamSplitter
                         return;
                     }
 
-                    var safe = text.Length - LongestPartialStartSuffix(text);
+                    var safe = text.Length - LongestPartialTagSuffix(text);
                     if (safe > 0)
                     {
                         onContent(text[..safe]);
@@ -89,7 +106,6 @@ internal sealed class EmbeddedThinkingStreamSplitter
 
                     if (flush)
                     {
-                        // Unclosed think block — surface as content so the user still sees it.
                         onContent(text);
                         _hold.Clear();
                         _phase = Phase.After;
@@ -135,15 +151,26 @@ internal sealed class EmbeddedThinkingStreamSplitter
         return best;
     }
 
-    private static int LongestPartialStartSuffix(string text) =>
-        LongestPartialSuffix(text, EmbeddedThinkingDialect.StartTags);
-
     private static int LongestPartialEndSuffix(string text) =>
         LongestPartialSuffix(text, EmbeddedThinkingDialect.EndTags);
+
+    private static int LongestPartialTagSuffix(string text)
+    {
+        var max = 0;
+        ConsiderPartial(EmbeddedThinkingDialect.StartTags, text, ref max);
+        ConsiderPartial(EmbeddedThinkingDialect.EndTags, text, ref max);
+        return max;
+    }
 
     private static int LongestPartialSuffix(string text, string[] tags)
     {
         var max = 0;
+        ConsiderPartial(tags, text, ref max);
+        return max;
+    }
+
+    private static void ConsiderPartial(string[] tags, string text, ref int max)
+    {
         foreach (var tag in tags)
         {
             var limit = Math.Min(tag.Length - 1, text.Length);
@@ -156,7 +183,5 @@ internal sealed class EmbeddedThinkingStreamSplitter
                 }
             }
         }
-
-        return max;
     }
 }

@@ -298,6 +298,21 @@ public sealed partial class SessionTurnUiController
                 string.Equals(message.MessageId, endMessageId, StringComparison.Ordinal));
             if (assistant is not null && !string.IsNullOrWhiteSpace(assistant.Content))
             {
+                // Stream tokens may still carry <think>…</think>; peel before sealing the bubble so
+                // STATIC_ASSISTANT_HTML does not lock the Thought body into the main answer.
+                var (peeledContent, peeledReasoning) =
+                    Athlon.Agent.Infrastructure.Chat.EmbeddedThinkingDialect.Peel(assistant.Content);
+                if (!string.Equals(peeledContent, assistant.Content, StringComparison.Ordinal)
+                    || (!string.IsNullOrEmpty(peeledReasoning)
+                        && string.IsNullOrWhiteSpace(assistant.ReasoningContent)))
+                {
+                    assistant.ReplaceStreamingContent(
+                        peeledContent,
+                        string.IsNullOrWhiteSpace(assistant.ReasoningContent)
+                            ? peeledReasoning
+                            : assistant.ReasoningContent);
+                }
+
                 // The reply is its own bubble; seal the fold that preceded it so the next activity
                 // starts a fresh card after this bubble.
                 SealActivitySegment();
