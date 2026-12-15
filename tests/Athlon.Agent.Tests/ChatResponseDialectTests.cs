@@ -31,7 +31,7 @@ public sealed class ChatResponseDialectTests
     }
 
     [Fact]
-    public void ParseNonStreaming_PrefersDedicatedReasoningFieldOverTags()
+    public void ParseNonStreaming_PrefersDedicatedReasoningField_ButStillPeelsTagsFromContent()
     {
         var content = "<redacted_thinking>ignored</redacted_thinking>\nvisible";
         var response =
@@ -42,7 +42,8 @@ public sealed class ChatResponseDialectTests
 
         var parsed = OpenAiChatResponseParser.ParseNonStreamingResponse(response);
 
-        Assert.Equal(content, parsed.Content);
+        // Avoid duplicating the thought body in the main assistant bubble.
+        Assert.Equal("visible", parsed.Content);
         Assert.Equal("dedicated", parsed.ReasoningContent);
     }
 

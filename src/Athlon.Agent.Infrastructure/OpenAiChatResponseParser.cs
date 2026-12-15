@@ -81,10 +81,38 @@ internal static class OpenAiChatResponseParser
         var rawBuilder = new StringBuilder();
         var fallbackBuilder = new StringBuilder();
         var toolCalls = new Dictionary<int, StreamingToolCallState>();
+        var thinkingSplitter = new EmbeddedThinkingStreamSplitter();
+        var sawDedicatedReasoningDelta = false;
         ModelUsage? usage = null;
         var sawSseData = false;
         var idleTimedOut = false;
         var idleTimeoutSeconds = Math.Max(1, settings.Model.StreamingIdleTimeoutSeconds);
+
+        async Task EmitSplitterDeltasAsync(List<string> contentDeltas, List<string> reasoningDeltas)
+        {
+            foreach (var delta in contentDeltas)
+            {
+                if (onTextDelta is not null)
+                {
+                    await onTextDelta(delta);
+                }
+            }
+
+            // When the API already streams reasoning_content, skip tag-derived reasoning
+            // so the Thought row is not duplicated.
+            if (sawDedicatedReasoningDelta)
+            {
+                return;
+            }
+
+            foreach (var delta in reasoningDeltas)
+            {
+                if (onReasoningDelta is not null)
+                {
+                    await onReasoningDelta(delta);
+                }
+            }
+        }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var reader = new StreamReader(stream);
@@ -144,20 +172,26 @@ internal static class OpenAiChatResponseParser
                     continue;
                 }
 
+                var reasoningBefore = reasoningBuilder.Length;
+                await AppendReasoningDelta(streamDialect, payload, reasoningBuilder, onReasoningDelta);
+                if (reasoningBuilder.Length > reasoningBefore)
+                {
+                    sawDedicatedReasoningDelta = true;
+                }
+
                 if (payload.TryGetProperty("content", out var token) && token.ValueKind == JsonValueKind.String)
                 {
                     var tokenText = token.GetString() ?? string.Empty;
                     if (!string.IsNullOrEmpty(tokenText))
                     {
+                        // Keep the raw wire content for end-of-stream Peel / dialect Normalize.
                         contentBuilder.Append(tokenText);
-                        if (onTextDelta is not null)
-                        {
-                            await onTextDelta(tokenText);
-                        }
+                        var contentDeltas = new List<string>();
+                        var reasoningDeltas = new List<string>();
+                        thinkingSplitter.Push(tokenText, contentDeltas.Add, reasoningDeltas.Add);
+                        await EmitSplitterDeltasAsync(contentDeltas, reasoningDeltas);
                     }
                 }
-
-                await AppendReasoningDelta(streamDialect, payload, reasoningBuilder, onReasoningDelta);
 
                 if (payload.TryGetProperty("tool_calls", out var deltaToolCalls) && deltaToolCalls.ValueKind == JsonValueKind.Array)
                 {
@@ -224,6 +258,12 @@ internal static class OpenAiChatResponseParser
         }
 
         setResponseBody(rawBuilder.ToString());
+
+        var trailingContent = new List<string>();
+        var trailingReasoning = new List<string>();
+        thinkingSplitter.Complete(trailingContent.Add, trailingReasoning.Add);
+        await EmitSplitterDeltasAsync(trailingContent, trailingReasoning);
+
         var normalizedToolCalls = toolCalls
             .OrderBy(item => item.Key)
             .Select(item =>

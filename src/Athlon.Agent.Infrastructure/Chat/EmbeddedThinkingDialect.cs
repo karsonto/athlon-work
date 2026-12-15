@@ -6,18 +6,18 @@ namespace Athlon.Agent.Infrastructure.Chat;
 /// <summary>
 /// OpenAI-compatible messages whose answer embeds thinking between provider-specific tags
 /// (e.g. redacted_thinking / think). Prefer this over <see cref="OpenAiCompatibleDialect"/>
-/// when tags are present and no dedicated reasoning field was supplied.
+/// when tags are present so content is peeled even if a dedicated reasoning field also exists.
 /// </summary>
 internal sealed class EmbeddedThinkingDialect : IChatResponseDialect
 {
     // Angle-bracket tags as Unicode escapes so source/tools never treat them as markup.
-    private static readonly string[] EndTags =
+    internal static readonly string[] EndTags =
     [
         "\u003c/redacted_thinking\u003e",
         "\u003c/think\u003e"
     ];
 
-    private static readonly string[] StartTags =
+    internal static readonly string[] StartTags =
     [
         "\u003credacted_thinking\u003e",
         "\u003cthink\u003e"
@@ -36,14 +36,9 @@ internal sealed class EmbeddedThinkingDialect : IChatResponseDialect
             return false;
         }
 
-        // Dedicated reasoning field wins; leave to the plain OpenAI dialect.
-        if (!string.IsNullOrWhiteSpace(_inner.ReadReasoning(message)))
-        {
-            return false;
-        }
-
-        var content = _inner.ReadContent(message);
-        return ContainsEndTag(content);
+        // Peel tags whenever content embeds them — even if reasoning_content is also set —
+        // otherwise the main assistant bubble keeps a duplicate of the thought body.
+        return ContainsEndTag(_inner.ReadContent(message));
     }
 
     public string ReadContent(JsonElement message) => _inner.ReadContent(message);
@@ -55,9 +50,27 @@ internal sealed class EmbeddedThinkingDialect : IChatResponseDialect
 
     public (string Content, string? Reasoning) Normalize(string content, string? reasoning)
     {
+        var (peeledContent, peeledReasoning) = Peel(content);
         if (!string.IsNullOrWhiteSpace(reasoning))
         {
-            return (content, reasoning);
+            // Dedicated field wins for ReasoningContent; still strip tags from the answer body.
+            return (peeledContent, reasoning);
+        }
+
+        return (peeledContent, peeledReasoning);
+    }
+
+    public string? ReadReasoningDelta(JsonElement payload) => _inner.ReadReasoningDelta(payload);
+
+    /// <summary>
+    /// Splits <c>…thinking…&lt;/think&gt;answer</c> (optional start tag) into answer + reasoning.
+    /// When no end tag is present, returns the original content unchanged.
+    /// </summary>
+    internal static (string Content, string? Reasoning) Peel(string content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return (content, null);
         }
 
         foreach (var endTag in EndTags)
@@ -85,9 +98,7 @@ internal sealed class EmbeddedThinkingDialect : IChatResponseDialect
         return (content, null);
     }
 
-    public string? ReadReasoningDelta(JsonElement payload) => _inner.ReadReasoningDelta(payload);
-
-    private static bool ContainsEndTag(string content)
+    internal static bool ContainsEndTag(string content)
     {
         foreach (var endTag in EndTags)
         {
