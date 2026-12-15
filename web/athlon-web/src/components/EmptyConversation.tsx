@@ -33,7 +33,7 @@ export function EmptyConversation({ onUseExample, ...composerProps }: EmptyConve
             Athlon
           </h2>
           <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-fg-muted">
-            一个想法、半截思路，或是一段粘贴 —— 剩下的交给 Athlon。
+            只需一个想法，剩下的交给 Athlon。
           </p>
         </div>
 

@@ -465,7 +465,7 @@
     <value>添加文件（支持拖拽与 Ctrl+V 粘贴）</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>一个想法、半截思路，或是一段粘贴 —— 剩下的交给 Athlon。</value>
+    <value>只需一个想法，剩下的交给 Athlon。</value>
   </data>
   <data name="Chat_ModelSetupTitle" xml:space="preserve">
     <value>尚未配置模型</value>

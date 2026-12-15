@@ -8,12 +8,14 @@
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="Opacity" Value="0.88" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
     </Style>
 
     <Style x:Key="WorkspaceTabPackIconStyle" TargetType="materialDesign:PackIcon" BasedOn="{StaticResource WorkspacePackIconStyle}">
         <Setter Property="Width" Value="14" />
         <Setter Property="Height" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
     </Style>
 
     <Style x:Key="WorkspaceCaptionPackIconStyle" TargetType="materialDesign:PackIcon">
@@ -21,6 +23,7 @@
         <Setter Property="Height" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
     </Style>
 
     <DataTemplate x:Key="WorkspaceMaximizeIconTemplate">

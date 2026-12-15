@@ -4088,8 +4088,8 @@ html[data-capture-privacy="1"] .nav-account-title {
   padding: 10px 12px 12px;
   border-radius: 14px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
-  background: color-mix(in srgb, #141418 92%, transparent);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  background: color-mix(in srgb, var(--panel, var(--chat-bg, #141418)) 92%, transparent);
+  box-shadow: 0 12px 40px var(--shadow-color, rgba(0, 0, 0, 0.45));
   backdrop-filter: blur(10px);
   color: var(--assistant-text, #e4e4e7);
   user-select: none;
@@ -4167,7 +4167,7 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .record-window-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-tint);
   color: var(--assistant-text, #e4e4e7);
 }
 
@@ -4193,7 +4193,7 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .record-window-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-tint);
 }
 
 .record-window-btn:disabled {
@@ -4222,7 +4222,7 @@ html[data-capture-privacy="1"] .nav-account-title {
 
 .record-window-error {
   font-size: 12px;
-  color: #fca5a5;
+  color: var(--danger, #fca5a5);
 }
 
 .capture-window-modal {
@@ -4233,7 +4233,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
 }
 
@@ -4244,9 +4244,10 @@ html[data-capture-privacy="1"] .nav-account-title {
   flex-direction: column;
   border-radius: 16px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  background: #1a1a1f;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  background: var(--panel, var(--chat-bg, #1a1a1f));
+  box-shadow: 0 24px 64px var(--shadow-color, rgba(0, 0, 0, 0.45));
   overflow: hidden;
+  color: var(--assistant-text, #e4e4e7);
 }
 
 .capture-window-header {
@@ -4313,21 +4314,22 @@ html[data-capture-privacy="1"] .nav-account-title {
   overflow: auto;
   border-radius: 12px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-  background: #121216;
+  background: var(--chat-bg, #121216);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .capture-window-preview.is-checker {
+  --checker-tile: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, var(--chat-bg, #1a1a1f));
   background-image:
-    linear-gradient(45deg, #2a2a30 25%, transparent 25%),
-    linear-gradient(-45deg, #2a2a30 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2a2a30 75%),
-    linear-gradient(-45deg, transparent 75%, #2a2a30 75%);
+    linear-gradient(45deg, var(--checker-tile) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker-tile) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker-tile) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker-tile) 75%);
   background-size: 18px 18px;
   background-position: 0 0, 0 9px, 9px -9px, -9px 0;
-  background-color: #1a1a1f;
+  background-color: var(--chat-bg, #1a1a1f);
 }
 
 .capture-window-stage {
@@ -4341,11 +4343,11 @@ html[data-capture-privacy="1"] .nav-account-title {
   max-width: min(860px, 70vw);
   height: auto;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 
 .capture-window-shot.has-shadow {
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 18px 48px var(--shadow-color, rgba(0, 0, 0, 0.45));
 }
 
 .capture-window-status {
@@ -4387,19 +4389,20 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .capture-window-swatch.is-selected {
-  border-color: #fff;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+  border-color: var(--assistant-text, #fff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--assistant-text, #fff) 20%, transparent);
 }
 
 .capture-window-swatch.is-checker {
+  --checker-tile: color-mix(in srgb, var(--assistant-text, #e4e4e7) 18%, var(--chat-bg, #27272a));
   background-image:
-    linear-gradient(45deg, #3f3f46 25%, transparent 25%),
-    linear-gradient(-45deg, #3f3f46 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #3f3f46 75%),
-    linear-gradient(-45deg, transparent 75%, #3f3f46 75%);
+    linear-gradient(45deg, var(--checker-tile) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker-tile) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker-tile) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker-tile) 75%);
   background-size: 10px 10px;
   background-position: 0 0, 0 5px, 5px -5px, -5px 0;
-  background-color: #27272a;
+  background-color: var(--panel-alt, var(--chat-bg, #27272a));
 }
 
 .capture-window-field {
@@ -4446,7 +4449,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   width: 36px;
   height: 20px;
   border-radius: 9999px;
-  background: #3f3f46;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 22%, transparent);
   position: relative;
   cursor: pointer;
   flex: 0 0 auto;
@@ -4462,12 +4465,12 @@ html[data-capture-privacy="1"] .nav-account-title {
   width: 16px;
   height: 16px;
   border-radius: 9999px;
-  background: #fff;
+  background: var(--panel, var(--chat-bg, #fff));
   transition: transform 120ms ease;
 }
 
 .capture-window-switch:checked {
-  background: #a1a1aa;
+  background: var(--accent, #a1a1aa);
 }
 
 .capture-window-switch:checked::after {
@@ -4517,13 +4520,13 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .capture-window-btn.is-primary {
-  background: #e4e4e7;
-  color: #18181b;
+  background: var(--assistant-text, #e4e4e7);
+  color: var(--chat-bg, #18181b);
   border-color: transparent;
 }
 
 .capture-window-btn.is-primary:hover:not(:disabled) {
-  background: #fafafa;
+  filter: brightness(1.06);
 }
 
 /* Composer more menu + Schedule a send */
@@ -4630,11 +4633,12 @@ html[data-capture-privacy="1"] .nav-account-title {
   padding: 18px;
   border-radius: 14px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
-  background: #1a1a1f;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  background: var(--panel, var(--chat-bg, #1a1a1f));
+  box-shadow: 0 18px 48px var(--shadow-color, rgba(0, 0, 0, 0.45));
   display: flex;
   flex-direction: column;
   gap: 12px;
+  color: var(--assistant-text, #e4e4e7);
 }
 
 .schedule-send-title {
@@ -4685,7 +4689,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   font-size: 13px;
   font-family: inherit;
   outline: none;
-  color-scheme: dark;
+  color-scheme: var(--color-scheme, dark);
 }
 
 .schedule-send-date-field svg {
@@ -4757,13 +4761,13 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .schedule-send-btn.is-primary {
-  background: #e4e4e7;
-  color: #18181b;
+  background: var(--assistant-text, #e4e4e7);
+  color: var(--chat-bg, #18181b);
   border-color: transparent;
 }
 
 .schedule-send-btn.is-primary:hover:not(:disabled) {
-  background: #fafafa;
+  filter: brightness(1.06);
 }
 
 
@@ -4882,7 +4886,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   align-items: center;
   justify-content: center;
   padding: 28px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
 }
 
@@ -4893,8 +4897,8 @@ html[data-capture-privacy="1"] .nav-account-title {
   grid-template-columns: 240px minmax(0, 1fr);
   border-radius: 14px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: #141416;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.5);
+  background: var(--panel, var(--chat-bg, #141416));
+  box-shadow: 0 28px 80px var(--shadow-color, rgba(0, 0, 0, 0.5));
   overflow: hidden;
   color: var(--assistant-text, #e4e4e7);
 }
@@ -4904,7 +4908,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   flex-direction: column;
   gap: 10px;
   padding: 14px 12px;
-  background: #101012;
+  background: var(--panel-alt, var(--chat-bg, #101012));
   border-right: 1px solid var(--border, rgba(255, 255, 255, 0.08));
   min-height: 0;
 }
@@ -4917,7 +4921,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--c-hover-tint);
   color: var(--c-muted, #a1a1aa);
 }
 
@@ -4959,11 +4963,11 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .settings-nav-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--c-hover-tint);
 }
 
 .settings-nav-item.is-active {
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 10%, transparent);
 }
 
 .settings-nav-item span {
@@ -4977,7 +4981,7 @@ html[data-capture-privacy="1"] .nav-account-title {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #161618;
+  background: var(--chat-bg, #161618);
 }
 
 .settings-main-header {
@@ -5024,7 +5028,7 @@ html[data-capture-privacy="1"] .nav-account-title {
 }
 
 .settings-close-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-tint);
 }
 
 .settings-main-body {
@@ -5056,8 +5060,8 @@ html[data-capture-privacy="1"] .nav-account-title {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-tint);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
   color: var(--assistant-text, #e4e4e7);
 }
 
@@ -5066,8 +5070,8 @@ html[data-capture-privacy="1"] .nav-account-title {
   height: 56px;
   border-radius: 14px;
   object-fit: contain;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--c-hover-tint);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 
 .settings-about-brand h3 {

@@ -465,7 +465,7 @@ Hold to talk</value>
     <value>Add files (drag-and-drop or Ctrl+V to paste)</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>An idea, a half-thought, a paste — Athlon takes it from there.</value>
+    <value>Just one idea — leave the rest to Athlon.</value>
   </data>
   <data name="Chat_ModelSetupTitle" xml:space="preserve">
     <value>Model not configured</value>
