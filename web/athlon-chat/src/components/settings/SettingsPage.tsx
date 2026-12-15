@@ -321,6 +321,24 @@ export function SettingsPage() {
             <Field label={t("modelName", "模型名")} value={str("modelName")} field="modelName" />
             <Field label={t("maxTokens", "Max Tokens")} value={str("modelMaxTokens")} field="modelMaxTokens" />
             <Check label={t("enableStreaming", "启用流式")} checked={bool("enableStreaming")} field="enableStreaming" />
+            <div className="native-field">
+              <label>{t("reasoningEffort", "推理强度")}</label>
+              <select
+                value={str("modelReasoningEffort") || "high"}
+                onChange={(e) => patch({ modelReasoningEffort: e.target.value })}
+              >
+                <option value="off">Off — 关闭思考</option>
+                <option value="low">Low — 轻量推理</option>
+                <option value="high">High — 深度推理</option>
+                <option value="max">Max — 最大深度</option>
+              </select>
+              <p className="native-hint">
+                {t(
+                  "reasoningEffortHint",
+                  "SGLang / DeepSeek / Qwen 会生效（含 athlon-coder 等别名）；OpenAI / Claude 等会自动忽略。"
+                )}
+              </p>
+            </div>
             <SecretField
               label="API Key"
               which="model"

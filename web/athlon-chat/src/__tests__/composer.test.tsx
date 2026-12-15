@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncExternalStore } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
 import {
   composerStore,
@@ -125,6 +125,30 @@ describe("ComposerDock", () => {
 
     expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
     expect(document.querySelector(".composer-dock.is-empty")).toBeTruthy();
+  });
+
+  it("always shows reasoning picker and sets effort", async () => {
+    const invoke = vi.spyOn(ipcClient, "invoke").mockResolvedValue({ ok: true });
+    try {
+      render(
+        <ComposerDock
+          state={makeState({
+            reasoningEffort: "high",
+            modelName: "gpt-4.1-mini",
+          })}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Reasoning: High/i }));
+      const dialog = screen.getByRole("dialog", { name: "Reasoning" });
+      expect(dialog).toBeInTheDocument();
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /Maximum reasoning depth/i })
+      );
+      expect(invoke).toHaveBeenCalledWith("composer.setReasoningEffort", { effort: "max" });
+    } finally {
+      invoke.mockRestore();
+    }
   });
 
   it("keeps composer docked after clear-context when the session still has a title", () => {

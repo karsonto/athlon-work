@@ -162,4 +162,66 @@ public sealed class OpenAiChatRequestFactoryTests
         Assert.DoesNotContain("argumentsJson", toolJson, StringComparison.Ordinal);
         Assert.Contains("\"message\"", toolJson, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void BuildPayload_DeepSeek_MapsReasoningEffort()
+    {
+        var settings = new AppSettings
+        {
+            Model = { ModelName = "deepseek-flash", ReasoningEffort = "max" }
+        };
+
+        var payload = OpenAiChatRequestFactory.BuildPayload(new AgentModelRequest([], []), settings, false);
+        Assert.Equal("max", payload["reasoning_effort"]);
+        var thinking = Assert.IsType<Dictionary<string, object?>>(payload["thinking"]);
+        Assert.Equal("enabled", thinking["type"]);
+    }
+
+    [Fact]
+    public void BuildPayload_Qwen_MapsHighToMediumAndSetsChatTemplateKwargs()
+    {
+        var settings = new AppSettings
+        {
+            Model = { ModelName = "Qwen3.8-27B", ReasoningEffort = "high" }
+        };
+
+        var payload = OpenAiChatRequestFactory.BuildPayload(new AgentModelRequest([], []), settings, false);
+        Assert.Equal(true, payload["enable_thinking"]);
+        Assert.Equal("medium", payload["reasoning_effort"]);
+        var kwargs = Assert.IsType<Dictionary<string, object?>>(payload["chat_template_kwargs"]);
+        Assert.Equal(true, kwargs["enable_thinking"]);
+        Assert.Equal("medium", kwargs["reasoning_effort"]);
+    }
+
+    [Fact]
+    public void BuildPayload_IgnoresReasoningEffort_ForUnsupportedModels()
+    {
+        var settings = new AppSettings
+        {
+            Model = { ModelName = "gpt-4.1-mini", ReasoningEffort = "max" }
+        };
+
+        var payload = OpenAiChatRequestFactory.BuildPayload(new AgentModelRequest([], []), settings, false);
+        Assert.False(payload.ContainsKey("reasoning_effort"));
+        Assert.False(payload.ContainsKey("enable_thinking"));
+        Assert.False(payload.ContainsKey("thinking"));
+    }
+
+    [Fact]
+    public void BuildPayload_AthlonCoderAlias_EmitsSglangCompatibleReasoning()
+    {
+        var settings = new AppSettings
+        {
+            Model = { ModelName = "athlon-coder", ReasoningEffort = "max" }
+        };
+
+        var payload = OpenAiChatRequestFactory.BuildPayload(new AgentModelRequest([], []), settings, false);
+        Assert.Equal("max", payload["reasoning_effort"]);
+        Assert.Equal(true, payload["enable_thinking"]);
+        var thinking = Assert.IsType<Dictionary<string, object?>>(payload["thinking"]);
+        Assert.Equal("enabled", thinking["type"]);
+        var kwargs = Assert.IsType<Dictionary<string, object?>>(payload["chat_template_kwargs"]);
+        Assert.Equal("xhigh", kwargs["reasoning_effort"]);
+    }
 }
+

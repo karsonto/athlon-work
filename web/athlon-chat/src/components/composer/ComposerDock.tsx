@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUp,
+  Ban,
   BookOpen,
   Check,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   FileText,
   Folder,
   ImagePlus,
+  Lightbulb,
   Mic,
   MoreHorizontal,
   Plus,
@@ -34,8 +36,37 @@ import { ScheduledSendBanner } from "./ScheduledSendBanner";
 const LONG_PRESS_SPEECH_MS = 400;
 const MODES = ["Agent", "Plan", "Debug", "Teams", "Ask"] as const;
 
+const REASONING_OPTIONS = [
+  {
+    id: "off",
+    label: "Off",
+    description: "Disable extended thinking",
+    Icon: Ban,
+  },
+  {
+    id: "low",
+    label: "Low",
+    description: "Quick responses with minimal reasoning",
+    Icon: Lightbulb,
+  },
+  {
+    id: "high",
+    label: "High",
+    description: "Deep reasoning for complex tasks",
+    Icon: Lightbulb,
+  },
+  {
+    id: "max",
+    label: "Max",
+    description: "Maximum reasoning depth",
+    Icon: Lightbulb,
+  },
+] as const;
+
 export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
-  const [openMenu, setOpenMenu] = useState<null | "plus" | "more" | "mode" | "context">(null);
+  const [openMenu, setOpenMenu] = useState<
+    null | "plus" | "more" | "mode" | "context" | "reasoning"
+  >(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const sidebarLabels = useSyncExternalStore(
     sidebarStore.subscribe,
@@ -412,6 +443,68 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     </div>
   ) : null;
 
+  const currentReasoning =
+    REASONING_OPTIONS.find((item) => item.id === state.reasoningEffort) ?? REASONING_OPTIONS[2];
+
+  const reasoningControl = (
+    <div className="composer-menu-anchor">
+      <button
+        type="button"
+        className={`composer-selector-btn composer-reasoning-btn${
+          state.reasoningEffort !== "off" ? " is-active" : ""
+        }`}
+        title={`Reasoning: ${currentReasoning.label}`}
+        aria-label={`Reasoning: ${currentReasoning.label}`}
+        aria-expanded={openMenu === "reasoning"}
+        onClick={() => setOpenMenu((prev) => (prev === "reasoning" ? null : "reasoning"))}
+      >
+        <Lightbulb size={13} />
+        <span className="composer-selector-label">{currentReasoning.label}</span>
+        <ChevronDown size={12} />
+      </button>
+      {openMenu === "reasoning" ? (
+        <div
+          className="composer-popover composer-reasoning-popover"
+          role="dialog"
+          aria-label="Reasoning"
+        >
+          <div className="composer-reasoning-header">
+            <div className="composer-reasoning-title">Reasoning</div>
+            <div className="composer-reasoning-subtitle">
+              Adjust the reasoning effort for models that support extended thinking.
+            </div>
+          </div>
+          {REASONING_OPTIONS.map((option) => {
+            const selected = state.reasoningEffort === option.id;
+            const Icon = option.Icon;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                className={`composer-reasoning-item${selected ? " is-selected" : ""}`}
+                onClick={() => {
+                  setOpenMenu(null);
+                  void ipcClient
+                    .invoke("composer.setReasoningEffort", { effort: option.id })
+                    .catch(() => {});
+                }}
+              >
+                <span className={`composer-reasoning-check${selected ? " is-checked" : ""}`}>
+                  {selected ? <Check size={12} strokeWidth={3} /> : null}
+                </span>
+                <Icon size={16} className="composer-reasoning-icon" />
+                <span className="composer-reasoning-copy">
+                  <span className="composer-reasoning-label">{option.label}</span>
+                  <span className="composer-reasoning-desc">{option.description}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+
   const modeControl = (
     <div className="composer-menu-anchor">
       <button
@@ -644,6 +737,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               ) : null}
 
               {modeControl}
+              {reasoningControl}
               {contextMeterControl}
             </div>
 

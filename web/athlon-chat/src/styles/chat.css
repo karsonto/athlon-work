@@ -1969,9 +1969,109 @@ html[data-theme="light"] {
 }
 
 .composer-mode-popover,
-.composer-context-popover {
+.composer-context-popover,
+.composer-reasoning-popover {
   left: auto;
   right: 0;
+}
+
+.composer-reasoning-btn.is-active {
+  color: var(--c-accent, #a78bfa);
+}
+
+.composer-reasoning-popover {
+  min-width: 300px;
+  max-width: 340px;
+  padding: 10px 8px 8px;
+  gap: 2px;
+}
+
+.composer-reasoning-header {
+  padding: 4px 10px 10px;
+}
+
+.composer-reasoning-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.composer-reasoning-subtitle {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--c-muted, #a1a1aa);
+}
+
+.composer-reasoning-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--assistant-text, #f4f4f5);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-reasoning-item:hover {
+  background: var(--c-hover-tint);
+}
+
+.composer-reasoning-item.is-selected {
+  background: color-mix(in srgb, var(--c-hover-tint) 80%, transparent);
+}
+
+.composer-reasoning-check {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  border: 1.5px solid color-mix(in srgb, var(--assistant-text, #f4f4f5) 35%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--chat-bg, #121215);
+  background: transparent;
+}
+
+.composer-reasoning-check.is-checked {
+  border-color: var(--assistant-text, #f4f4f5);
+  background: var(--assistant-text, #f4f4f5);
+}
+
+.composer-reasoning-icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--c-muted, #a1a1aa);
+}
+
+.composer-reasoning-item.is-selected .composer-reasoning-icon {
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.composer-reasoning-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.composer-reasoning-label {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.composer-reasoning-desc {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--c-muted, #a1a1aa);
 }
 
 .composer-menu-item {

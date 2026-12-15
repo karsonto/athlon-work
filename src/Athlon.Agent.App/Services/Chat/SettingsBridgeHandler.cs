@@ -232,6 +232,11 @@ public sealed class SettingsBridgeHandler : IDisposable
             s.Model.EnableStreaming = streaming;
         }
 
+        if (TryGetString(p, "modelReasoningEffort", out var reasoningEffort))
+        {
+            s.Model.ReasoningEffort = Athlon.Agent.Infrastructure.Chat.ReasoningEffortMapper.Normalize(reasoningEffort);
+        }
+
         if (TryGetString(p, "embeddingEndpoint", out var embEndpoint))
         {
             s.Knowledge.Embedding.Endpoint = embEndpoint;
@@ -504,6 +509,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             modelName = s.Model.ModelName,
             modelMaxTokens = Vm.ModelMaxTokensText,
             enableStreaming = s.Model.EnableStreaming,
+            modelReasoningEffort = Athlon.Agent.Infrastructure.Chat.ReasoningEffortMapper.Normalize(s.Model.ReasoningEffort),
             embeddingEndpoint = s.Knowledge.Embedding.Endpoint,
             embeddingModel = s.Knowledge.Embedding.Model,
             embeddingDimension = Vm.KnowledgeEmbeddingDimensionText,
@@ -683,6 +689,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             "model.modelname" or "modelname" => "modelName",
             "model.maxtokens" or "modelmaxtokens" => "modelMaxTokens",
             "model.enablestreaming" or "enablestreaming" => "enableStreaming",
+            "model.reasoningeffort" or "modelreasoningeffort" or "reasoningeffort" => "modelReasoningEffort",
             "knowledge.embedding.endpoint" or "embeddingendpoint" => "embeddingEndpoint",
             "knowledge.embedding.model" or "embeddingmodel" => "embeddingModel",
             "knowledge.embedding.dimension" or "embeddingdimension" => "embeddingDimension",

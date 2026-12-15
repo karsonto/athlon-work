@@ -332,6 +332,25 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.Register("composer.setReasoningEffort", async parameters =>
+        {
+            var effort = GetString(parameters, "effort");
+            if (string.IsNullOrWhiteSpace(effort))
+            {
+                return new { ok = false, error = "missing effort" };
+            }
+
+            _shell.Settings.Settings.Model.ReasoningEffort =
+                Athlon.Agent.Infrastructure.Chat.ReasoningEffortMapper.Normalize(effort);
+            if (_shell.Settings.SaveSettingsCommand.CanExecute(null))
+            {
+                await _shell.Settings.SaveSettingsCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
         bridge.RegisterSync("composer.selectTeam", parameters =>
         {
             var teamId = GetString(parameters, "teamId");
@@ -751,6 +770,8 @@ public sealed class ComposerBridgeHandler : IDisposable
             navigationSidebarToggleTooltip = _shell.NavigationSidebarToggleToolTip ?? string.Empty,
             localModelStatus = _shell.Sidebar.LocalModelStatus ?? string.Empty,
             modelName = _shell.Settings.Settings.Model.ModelName ?? string.Empty,
+            reasoningEffort = Athlon.Agent.Infrastructure.Chat.ReasoningEffortMapper.Normalize(
+                _shell.Settings.Settings.Model.ReasoningEffort),
             sessionUsageLine = _shell.SessionUsageLine ?? string.Empty,
             logsPath = _shell.LogsPath ?? string.Empty,
             hasChatMessages = _shell.HasChatMessages,

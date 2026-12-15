@@ -144,6 +144,8 @@ export interface ComposerStateSnapshot {
   navigationSidebarToggleTooltip: string;
   localModelStatus: string;
   modelName: string;
+  /** off | low | high | max — always shown; unsupported models ignore it in the request. */
+  reasoningEffort: string;
   sessionUsageLine: string;
   logsPath: string;
   hasChatMessages: boolean;
@@ -195,6 +197,7 @@ const DEFAULT_COMPOSER_STATE: ComposerStateSnapshot = {
   navigationSidebarToggleTooltip: "",
   localModelStatus: "",
   modelName: "",
+  reasoningEffort: "high",
   sessionUsageLine: "",
   logsPath: "",
   hasChatMessages: false,

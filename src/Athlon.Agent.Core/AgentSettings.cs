@@ -164,6 +164,12 @@ public sealed class ModelSettings
     public bool EnableStreaming { get; set; } = true;
     public int StreamingIdleTimeoutSeconds { get; set; } = 90;
 
+    /// <summary>
+    /// Extended-thinking effort for SGLang / DeepSeek / Qwen (including alias model names
+    /// such as <c>athlon-coder</c>). Values: <c>off</c>, <c>low</c>, <c>high</c>, <c>max</c>. Default <c>high</c>.
+    /// </summary>
+    public string ReasoningEffort { get; set; } = "high";
+
     [JsonPropertyName("ApiKeyCredentialName")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public string? LegacyApiKeyCredentialName { get; set; }
