@@ -1,9 +1,8 @@
 namespace Athlon.Agent.App.Navigation;
 
 /// <summary>
-/// Pages whose content is rendered inside the unified React shell WebView
-/// (chat geometry). Pages not listed keep <c>sidebarOnly</c> + WPF <c>PageHost</c>.
-/// Expand this set as each native page migrates.
+/// Pages whose content is rendered inside the unified React shell WebView.
+/// Every <see cref="AppPage"/> is hosted here after the native page migration.
 /// </summary>
 public static class ReactHostedPages
 {

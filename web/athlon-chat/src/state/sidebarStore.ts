@@ -41,10 +41,22 @@ export interface SidebarAccountInfo {
 
 export interface SidebarUpdateInfo {
   visible: boolean;
+  dialogVisible?: boolean;
   tooltip: string;
   isInstalling: boolean;
   label: string;
   installingLabel: string;
+  currentVersion?: string;
+  targetVersion?: string;
+  status?: "available" | "downloading" | "ready" | "applying" | "failed" | string;
+  progress?: number;
+  statusMessage?: string;
+  title?: string;
+  subtitle?: string;
+  skipLabel?: string;
+  laterLabel?: string;
+  restartLabel?: string;
+  productName?: string;
 }
 
 export interface SidebarLabels {
@@ -109,10 +121,22 @@ const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
   },
   update: {
     visible: false,
+    dialogVisible: false,
     tooltip: "",
     isInstalling: false,
     label: "Update",
     installingLabel: "Updating…",
+    currentVersion: "",
+    targetVersion: "",
+    status: "available",
+    progress: 0,
+    statusMessage: "",
+    title: "",
+    subtitle: "",
+    skipLabel: "",
+    laterLabel: "",
+    restartLabel: "",
+    productName: "",
   },
 };
 

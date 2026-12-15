@@ -3,9 +3,7 @@ import { useNativeSlotReporter } from "../../protocol/nativeSlot";
 import {
   ChevronDown,
   ChevronRight,
-  FileCode2,
   Folder,
-  FolderOpen,
   GitBranch,
   Globe,
   Maximize2,
@@ -22,6 +20,7 @@ import {
   type WorkspaceTreeNode,
 } from "../../state/workspaceStore";
 import { ipcClient } from "../../protocol/ipc";
+import { FileTypeIcon } from "./fileTypeIcon";
 
 function TabIcon({ kind }: { kind: string }) {
   switch (kind) {
@@ -48,7 +47,7 @@ function FileTreeBranch({
   return (
     <>
       {nodes.map((node, idx) => (
-        <div key={`${node.path || node.name}-${idx}`}>
+        <div key={`${node.path || node.name}-${idx}`} className="ws-tree-node">
           <button
             type="button"
             className="ws-tree-row"
@@ -63,25 +62,28 @@ function FileTreeBranch({
                 void ipcClient.invoke("workspace.openFile", { path: node.path }).catch(() => {});
               }
             }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (!node.path || node.isPlaceholder) return;
+              void ipcClient.invoke("workspace.openInExplorer", { path: node.path }).catch(() => {});
+            }}
           >
             {node.isDirectory ? (
               node.isExpanded ? (
-                <ChevronDown size={13} />
+                <ChevronDown size={13} className="ws-tree-chevron" />
               ) : (
-                <ChevronRight size={13} />
+                <ChevronRight size={13} className="ws-tree-chevron" />
               )
             ) : (
               <span className="ws-tree-spacer" />
             )}
-            {node.isDirectory ? (
-              node.isExpanded ? (
-                <FolderOpen size={14} />
-              ) : (
-                <Folder size={14} />
-              )
-            ) : (
-              <FileCode2 size={14} />
-            )}
+            <FileTypeIcon
+              name={node.name}
+              isDirectory={node.isDirectory}
+              isExpanded={node.isExpanded}
+              isPlaceholder={node.isPlaceholder}
+              iconKind={node.iconKind}
+            />
             <span className="ws-tree-name">{node.name}</span>
           </button>
           {node.isDirectory && node.isExpanded && node.children.length > 0 ? (
@@ -93,45 +95,337 @@ function FileTreeBranch({
   );
 }
 
-export function WorkspacePane() {
+function DiffView({ text }: { text: string }) {
+  if (!text) return null;
+  const lines = text.split("\n");
+  return (
+    <pre className="ws-diff-pre">
+      {lines.map((line, i) => {
+        let cls = "ws-diff-line";
+        if (line.startsWith("+") && !line.startsWith("+++")) cls += " is-add";
+        else if (line.startsWith("-") && !line.startsWith("---")) cls += " is-del";
+        else if (line.startsWith("@@")) cls += " is-hunk";
+        return (
+          <span key={i} className={cls}>
+            {line || " "}
+            {"\n"}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+function FilesPanel({ state }: { state: WorkspaceStateSnapshot }) {
+  if (!state.hasSessionWorkspace) {
+    return (
+      <div className="ws-empty-panel">
+        <Folder size={28} className="ws-empty-icon" />
+        <div className="ws-empty-title">{state.labels.noWorkspace ?? "No workspace"}</div>
+        <div className="ws-empty-hint">
+          {state.labels.filesEmptyHint ?? "Choose a folder to browse project files."}
+        </div>
+        <button
+          type="button"
+          className="ws-primary-btn"
+          onClick={() => void ipcClient.invoke("workspace.configure").catch(() => {})}
+        >
+          {state.labels.chooseWorkspace ?? "Choose workspace"}
+        </button>
+      </div>
+    );
+  }
+
+  if (state.files.length === 0) {
+    return <div className="nav-empty-text">No workspace files</div>;
+  }
+
+  return (
+    <div className="ws-files-panel">
+      <FileTreeBranch nodes={state.files} depth={0} />
+    </div>
+  );
+}
+
+function SkillsPanel({ state }: { state: WorkspaceStateSnapshot }) {
+  const [skillQuery, setSkillQuery] = useState("");
+  const [mcpQuery, setMcpQuery] = useState("");
+  const section = state.skillsSection === "mcp" ? "mcp" : "skills";
+
+  const filteredSkills = state.skills.filter((s) => {
+    if (state.skillFilter === "enabled" && !s.isEnabled) return false;
+    if (state.skillFilter === "disabled" && s.isEnabled) return false;
+    const q = skillQuery.trim().toLowerCase();
+    if (!q) return true;
+    return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+  });
+
+  const filteredMcp = state.mcpServers.filter((s) => {
+    const q = mcpQuery.trim().toLowerCase();
+    if (!q) return true;
+    return s.name.toLowerCase().includes(q) || s.summary.toLowerCase().includes(q);
+  });
+
+  return (
+    <div className="ws-skills-panel">
+      <div className="ws-section-tabs">
+        <button
+          type="button"
+          className={`ws-section-tab${section === "skills" ? " is-active" : ""}`}
+          onClick={() =>
+            void ipcClient.invoke("workspace.setSkillsSection", { section: "skills" }).catch(() => {})
+          }
+        >
+          {state.labels.skillsSection ?? state.labels.skills}
+        </button>
+        <button
+          type="button"
+          className={`ws-section-tab${section === "mcp" ? " is-active" : ""}`}
+          onClick={() =>
+            void ipcClient.invoke("workspace.setSkillsSection", { section: "mcp" }).catch(() => {})
+          }
+        >
+          {state.labels.mcpSection ?? "MCP"}
+        </button>
+      </div>
+
+      {section === "skills" ? (
+        <>
+          <div className="ws-filter-row">
+            {(
+              [
+                ["all", state.labels.skillFilterAll ?? "All"],
+                ["enabled", state.labels.skillFilterEnabled ?? "On"],
+                ["disabled", state.labels.skillFilterDisabled ?? "Off"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`ws-filter-chip${state.skillFilter === mode ? " is-active" : ""}`}
+                onClick={() =>
+                  void ipcClient.invoke("workspace.setSkillFilter", { mode }).catch(() => {})
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            className="ws-search-input"
+            placeholder={state.labels.filterSkills ?? "Filter skills..."}
+            value={skillQuery}
+            onChange={(e) => setSkillQuery(e.target.value)}
+          />
+          <div className="ws-skills-list">
+            {filteredSkills.length === 0 ? (
+              <div className="ws-empty-actions">
+                <div className="nav-empty-text">No skills match</div>
+                <button
+                  type="button"
+                  className="ws-link-btn"
+                  onClick={() => void ipcClient.invoke("workspace.navigateSkillHub").catch(() => {})}
+                >
+                  {state.labels.openSkillHub ?? "Open Skill Hub"}
+                </button>
+                <button
+                  type="button"
+                  className="ws-link-btn"
+                  onClick={() => void ipcClient.invoke("workspace.openSkillsFolder").catch(() => {})}
+                >
+                  {state.labels.openSkillsFolder ?? "Open skills folder"}
+                </button>
+              </div>
+            ) : (
+              filteredSkills.map((skill) => (
+                <div key={skill.name} className="ws-skill-card">
+                  <div className="ws-skill-info">
+                    <div className="ws-skill-name">{skill.name}</div>
+                    {skill.description ? (
+                      <div className="ws-skill-desc">{skill.description}</div>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={`composer-pill-btn${skill.isEnabled ? " primary" : ""}`}
+                    aria-pressed={skill.isEnabled}
+                    onClick={() =>
+                      void ipcClient
+                        .invoke("workspace.toggleSkill", { name: skill.name })
+                        .catch(() => {})
+                    }
+                  >
+                    {skill.isEnabled
+                      ? state.labels.skillOn ?? "On"
+                      : state.labels.skillOff ?? "Off"}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <input
+            type="text"
+            className="ws-search-input"
+            placeholder={state.labels.filterMcp ?? "Filter MCP servers..."}
+            value={mcpQuery}
+            onChange={(e) => setMcpQuery(e.target.value)}
+          />
+          <div className="ws-skills-list">
+            {filteredMcp.length === 0 ? (
+              <div className="nav-empty-text">No MCP servers</div>
+            ) : (
+              filteredMcp.map((server) => (
+                <div
+                  key={server.name}
+                  className={`ws-mcp-card${server.isError ? " is-error" : ""}${
+                    server.isHealthy ? " is-healthy" : ""
+                  }`}
+                >
+                  <div className="ws-skill-info">
+                    <div className="ws-skill-name">{server.name}</div>
+                    <div className="ws-skill-desc">{server.summary}</div>
+                    {server.isExpanded && server.tools.length > 0 ? (
+                      <ul className="ws-mcp-tools">
+                        {server.tools.map((t) => (
+                          <li key={t}>{t}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={`composer-pill-btn${server.enabled ? " primary" : ""}`}
+                    aria-pressed={server.enabled}
+                    onClick={() =>
+                      void ipcClient
+                        .invoke("workspace.activateMcp", { name: server.name })
+                        .catch(() => {})
+                    }
+                  >
+                    {server.enabled
+                      ? state.labels.skillOn ?? "On"
+                      : state.labels.skillOff ?? "Off"}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ChangesPanel({ state }: { state: WorkspaceStateSnapshot }) {
+  const selectedChangedFile =
+    state.changes?.files.find((f) => f.path === state.changes?.selectedPath) ||
+    state.changes?.files[0] ||
+    null;
+
+  if (!state.changes || state.changes.files.length === 0) {
+    return (
+      <div className="ws-empty-panel">
+        <GitBranch size={28} className="ws-empty-icon" />
+        <div className="ws-empty-title">{state.labels.noChanges ?? "No file changes"}</div>
+        <div className="ws-empty-hint">
+          {state.labels.noChangesHint ?? "Changes from the latest turn will appear here."}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ws-changes-panel">
+      <div className="ws-changes-header">
+        <span>{state.changes.headline}</span>
+        <span className="ws-changes-stats">
+          <span className="diff-add">{state.changes.addedText}</span>{" "}
+          <span className="diff-del">{state.changes.removedText}</span>
+        </span>
+      </div>
+      <div className="ws-changes-files">
+        {state.changes.files.map((f) => (
+          <button
+            key={f.path}
+            type="button"
+            className={`ws-change-row${selectedChangedFile?.path === f.path ? " is-active" : ""}`}
+            onClick={() =>
+              void ipcClient.invoke("workspace.selectChangedFile", { path: f.path }).catch(() => {})
+            }
+          >
+            <span className="ws-change-path">{f.path}</span>
+            <span className="ws-changes-stats">
+              +{f.added} -{f.removed}
+            </span>
+          </button>
+        ))}
+      </div>
+      {selectedChangedFile ? <DiffView text={selectedChangedFile.diffText} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Workspace panels for Files / Skills / Changes.
+ * Production host passes contentOnly — WPF owns tab chrome; do not render a second tab strip.
+ */
+export function WorkspacePane({ contentOnly = false }: { contentOnly?: boolean } = {}) {
   const state = useSyncExternalStore(
     workspaceStore.subscribe,
     workspaceStore.getSnapshot,
     workspaceStore.getSnapshot
   );
   const [addOpen, setAddOpen] = useState(false);
-  const [skillQuery, setSkillQuery] = useState("");
   const nativeSlotRef = useRef<HTMLDivElement>(null);
-  // A native Browser/Terminal host covers the slot; hide it while the add-tab menu is open so
-  // the menu (drawn by the page) is not hidden underneath it.
-  useNativeSlotReporter(nativeSlotRef, state.isNativeHosted && !addOpen);
+  const hideChrome = contentOnly || state.contentOnly;
+  useNativeSlotReporter(nativeSlotRef, state.isNativeHosted && !addOpen && !hideChrome);
 
   useEffect(() => {
+    // mergeSnapshot — never bump version with Date.now() or host expand patches are ignored.
     void ipcClient
       .invoke<Partial<WorkspaceStateSnapshot>>("workspace.getState")
       .then((snap) => {
         if (snap && typeof snap === "object") {
-          workspaceStore.applyPatch(1, snap);
+          workspaceStore.mergeSnapshot({
+            ...snap,
+            ...(contentOnly ? { contentOnly: true } : {}),
+          });
+        } else if (contentOnly) {
+          workspaceStore.mergeSnapshot({ contentOnly: true });
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        if (contentOnly) {
+          workspaceStore.mergeSnapshot({ contentOnly: true });
+        }
+      });
+  }, [contentOnly]);
 
   const openKind = (kind: string) => {
     setAddOpen(false);
     void ipcClient.invoke("workspace.openTab", { kind }).catch(() => {});
   };
 
-  const filteredSkills = state.skills.filter((s) => {
-    const q = skillQuery.trim().toLowerCase();
-    if (!q) return true;
-    return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
-  });
+  // WPF-hosted content-only: no tab chrome; nothing to paint for empty / native tabs.
+  if (hideChrome) {
+    if (state.isEmpty || state.isNativeHosted) {
+      return <div className="ws-pane ws-pane-content-only" />;
+    }
 
-  const selectedChangedFile =
-    state.changes?.files.find((f) => f.path === state.changes?.selectedPath) ||
-    state.changes?.files[0] ||
-    null;
+    return (
+      <div className="ws-pane ws-pane-content-only">
+        <div className="ws-content">
+          {state.activeTabKind === "files" ? <FilesPanel state={state} /> : null}
+          {state.activeTabKind === "skills" ? <SkillsPanel state={state} /> : null}
+          {state.activeTabKind === "changes" ? <ChangesPanel state={state} /> : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`ws-pane${state.isNativeHosted ? " is-header-only" : ""}`}>
@@ -242,11 +536,7 @@ export function WorkspacePane() {
                 <Globe size={18} />
                 <span>{state.labels.browser}</span>
               </button>
-              <button
-                type="button"
-                className="ws-launcher-card"
-                onClick={() => openKind("terminal")}
-              >
+              <button type="button" className="ws-launcher-card" onClick={() => openKind("terminal")}>
                 <Terminal size={18} />
                 <span>{state.labels.terminal}</span>
               </button>
@@ -268,86 +558,11 @@ export function WorkspacePane() {
               </button>
             </div>
           ) : state.activeTabKind === "files" ? (
-            <div className="ws-files-panel">
-              {state.files.length === 0 ? (
-                <div className="nav-empty-text">No workspace files</div>
-              ) : (
-                <FileTreeBranch nodes={state.files} depth={0} />
-              )}
-            </div>
+            <FilesPanel state={state} />
           ) : state.activeTabKind === "skills" ? (
-            <div className="ws-skills-panel">
-              <input
-                type="text"
-                className="ws-search-input"
-                placeholder="Filter skills..."
-                value={skillQuery}
-                onChange={(e) => setSkillQuery(e.target.value)}
-              />
-              <div className="ws-skills-list">
-                {filteredSkills.map((skill) => (
-                  <div key={skill.name} className="ws-skill-card">
-                    <div className="ws-skill-info">
-                      <div className="ws-skill-name">{skill.name}</div>
-                      {skill.description ? (
-                        <div className="ws-skill-desc">{skill.description}</div>
-                      ) : null}
-                    </div>
-                    <button
-                      type="button"
-                      className={`composer-pill-btn${skill.isEnabled ? " primary" : ""}`}
-                      onClick={() =>
-                        void ipcClient
-                          .invoke("workspace.toggleSkill", { name: skill.name })
-                          .catch(() => {})
-                      }
-                    >
-                      {skill.isEnabled ? "On" : "Off"}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <SkillsPanel state={state} />
           ) : state.activeTabKind === "changes" ? (
-            <div className="ws-changes-panel">
-              {state.changes && state.changes.files.length > 0 ? (
-                <>
-                  <div className="ws-changes-header">
-                    <span>{state.changes.headline}</span>
-                    <span className="ws-changes-stats">
-                      <span className="diff-add">{state.changes.addedText}</span>{" "}
-                      <span className="diff-del">{state.changes.removedText}</span>
-                    </span>
-                  </div>
-                  <div className="ws-changes-files">
-                    {state.changes.files.map((f) => (
-                      <button
-                        key={f.path}
-                        type="button"
-                        className={`ws-change-row${
-                          selectedChangedFile?.path === f.path ? " is-active" : ""
-                        }`}
-                        onClick={() =>
-                          void ipcClient
-                            .invoke("workspace.selectChangedFile", { path: f.path })
-                            .catch(() => {})
-                        }
-                      >
-                        <span className="ws-change-path">{f.path}</span>
-                        <span className="ws-changes-stats">
-                          +{f.added} -{f.removed}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  {selectedChangedFile?.diffText ? (
-                    <pre className="ws-diff-pre">{selectedChangedFile.diffText}</pre>
-                  ) : null}
-                </>
-              ) : (
-                <div className="nav-empty-text">No file changes in this turn</div>
-              )}
-            </div>
+            <ChangesPanel state={state} />
           ) : null}
         </div>
       ) : null}

@@ -1,6 +1,6 @@
-import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
+import { useEscapeClose } from "@athlon/shared";
 
 interface ModalProps {
   open: boolean;
@@ -12,14 +12,7 @@ interface ModalProps {
 }
 
 export function Modal({ open, title, onClose, children, footer, wide }: ModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, open]);
+  useEscapeClose(open, onClose);
 
   if (!open) return null;
 

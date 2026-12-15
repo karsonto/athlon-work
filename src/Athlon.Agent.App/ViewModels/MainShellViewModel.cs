@@ -14,6 +14,7 @@ using Athlon.Agent.Core.Memory;
 using Athlon.Agent.Core.Plan;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 using Athlon.Agent.Core.Sso;
+using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.App.Services.Diagnostics;
@@ -26,10 +27,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 
-using System.Windows.Controls;
 using System.Windows.Media;
 using Athlon.Agent.App.Localization;
-using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.Windows;
 using Athlon.Agent.Infrastructure.Ssh;
@@ -61,7 +60,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private readonly SessionNavigationStore _sessionNavigation;
     private readonly WorkspaceSessionBridge _workspaceBridge = new();
     private readonly ISessionUsageAccumulator _sessionUsageAccumulator;
-    private readonly PageViewFactory _pageViewFactory;
     private readonly ITaskListChangedNotifier _taskListChangedNotifier;
     private readonly ISessionTaskListStore _taskListStore;
     private readonly ISessionPlanArtifactsClearer _planArtifactsClearer;
@@ -135,7 +133,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         ISessionPlanArtifactsClearer planArtifactsClearer,
         PlanSurfaceCoordinator planSurface,
         SshWorkspaceCoordinator sshWorkspace,
-        PageViewFactory pageViewFactory,
         ChatPageViewModel chatPage,
         TeamsPageViewModel teamsPageVm,
         SkillHubViewModel skillHubVm,
@@ -167,7 +164,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _sessionHistory = sessionHistory;
         _sessionNavigation = sessionNavigation;
         _sessionUsageAccumulator = sessionUsageAccumulator;
-        _pageViewFactory = pageViewFactory;
         _taskListChangedNotifier = taskListChangedNotifier;
         _taskListStore = taskListStore;
         _planArtifactsClearer = planArtifactsClearer;
@@ -329,7 +325,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         AppThemeManager.ThemeChanged += OnAppThemeChanged;
         AppCultureManager.CultureChanged += OnCultureChanged;
         RefreshLocalizedStrings();
-        CurrentPageView = _pageViewFactory.GetOrCreate(CurrentPage);
         AttachCommandFaultWatchers(commandFaultWatcher);
         _ = InitializeAsync();
     }
@@ -795,9 +790,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private AppPage currentPage = AppPage.Chat;
 
     [ObservableProperty]
-    private UserControl? currentPageView;
-
-    [ObservableProperty]
     private string currentSessionTitle = "New Chat";
 
     [ObservableProperty]
@@ -1074,11 +1066,18 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _workspaceBridge.Dispose();
         try
         {
-            await _sshWorkspace.DisconnectAllAsync(cancellationToken).ConfigureAwait(false);
+            var disconnect = _sshWorkspace.DisconnectAllAsync(cancellationToken);
+            var finished = await Task
+                .WhenAny(disconnect, Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken))
+                .ConfigureAwait(false);
+            if (ReferenceEquals(finished, disconnect))
+            {
+                await disconnect.ConfigureAwait(false);
+            }
         }
         catch
         {
-            // ignore disconnect errors during shutdown
+            // ignore disconnect errors / timeouts during shutdown
         }
 
         await _shutdownService.ShutdownAsync(progress, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -1156,7 +1155,6 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             _pageBeforeCurrent = oldValue;
         }
 
-        CurrentPageView = _pageViewFactory.GetOrCreate(newValue);
         _navigation.HandlePageChanged(
             newValue.ToPageKey(),
             Settings,

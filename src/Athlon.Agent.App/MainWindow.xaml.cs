@@ -19,7 +19,6 @@ public partial class MainWindow : Window
     private readonly MainShellViewModel _viewModel;
     private readonly ChatTtsController _chatTtsController;
     private readonly MainWindowShutdownCoordinator _shutdownCoordinator;
-    private readonly PageViewFactory _pageViewFactory;
     private readonly Services.ComputerUse.ComputerUseOverlayRegistry _computerUseOverlayRegistry;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink;
     private readonly IAgentRunContextAccessor _runContextAccessor;
@@ -44,7 +43,6 @@ public partial class MainWindow : Window
     public MainWindow(
         MainShellViewModel viewModel,
         ClipboardImageAttachmentReader clipboardImageReader,
-        PageViewFactory pageViewFactory,
         MainWindowShutdownCoordinator shutdownCoordinator,
         Services.ComputerUse.ComputerUseOverlayRegistry computerUseOverlayRegistry,
         IAgentRunContextAccessor runContextAccessor,
@@ -58,7 +56,6 @@ public partial class MainWindow : Window
         Behaviors.MaximizedWindowWorkArea.Attach(this);
         _viewModel = viewModel;
         _chatTtsController = chatTtsController;
-        _pageViewFactory = pageViewFactory;
         _shutdownCoordinator = shutdownCoordinator;
         _computerUseOverlayRegistry = computerUseOverlayRegistry;
         _runContextAccessor = runContextAccessor;
@@ -101,12 +98,17 @@ public partial class MainWindow : Window
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
             Dispatcher);
+
+        var workspaceWeb = WorkspacePaneHost.ReactHost;
+        workspaceWeb.ShellViewMode = "workspace";
+        workspaceWeb.ShellReady += OnWorkspaceShellReady;
         _workspaceBridge = new WorkspaceBridgeHandler(
-            UnifiedShellWebView.Bridge,
-            UnifiedShellWebView.PostRawJsonAsync,
-            () => UnifiedShellWebView.IsShellInitialized,
+            workspaceWeb.Bridge,
+            workspaceWeb.PostRawJsonAsync,
+            () => workspaceWeb.IsShellInitialized,
             _viewModel,
             Dispatcher);
+
         _layoutBridge = new ShellLayoutBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,
@@ -158,14 +160,17 @@ public partial class MainWindow : Window
     private void OnUnifiedShellReady(object? sender, EventArgs e)
     {
         _sidebarBridge?.SchedulePushState();
-        _workspaceBridge?.SchedulePushState();
         _layoutBridge?.SchedulePushState();
         _editorBridge?.SchedulePushState();
         _skillHubBridge?.SchedulePushState();
         _settingsBridge?.SchedulePushState();
         _knowledgeBridge?.SchedulePushState();
         _teamsBridge?.SchedulePushState();
+    }
 
+    private void OnWorkspaceShellReady(object? sender, EventArgs e)
+    {
+        _workspaceBridge?.SchedulePushState();
     }
 
     private void SyncHostPageMode()
@@ -174,9 +179,6 @@ public partial class MainWindow : Window
         var reactHosted = ReactHostedPages.Contains(page);
         if (reactHosted)
         {
-            MainWorkspaceCard.Visibility = Visibility.Collapsed;
-            NativePageSidebarSplitter.Visibility = Visibility.Collapsed;
-            NavigationSidebarCollapsedRail.Visibility = Visibility.Collapsed;
             NavigationSidebarColumn.MinWidth = 0;
             NavigationSidebarColumn.MaxWidth = MainShellViewModel.NavigationSidebarMaxWidth;
             NavigationSidebarColumn.Width = new GridLength(0);
@@ -232,51 +234,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Still-WPF pages: React sidebar in column 0, WPF page in column 1, hide workspace.
+        // All AppPage values are React-hosted; keep a safe fallback that mirrors Chat layout.
+        UnifiedShellWebView.Visibility = Visibility.Visible;
+        NavigationSidebarColumn.MinWidth = 0;
+        NavigationSidebarColumn.Width = new GridLength(0);
+        Grid.SetColumn(UnifiedShellWebView, 1);
+        Grid.SetColumnSpan(UnifiedShellWebView, 1);
         ContextSidebarPanel.Visibility = Visibility.Collapsed;
         ContextSidebarSplitter.Visibility = Visibility.Collapsed;
         ContextSidebarCollapsedRail.Visibility = Visibility.Collapsed;
         ContextSidebarColumn.MinWidth = 0;
-        ContextSidebarColumn.MaxWidth = MainShellViewModel.ContextSidebarMaxWidth;
         ContextSidebarColumn.Width = new GridLength(0);
         MainContentColumn.MinWidth = 0;
         MainContentColumn.Width = new GridLength(1, GridUnitType.Star);
-
-        UnifiedShellWebView.Visibility = Visibility.Visible;
-        Grid.SetColumn(UnifiedShellWebView, 0);
-        Grid.SetColumnSpan(UnifiedShellWebView, 1);
-        var sidebarVisible = _viewModel.IsNavigationSidebarVisible;
-        NavigationSidebarColumn.MinWidth = sidebarVisible
-            ? MainShellViewModel.NavigationSidebarMinWidth
-            : 0;
-        NavigationSidebarColumn.MaxWidth = MainShellViewModel.NavigationSidebarMaxWidth;
-        NavigationSidebarColumn.Width = sidebarVisible
-            ? new GridLength(_viewModel.NavigationSidebarWidth)
-            : new GridLength(0);
-        MainWorkspaceCard.Visibility = Visibility.Visible;
-        NativePageSidebarSplitter.Visibility = sidebarVisible
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        NavigationSidebarCollapsedRail.Visibility = sidebarVisible
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-    }
-
-    private void NativePageSidebarSplitter_OnDragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        if (ReactHostedPages.Contains(_viewModel.CurrentPage) || !_viewModel.IsNavigationSidebarVisible)
-        {
-            return;
-        }
-
-        var width = NavigationSidebarColumn.ActualWidth;
-        if (width < MainShellViewModel.NavigationSidebarMinWidth)
-        {
-            return;
-        }
-
-        _viewModel.UpdateNavigationSidebarWidth(width);
-        _ = _viewModel.PersistUiLayoutForSidebarAsync();
     }
 
     private void ContextSidebarSplitter_OnDragCompleted(object sender, DragCompletedEventArgs e)
@@ -367,6 +337,7 @@ public partial class MainWindow : Window
         UnifiedShellWebView.InitializationFailed -= OnChatWebViewInitializationFailed;
         UnifiedShellWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
         UnifiedShellWebView.ShellReady -= OnUnifiedShellReady;
+        WorkspacePaneHost.ReactHost.ShellReady -= OnWorkspaceShellReady;
 
         _layoutBridge?.Dispose();
         _layoutBridge = null;
@@ -415,7 +386,6 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MainShellViewModel.CurrentPage)
-            or nameof(MainShellViewModel.CurrentPageView)
             or nameof(MainShellViewModel.IsNavigationSidebarVisible)
             or nameof(MainShellViewModel.NavigationSidebarWidth)
             or nameof(MainShellViewModel.IsContextSidebarVisible)

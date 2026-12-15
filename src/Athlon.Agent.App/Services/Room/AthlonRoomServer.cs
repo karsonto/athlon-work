@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Sso;
+using Athlon.Agent.Infrastructure.Chat;
 using Athlon.Agent.Skills;
 using Microsoft.Extensions.Logging;
 
@@ -560,8 +561,10 @@ public sealed class AthlonRoomServer : IAsyncDisposable
         _loop = null;
         if (loop is not null)
         {
+            // Keep the join short: AcceptTcpClientAsync usually unwinds as soon as
+            // Cancel/Stop run; hanging sockets should not delay app exit.
             await BestEffort.IgnoreAsync(
-                () => Task.WhenAny(loop, Task.Delay(2000)),
+                () => Task.WhenAny(loop, Task.Delay(300)),
                 reason: "room listener join").ConfigureAwait(false);
         }
     }
@@ -2161,9 +2164,10 @@ public sealed class AthlonRoomServer : IAsyncDisposable
                 toolAllowList = profile.ToolAllowList,
                 skillNames = profile.SkillNames,
                 mcpServerNames = profile.McpServerNames,
-                reasoningEffort = string.IsNullOrWhiteSpace(profile.ReasoningEffort)
-                    ? _settings.Model.ReasoningEffort
-                    : profile.ReasoningEffort
+                reasoningEffort = ReasoningEffortMapper.Normalize(
+                    string.IsNullOrWhiteSpace(profile.ReasoningEffort)
+                        ? _settings.Model.ReasoningEffort
+                        : profile.ReasoningEffort)
             },
             catalog = new
             {
@@ -2221,10 +2225,7 @@ public sealed class AthlonRoomServer : IAsyncDisposable
             if (root.TryGetProperty("reasoningEffort", out var effortEl)
                 && effortEl.ValueKind == JsonValueKind.String)
             {
-                var effort = effortEl.GetString()?.Trim().ToLowerInvariant();
-                profile.ReasoningEffort = effort is "off" or "low" or "high" or "max"
-                    ? effort
-                    : profile.ReasoningEffort;
+                profile.ReasoningEffort = ReasoningEffortMapper.Normalize(effortEl.GetString());
             }
 
             if (!profile.ToolAllowList.Any(t => string.Equals(t, "room_share_file", StringComparison.OrdinalIgnoreCase)))

@@ -14,6 +14,7 @@ import csharp from "highlight.js/lib/languages/csharp";
 import bash from "highlight.js/lib/languages/bash";
 import type { Components } from "react-markdown";
 import { Check, Copy, Eye } from "lucide-react";
+import { copyTextToClipboard, extractMarkdownLanguage } from "@athlon/shared";
 
 hljs.registerLanguage("javascript", javascript);
 hljs.registerLanguage("js", javascript);
@@ -40,33 +41,6 @@ interface MarkdownContentProps {
   onPreviewHtml?: (code: string) => void;
 }
 
-async function copyTextToClipboard(text: string) {
-  if (navigator.clipboard?.writeText && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "0";
-  textarea.style.left = "0";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  const success = document.execCommand("copy");
-  document.body.removeChild(textarea);
-  if (!success) {
-    throw new Error("Clipboard copy command failed");
-  }
-}
-
-function extractLanguage(className?: string) {
-  return className?.replace("language-", "").trim() || "";
-}
-
 function InlineCode({ children }: { children?: React.ReactNode }) {
   return (
     <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.9em] text-slate-800 dark:bg-zinc-800 dark:text-zinc-100">
@@ -88,7 +62,7 @@ export function MarkdownContent({ content, onPreviewHtml }: MarkdownContentProps
     () => ({
       code({ className, children, node, ...props }) {
         const rawCode = String(children ?? "").replace(/\n$/, "");
-        const language = extractLanguage(className);
+        const language = extractMarkdownLanguage(className);
         const canPreviewHtml = language === "html" || language === "htm";
         const blockId =
           node?.position?.start.offset !== undefined

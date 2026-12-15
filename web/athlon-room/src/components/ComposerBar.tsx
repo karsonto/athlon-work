@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Paperclip, Send, Smile, X } from "lucide-react";
-import type { PendingFile, ReasoningEffort, RoomPresenceMember } from "../types";
+import type { PendingFile, RoomPresenceMember } from "../types";
 import { formatBytes } from "../lib/api";
 import {
   agentMentionMatches,
@@ -11,29 +11,12 @@ import {
 } from "../lib/mentions";
 import { AthlonIcon } from "./AthlonIcon";
 
-const REASONING_OPTIONS = [
-  { id: "off" as const, label: "Off", description: "不扩展思考" },
-  { id: "low" as const, label: "Low", description: "少量思考" },
-  { id: "high" as const, label: "High", description: "深度推理" },
-  { id: "max" as const, label: "Max", description: "最大深度" },
-];
-
-const REASONING_SLIDER_LEVELS = [...REASONING_OPTIONS].reverse();
-
-function reasoningEffortIndex(effort: string): number {
-  const index = REASONING_OPTIONS.findIndex((item) => item.id === effort);
-  return index >= 0 ? index : 2;
-}
-
 interface ComposerBarProps {
   draft: string;
   pending: PendingFile[];
   sending: boolean;
   members?: RoomPresenceMember[];
   selfSenderId?: string;
-  /** Host-only reasoning effort for @agent turns. */
-  reasoningEffort?: ReasoningEffort | string;
-  onReasoningEffortChange?: (effort: ReasoningEffort) => void;
   onDraftChange: (v: string) => void;
   onSend: () => void;
   onPickFiles: (files: FileList | File[] | null) => void;
@@ -110,8 +93,6 @@ export function ComposerBar({
   sending,
   members = [],
   selfSenderId = "",
-  reasoningEffort = "high",
-  onReasoningEffortChange,
   onDraftChange,
   onSend,
   onPickFiles,
@@ -120,17 +101,11 @@ export function ComposerBar({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
   const mentionRef = useRef<HTMLDivElement>(null);
-  const reasoningRef = useRef<HTMLDivElement>(null);
   const [caret, setCaret] = useState(0);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [reasoningOpen, setReasoningOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const pendingCaretRef = useRef<number | null>(null);
-  const currentReasoning =
-    REASONING_OPTIONS.find((item) => item.id === reasoningEffort) ?? REASONING_OPTIONS[2];
-  const reasoningIndex = reasoningEffortIndex(currentReasoning.id);
-  const reasoningPct = (reasoningIndex / (REASONING_OPTIONS.length - 1)) * 100;
 
   const mention = findMentionAtCaret(draft, caret);
   const people = useMemo(
@@ -173,29 +148,6 @@ export function ComposerBar({
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [emojiOpen]);
-
-  useEffect(() => {
-    if (!reasoningOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (reasoningRef.current && !reasoningRef.current.contains(e.target as Node)) {
-        setReasoningOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [reasoningOpen]);
-
-  const pickReasoningFromClientY = (clientY: number, el: HTMLElement) => {
-    const rect = el.getBoundingClientRect();
-    const t = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
-    // Top = Max, bottom = Off (visual order).
-    const visualIndex = Math.max(
-      0,
-      Math.min(REASONING_SLIDER_LEVELS.length - 1, Math.round(t * (REASONING_SLIDER_LEVELS.length - 1))),
-    );
-    const next = REASONING_SLIDER_LEVELS[visualIndex];
-    if (next) onReasoningEffortChange?.(next.id);
-  };
 
   useEffect(() => {
     if (!showMention) return;
@@ -483,99 +435,6 @@ export function ComposerBar({
               }
             }}
           />
-          {onReasoningEffortChange ? (
-            <div className="relative mb-0.5" ref={reasoningRef}>
-              <button
-                type="button"
-                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
-                  reasoningOpen || currentReasoning.id !== "off"
-                    ? "bg-orange-500/15 text-orange-600 dark:text-orange-300"
-                    : "text-slate-500 hover:bg-white hover:text-orange-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-orange-300"
-                }`}
-                onClick={() => {
-                  setReasoningOpen((v) => !v);
-                  setEmojiOpen(false);
-                  setMentionOpen(false);
-                }}
-                aria-label={`Reasoning: ${currentReasoning.label}`}
-                title={`Reasoning: ${currentReasoning.label}`}
-                disabled={sending}
-              >
-                {currentReasoning.label}
-              </button>
-              {reasoningOpen ? (
-                <div
-                  className="absolute right-0 bottom-full z-30 mb-2 w-44 rounded-2xl border border-orange-200/80 bg-white p-3 shadow-lg dark:border-orange-500/30 dark:bg-[#27272a]"
-                  role="dialog"
-                  aria-label="Reasoning"
-                >
-                  <div className="mb-2">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">Reasoning</div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                      {currentReasoning.description}
-                    </div>
-                  </div>
-                  <div className="flex items-stretch gap-3">
-                    <div
-                      className="relative flex h-36 w-7 cursor-pointer items-stretch justify-center"
-                      role="slider"
-                      aria-label="Reasoning effort"
-                      aria-valuemin={0}
-                      aria-valuemax={REASONING_OPTIONS.length - 1}
-                      aria-valuenow={reasoningIndex}
-                      tabIndex={0}
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        const el = e.currentTarget;
-                        pickReasoningFromClientY(e.clientY, el);
-                        const move = (ev: PointerEvent) => pickReasoningFromClientY(ev.clientY, el);
-                        const up = () => {
-                          window.removeEventListener("pointermove", move);
-                          window.removeEventListener("pointerup", up);
-                        };
-                        window.addEventListener("pointermove", move);
-                        window.addEventListener("pointerup", up);
-                      }}
-                    >
-                      <div className="relative h-full w-1.5 rounded-full bg-slate-200 dark:bg-zinc-700">
-                        <div
-                          className="absolute right-0 bottom-0 left-0 rounded-full bg-orange-500"
-                          style={{ height: `${reasoningPct}%` }}
-                        />
-                        <div
-                          className="absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-orange-500 bg-white shadow"
-                          style={{ bottom: `calc(${reasoningPct}% - 7px)` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex flex-1 flex-col justify-between py-0.5">
-                      {REASONING_SLIDER_LEVELS.map((option) => {
-                        const selected = option.id === currentReasoning.id;
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            className={`rounded-lg px-2 py-1 text-left transition ${
-                              selected
-                                ? "bg-orange-500/15 text-orange-700 dark:text-orange-200"
-                                : "text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                            }`}
-                            onClick={() => {
-                              onReasoningEffortChange(option.id);
-                              setReasoningOpen(false);
-                            }}
-                          >
-                            <div className="text-xs font-semibold">{option.label}</div>
-                            <div className="text-[10px] opacity-70">{option.description}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
           <button
             type="button"
             className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-600 text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-40"

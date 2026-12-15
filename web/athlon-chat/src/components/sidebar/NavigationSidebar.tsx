@@ -410,7 +410,7 @@ export function NavigationSidebar() {
             className={`nav-update-pill${state.update.isInstalling ? " is-installing" : ""}`}
             title={state.update.tooltip || state.update.label}
             disabled={state.update.isInstalling}
-            onClick={() => call("sidebar.installUpdate")}
+            onClick={() => call("sidebar.openUpdateDialog")}
           >
             <ArrowUpCircle size={13} />
             <span>

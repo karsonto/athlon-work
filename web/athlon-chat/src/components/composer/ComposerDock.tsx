@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUp,
   BookOpen,
@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useReasoningSlider, type ReasoningEffort } from "@athlon/shared";
 import { type ComposerStateSnapshot, composerStore } from "../../state/composerStore";
 import { scheduledSendStore } from "../../state/scheduledSendStore";
 import { sidebarStore } from "../../state/sidebarStore";
@@ -35,41 +36,6 @@ import { ScheduledSendBanner } from "./ScheduledSendBanner";
 const LONG_PRESS_SPEECH_MS = 400;
 const MODES = ["Agent", "Plan", "Debug", "Teams", "Ask"] as const;
 
-const REASONING_OPTIONS = [
-  {
-    id: "off",
-    label: "Off",
-    description: "No extended thinking",
-  },
-  {
-    id: "low",
-    label: "Low",
-    description: "Minimal thinking",
-  },
-  {
-    id: "high",
-    label: "High",
-    description: "Deep reasoning",
-  },
-  {
-    id: "max",
-    label: "Max",
-    description: "Maximum depth",
-  },
-] as const;
-
-/** Visual order: Max at top → Off at bottom. */
-const REASONING_SLIDER_LEVELS = [...REASONING_OPTIONS].reverse();
-
-function reasoningEffortIndex(effort: string): number {
-  const index = REASONING_OPTIONS.findIndex((item) => item.id === effort);
-  return index >= 0 ? index : 2;
-}
-
-function setReasoningEffort(effort: string) {
-  void ipcClient.invoke("composer.setReasoningEffort", { effort }).catch(() => {});
-}
-
 export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   const [openMenu, setOpenMenu] = useState<
     null | "plus" | "more" | "mode" | "context" | "reasoning"
@@ -88,6 +54,21 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speechTriggeredRef = useRef(false);
   const sendPressActiveRef = useRef(false);
+
+  const persistReasoningEffort = useCallback((effort: ReasoningEffort) => {
+    void ipcClient.invoke("composer.setReasoningEffort", { effort }).catch(() => {});
+  }, []);
+
+  const {
+    current: currentReasoning,
+    index: reasoningIndex,
+    pct: reasoningPct,
+    levels: reasoningLevels,
+    options: reasoningOptions,
+    pickFromClientY,
+    onTrackKeyDown,
+    select: selectReasoning,
+  } = useReasoningSlider(state.reasoningEffort, persistReasoningEffort);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -461,24 +442,10 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
     </div>
   ) : null;
 
-  const currentReasoning =
-    REASONING_OPTIONS.find((item) => item.id === state.reasoningEffort) ?? REASONING_OPTIONS[2];
-  const reasoningIndex = reasoningEffortIndex(state.reasoningEffort);
-  const reasoningPct = (reasoningIndex / (REASONING_OPTIONS.length - 1)) * 100;
-
   const applyReasoningFromClientY = (clientY: number) => {
     const track = reasoningTrackRef.current;
     if (!track) return;
-    const rect = track.getBoundingClientRect();
-    const t = 1 - (clientY - rect.top) / Math.max(rect.height, 1);
-    const nextIndex = Math.max(
-      0,
-      Math.min(REASONING_OPTIONS.length - 1, Math.round(t * (REASONING_OPTIONS.length - 1)))
-    );
-    const next = REASONING_OPTIONS[nextIndex];
-    if (next && next.id !== state.reasoningEffort) {
-      setReasoningEffort(next.id);
-    }
+    pickFromClientY(clientY, track);
   };
 
   const reasoningControl = (
@@ -515,7 +482,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               tabIndex={0}
               aria-orientation="vertical"
               aria-valuemin={0}
-              aria-valuemax={REASONING_OPTIONS.length - 1}
+              aria-valuemax={reasoningOptions.length - 1}
               aria-valuenow={reasoningIndex}
               aria-valuetext={currentReasoning.label}
               aria-label="Reasoning effort"
@@ -540,19 +507,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
               onPointerCancel={() => {
                 reasoningDragRef.current = false;
               }}
-              onKeyDown={(e) => {
-                let nextIndex = reasoningIndex;
-                if (e.key === "ArrowUp" || e.key === "PageUp") nextIndex += 1;
-                else if (e.key === "ArrowDown" || e.key === "PageDown") nextIndex -= 1;
-                else if (e.key === "Home") nextIndex = 0;
-                else if (e.key === "End") nextIndex = REASONING_OPTIONS.length - 1;
-                else return;
-                e.preventDefault();
-                const next = REASONING_OPTIONS[
-                  Math.max(0, Math.min(REASONING_OPTIONS.length - 1, nextIndex))
-                ];
-                if (next) setReasoningEffort(next.id);
-              }}
+              onKeyDown={onTrackKeyDown}
             >
               <div className="composer-reasoning-track">
                 <div
@@ -565,13 +520,13 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
                 />
               </div>
               <div className="composer-reasoning-ticks" aria-hidden="true">
-                {REASONING_OPTIONS.map((option) => (
+                {reasoningOptions.map((option) => (
                   <span key={option.id} />
                 ))}
               </div>
             </div>
             <div className="composer-reasoning-levels">
-              {REASONING_SLIDER_LEVELS.map((option) => {
+              {reasoningLevels.map((option) => {
                 const selected = state.reasoningEffort === option.id;
                 return (
                   <button
@@ -579,7 +534,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
                     type="button"
                     className={`composer-reasoning-level${selected ? " is-active" : ""}`}
                     aria-pressed={selected}
-                    onClick={() => setReasoningEffort(option.id)}
+                    onClick={() => selectReasoning(option.id)}
                   >
                     <span className="composer-reasoning-label">{option.label}</span>
                     <span className="composer-reasoning-desc">{option.description}</span>

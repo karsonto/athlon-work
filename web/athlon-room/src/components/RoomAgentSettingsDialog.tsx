@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type {
+  ReasoningEffort,
   RoomAgentCatalog,
   RoomAgentProfileData,
   RoomMemorySnapshot,
   RoomParticipationMode,
   RoomParticipationSettings,
 } from "../types";
+import { normalizeReasoningEffort, REASONING_OPTIONS, resolveReasoningOption } from "../lib/reasoning";
 import { Modal } from "./Modal";
 
 interface RoomAgentSettingsDialogProps {
@@ -116,6 +118,7 @@ export function RoomAgentSettingsDialog({
     toolAllowList: [],
     skillNames: [],
     mcpServerNames: [],
+    reasoningEffort: "high",
   });
   const [partDraft, setPartDraft] = useState<RoomParticipationSettings>(defaultParticipation);
 
@@ -125,6 +128,7 @@ export function RoomAgentSettingsDialog({
       toolAllowList: [...profile.toolAllowList],
       skillNames: [...profile.skillNames],
       mcpServerNames: [...profile.mcpServerNames],
+      reasoningEffort: normalizeReasoningEffort(profile.reasoningEffort),
     });
   }, [open, profile]);
 
@@ -151,11 +155,19 @@ export function RoomAgentSettingsDialog({
   const topicTitle = memory?.topic?.title?.trim() || "";
   const topicOpen = (memory?.topic?.openQuestions ?? []).filter(Boolean);
   const topicConsensus = memory?.topic?.lastConsensus?.trim() || "";
+  const reasoningEffort = normalizeReasoningEffort(draft.reasoningEffort);
+  const reasoningMeta = resolveReasoningOption(reasoningEffort);
 
   const toggleTool = (name: string, checked: boolean) =>
     setDraft((prev) => ({
       ...prev,
       toolAllowList: toggle(prev.toolAllowList, name, checked),
+    }));
+
+  const setReasoningEffort = (effort: ReasoningEffort) =>
+    setDraft((prev) => ({
+      ...prev,
+      reasoningEffort: effort,
     }));
 
   return (
@@ -412,6 +424,36 @@ export function RoomAgentSettingsDialog({
         ) : (
           <p className="text-xs text-slate-400 dark:text-zinc-500">暂无议题摘要，讨论后会自动积累。</p>
         )}
+      </section>
+
+      <section className="mb-6 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-900/50">
+        <h3 className="mb-1 text-sm font-semibold text-slate-900 dark:text-zinc-100">推理能力</h3>
+        <p className="mb-3 text-xs text-slate-500 dark:text-zinc-400">
+          为本房间的 @agent 设定默认推理深度。建房后可随时在此调整，不在输入框切换。
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {REASONING_OPTIONS.map((option) => {
+            const selected = option.id === reasoningEffort;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                className={`rounded-2xl border px-3 py-2.5 text-left transition ${
+                  selected
+                    ? "border-orange-400 bg-orange-500/15 text-orange-700 dark:border-orange-500/50 dark:text-orange-200"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:bg-orange-50/50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-orange-500/40 dark:hover:bg-orange-500/10"
+                }`}
+                onClick={() => setReasoningEffort(option.id)}
+              >
+                <div className="text-sm font-semibold">{option.label}</div>
+                <div className="mt-0.5 text-xs opacity-70">{option.description}</div>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-slate-400 dark:text-zinc-500">
+          当前：{reasoningMeta.label} · {reasoningMeta.description}
+        </p>
       </section>
 
       <p className="mb-4 text-slate-500 dark:text-zinc-400">

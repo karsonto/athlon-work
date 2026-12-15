@@ -1,12 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, FileImage, FileText, Lightbulb, Loader2, Paperclip, Upload, X } from "lucide-react";
 import { ACCEPTED_FILE_TYPES } from "../lib/config";
-import {
-  REASONING_OPTIONS,
-  REASONING_SLIDER_LEVELS,
-  reasoningEffortIndex,
-  type ReasoningEffort,
-} from "../lib/reasoning";
+import { useReasoningSlider, type ReasoningEffort } from "../lib/reasoning";
 import type { DocumentParseMode, FileAttachment } from "../types";
 
 const TEXTAREA_MIN_HEIGHT = 28;
@@ -93,10 +88,16 @@ export function Composer({
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const showDocumentParseMode = pendingDocuments.length > 0;
   const activeParseHint = DOCUMENT_PARSE_MODE_OPTIONS.find((option) => option.value === documentParseMode)?.hint;
-  const currentReasoning =
-    REASONING_OPTIONS.find((item) => item.id === reasoningEffort) ?? REASONING_OPTIONS[2];
-  const reasoningIndex = reasoningEffortIndex(currentReasoning.id);
-  const reasoningPct = (reasoningIndex / (REASONING_OPTIONS.length - 1)) * 100;
+  const {
+    current: currentReasoning,
+    index: reasoningIndex,
+    pct: reasoningPct,
+    levels: reasoningLevels,
+    options: reasoningOptions,
+    pickFromClientY,
+    onTrackKeyDown,
+    select: selectReasoning,
+  } = useReasoningSlider(reasoningEffort, onReasoningEffortChange);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -121,16 +122,6 @@ export function Composer({
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [reasoningOpen]);
-
-  const pickReasoningFromClientY = (clientY: number, el: HTMLElement) => {
-    const rect = el.getBoundingClientRect();
-    const ratio = 1 - Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-    const nextIndex = Math.round(ratio * (REASONING_OPTIONS.length - 1));
-    const next = REASONING_OPTIONS[Math.max(0, Math.min(REASONING_OPTIONS.length - 1, nextIndex))];
-    if (next && next.id !== reasoningEffort) {
-      onReasoningEffortChange(next.id);
-    }
-  };
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -302,15 +293,15 @@ export function Composer({
                       role="slider"
                       aria-label="推理强度"
                       aria-valuemin={0}
-                      aria-valuemax={REASONING_OPTIONS.length - 1}
+                      aria-valuemax={reasoningOptions.length - 1}
                       aria-valuenow={reasoningIndex}
                       aria-valuetext={currentReasoning.label}
                       tabIndex={0}
                       onPointerDown={(event) => {
                         event.preventDefault();
                         const el = event.currentTarget;
-                        pickReasoningFromClientY(event.clientY, el);
-                        const move = (ev: PointerEvent) => pickReasoningFromClientY(ev.clientY, el);
+                        pickFromClientY(event.clientY, el);
+                        const move = (ev: PointerEvent) => pickFromClientY(ev.clientY, el);
                         const up = () => {
                           window.removeEventListener("pointermove", move);
                           window.removeEventListener("pointerup", up);
@@ -318,20 +309,7 @@ export function Composer({
                         window.addEventListener("pointermove", move);
                         window.addEventListener("pointerup", up);
                       }}
-                      onKeyDown={(event) => {
-                        let nextIndex = reasoningIndex;
-                        if (event.key === "ArrowUp" || event.key === "PageUp") nextIndex += 1;
-                        else if (event.key === "ArrowDown" || event.key === "PageDown") nextIndex -= 1;
-                        else if (event.key === "Home") nextIndex = 0;
-                        else if (event.key === "End") nextIndex = REASONING_OPTIONS.length - 1;
-                        else return;
-                        event.preventDefault();
-                        const next =
-                          REASONING_OPTIONS[
-                            Math.max(0, Math.min(REASONING_OPTIONS.length - 1, nextIndex))
-                          ];
-                        if (next) onReasoningEffortChange(next.id);
-                      }}
+                      onKeyDown={onTrackKeyDown}
                     >
                       <div className="relative h-full w-1.5 rounded-full bg-surface-2">
                         <div
@@ -345,7 +323,7 @@ export function Composer({
                       </div>
                     </div>
                     <div className="flex flex-1 flex-col justify-between py-0.5">
-                      {REASONING_SLIDER_LEVELS.map((option) => {
+                      {reasoningLevels.map((option) => {
                         const selected = option.id === currentReasoning.id;
                         return (
                           <button
@@ -357,7 +335,7 @@ export function Composer({
                                 : "text-fg-muted hover:bg-surface-2 hover:text-fg"
                             }`}
                             onClick={() => {
-                              onReasoningEffortChange(option.id);
+                              selectReasoning(option.id);
                               setReasoningOpen(false);
                             }}
                           >

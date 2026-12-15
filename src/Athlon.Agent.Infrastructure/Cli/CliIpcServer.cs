@@ -107,7 +107,14 @@ public sealed class CliIpcServer(
         {
             try
             {
-                await _listenTask.ConfigureAwait(false);
+                var listenTask = _listenTask;
+                var finished = await Task
+                    .WhenAny(listenTask, Task.Delay(300))
+                    .ConfigureAwait(false);
+                if (ReferenceEquals(finished, listenTask))
+                {
+                    await listenTask.ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {

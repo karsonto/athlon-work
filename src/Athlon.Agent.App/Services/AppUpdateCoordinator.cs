@@ -47,11 +47,27 @@ internal static class AppUpdateCoordinator
         return await manager.CheckForUpdatesAsync().ConfigureAwait(false);
     }
 
-    public static async Task DownloadAndApplyAsync(string baseUrl, UpdateInfo updateInfo)
+    public static async Task DownloadAsync(
+        string baseUrl,
+        UpdateInfo updateInfo,
+        Action<int>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         var manager = CreateUpdateManager(baseUrl);
-        await manager.DownloadUpdatesAsync(updateInfo).ConfigureAwait(false);
+        await manager.DownloadUpdatesAsync(updateInfo, progress, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public static void ApplyAndRestart(string baseUrl, UpdateInfo updateInfo)
+    {
+        var manager = CreateUpdateManager(baseUrl);
         manager.ApplyUpdatesAndRestart(updateInfo);
+    }
+
+    public static async Task DownloadAndApplyAsync(string baseUrl, UpdateInfo updateInfo)
+    {
+        await DownloadAsync(baseUrl, updateInfo).ConfigureAwait(false);
+        ApplyAndRestart(baseUrl, updateInfo);
     }
 
     private static UpdateManager CreateUpdateManager(string baseUrl)

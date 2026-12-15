@@ -191,6 +191,90 @@ public sealed class WorkspaceBridgeHandler : IDisposable
 
             return new { ok = true };
         });
+
+        bridge.Register("workspace.configure", async _ =>
+        {
+            if (_shell.ConfigureWorkspaceCommand.CanExecute(null))
+            {
+                await _shell.ConfigureWorkspaceCommand.ExecuteAsync(null).ConfigureAwait(true);
+                SchedulePushState();
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.setSkillsSection", parameters =>
+        {
+            var section = GetString(parameters, "section")?.ToLowerInvariant();
+            if (section == "mcp")
+            {
+                if (_shell.Sidebar.ShowMcpSectionCommand.CanExecute(null))
+                {
+                    _shell.Sidebar.ShowMcpSectionCommand.Execute(null);
+                }
+            }
+            else if (_shell.Sidebar.ShowSkillsSectionCommand.CanExecute(null))
+            {
+                _shell.Sidebar.ShowSkillsSectionCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.setSkillFilter", parameters =>
+        {
+            var mode = GetString(parameters, "mode")?.ToLowerInvariant();
+            switch (mode)
+            {
+                case "enabled":
+                    _shell.Sidebar.SetSkillFilterEnabledCommand.Execute(null);
+                    break;
+                case "disabled":
+                    _shell.Sidebar.SetSkillFilterDisabledCommand.Execute(null);
+                    break;
+                default:
+                    _shell.Sidebar.SetSkillFilterAllCommand.Execute(null);
+                    break;
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.activateMcp", async parameters =>
+        {
+            var name = GetString(parameters, "name");
+            var server = _shell.Sidebar.McpServers.FirstOrDefault(s =>
+                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (server is not null && server.ActivateCommand.CanExecute(null))
+            {
+                await server.ActivateCommand.ExecuteAsync(null).ConfigureAwait(true);
+                SchedulePushState();
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.navigateSkillHub", _ =>
+        {
+            if (_shell.Sidebar.NavigateToSkillHubCommand.CanExecute(null))
+            {
+                _shell.Sidebar.NavigateToSkillHubCommand.Execute(null);
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("workspace.openSkillsFolder", _ =>
+        {
+            if (_shell.Sidebar.OpenSkillsFolderCommand.CanExecute(null))
+            {
+                _shell.Sidebar.OpenSkillsFolderCommand.Execute(null);
+            }
+
+            return new { ok = true };
+        });
     }
 
     private void SubscribeHostEvents()
@@ -202,6 +286,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         _shell.Sidebar.PropertyChanged += OnSubPropertyChanged;
         _shell.Sidebar.WorkspaceTree.CollectionChanged += OnCollectionChanged;
         _shell.Sidebar.Skills.CollectionChanged += OnCollectionChanged;
+        _shell.Sidebar.McpServers.CollectionChanged += OnCollectionChanged;
         AppThemeManager.ThemeChanged += OnThemeChanged;
     }
 
@@ -248,6 +333,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         var activeTab = pane.ActiveTab;
         var changesTab = activeTab as ChangesWorkspaceTabViewModel;
 
+        var sidebar = _shell.Sidebar;
         return new
         {
             enabled = true,
@@ -255,8 +341,12 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             isMaximized = _shell.IsWorkspaceMaximized,
             canMaximize = pane.CanMaximizeActiveTab,
             isNativeHosted = pane.IsNativeHostedTabActive,
+            contentOnly = true,
+            hasSessionWorkspace = _shell.HasSessionWorkspace,
             activeTabId = activeTab?.Id.ToString(),
             activeTabKind = activeTab?.Kind.ToString().ToLowerInvariant(),
+            skillsSection = sidebar.IsMcpSectionSelected ? "mcp" : "skills",
+            skillFilter = sidebar.SkillFilterMode.ToString().ToLowerInvariant(),
             labels = new
             {
                 files = Strings.Get("Context_TabFiles"),
@@ -264,7 +354,23 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 changes = Strings.Get("Context_TabChanges"),
                 browser = Strings.Get("Workspace_Browser"),
                 terminal = Strings.Get("Workspace_Terminal"),
-                computerUse = Strings.Get("ComputerUse_MenuStart")
+                computerUse = Strings.Get("ComputerUse_MenuStart"),
+                noWorkspace = Strings.Get("Shell_NoWorkspace"),
+                filesEmptyHint = Strings.Get("Files_EmptyHint"),
+                chooseWorkspace = Strings.Get("Shell_ChooseWorkspace"),
+                skillsSection = sidebar.SkillsSectionLabel,
+                mcpSection = sidebar.McpSectionLabel,
+                skillFilterAll = Strings.Get("Context_SkillsFilterAll"),
+                skillFilterEnabled = Strings.Get("Context_SkillsFilterEnabled"),
+                skillFilterDisabled = Strings.Get("Context_SkillsFilterDisabled"),
+                openSkillHub = Strings.Get("Context_OpenSkillHub"),
+                openSkillsFolder = Strings.Get("Context_OpenSkillsFolder"),
+                skillOn = Strings.Get("Context_SkillsFilterEnabled"),
+                skillOff = Strings.Get("Context_SkillsFilterDisabled"),
+                filterSkills = Strings.Get("Context_SkillsSearchPlaceholder"),
+                filterMcp = Strings.Get("Context_McpSearchPlaceholder"),
+                noChanges = Strings.Get("Changes_EmptyTitle"),
+                noChangesHint = Strings.Get("Changes_EmptyHint")
             },
             tabs = pane.Tabs.Select(t => new
             {
@@ -273,13 +379,25 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 title = t.Title,
                 canClose = t.CanClose
             }).ToArray(),
-            files = SerializeTreeNodes(_shell.Sidebar.WorkspaceTree, 0),
-            skills = _shell.Sidebar.Skills.Select(s => new
+            files = SerializeTreeNodes(sidebar.WorkspaceTree, 0),
+            skills = sidebar.Skills.Select(s => new
             {
                 name = s.Name,
                 description = s.Description,
                 directoryPath = s.DirectoryPath,
                 isEnabled = s.IsEnabled
+            }).ToArray(),
+            mcpServers = sidebar.McpServers.Select(s => new
+            {
+                name = s.Name,
+                enabled = s.Enabled,
+                summary = s.Summary,
+                isHealthy = s.IsHealthy,
+                isWarning = s.IsWarning,
+                isError = s.IsError,
+                isExpanded = s.IsExpanded,
+                hasTools = s.HasTools,
+                tools = s.ToolNames.ToArray()
             }).ToArray(),
             changes = changesTab is null
                 ? null
@@ -292,8 +410,14 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                     files = changesTab.Files.Select(f => new
                     {
                         path = f.RelativePath,
+                        name = f.DisplayName,
                         added = f.AddedCount,
                         removed = f.RemovedCount,
+                        hasDiff = f.HasDiff,
+                        iconKind = WorkspaceFileIconResolver
+                            .Resolve(f.DisplayName, f.RelativePath, isDirectory: false, isPlaceholder: false)
+                            .ToString()
+                            .ToLowerInvariant(),
                         diffText = f.UnifiedDiffText ?? string.Empty
                     }).ToArray()
                 }
@@ -324,6 +448,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 isDirectory = node.IsDirectory,
                 isPlaceholder = node.IsPlaceholder,
                 isExpanded = node.IsExpanded,
+                iconKind = node.IconKind.ToString().ToLowerInvariant(),
                 children = node.IsExpanded ? SerializeTreeNodes(node.Children, depth + 1) : Array.Empty<object>()
             });
         }
@@ -340,9 +465,11 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return null;
         }
 
+        var needle = NormalizePath(path);
         foreach (var node in nodes)
         {
-            if (string.Equals(node.FullPath, path, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(node.FullPath)
+                && string.Equals(NormalizePath(node.FullPath), needle, StringComparison.OrdinalIgnoreCase))
             {
                 return node;
             }
@@ -359,6 +486,9 @@ public sealed class WorkspaceBridgeHandler : IDisposable
 
         return null;
     }
+
+    private static string NormalizePath(string path) =>
+        path.Replace('/', '\\').TrimEnd('\\');
 
     private static string? GetString(JsonElement? element, string name)
     {
@@ -387,6 +517,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         _shell.Sidebar.PropertyChanged -= OnSubPropertyChanged;
         _shell.Sidebar.WorkspaceTree.CollectionChanged -= OnCollectionChanged;
         _shell.Sidebar.Skills.CollectionChanged -= OnCollectionChanged;
+        _shell.Sidebar.McpServers.CollectionChanged -= OnCollectionChanged;
         AppThemeManager.ThemeChanged -= OnThemeChanged;
     }
 }

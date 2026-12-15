@@ -1043,41 +1043,14 @@ public sealed class ComposerBridgeHandler : IDisposable
         _ => "#8A8A8A"
     };
 
-    private static string? GetString(JsonElement? element, string name)
-    {
-        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
+    private static string? GetString(JsonElement? element, string name) =>
+        JsonElementParams.GetString(element, name);
 
-        return element.Value.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()
-            : null;
-    }
+    private static int? GetInt(JsonElement? element, string name) =>
+        JsonElementParams.GetInt32(element, name);
 
-    private static int? GetInt(JsonElement? element, string name)
-    {
-        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        return element.Value.TryGetProperty(name, out var prop) && prop.TryGetInt32(out var val)
-            ? val
-            : null;
-    }
-
-    private static double? GetDouble(JsonElement? element, string name)
-    {
-        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        return element.Value.TryGetProperty(name, out var prop) && prop.TryGetDouble(out var val)
-            ? val
-            : null;
-    }
+    private static double? GetDouble(JsonElement? element, string name) =>
+        JsonElementParams.GetDouble(element, name);
 
     public void Dispose()
     {

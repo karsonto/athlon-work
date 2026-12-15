@@ -26,8 +26,12 @@ public sealed class ApplicationShutdownService(
     IEventManager eventManager,
     SessionRuntimeStore runtimeStore)
 {
-    public static readonly TimeSpan DefaultTurnWaitTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan UiMarshalTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>How long to wait for in-flight turns to cancel before abandoning them.</summary>
+    public static readonly TimeSpan DefaultTurnWaitTimeout = TimeSpan.FromSeconds(2);
+
+    private static readonly TimeSpan UiMarshalTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan PersistBudget = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan McpDisposeBudget = TimeSpan.FromMilliseconds(500);
 
     private bool _mcpDisposed;
 
@@ -56,7 +60,9 @@ public sealed class ApplicationShutdownService(
                     ["reason"] = "shutdown",
                     ["uptime_ms"] = uptimeMs
                 });
-            await eventManager.FlushAsync(cancellationToken).ConfigureAwait(false);
+            // Cap telemetry flush so a stalled reporter cannot delay exit.
+            await WithTimeout(eventManager.FlushAsync(cancellationToken), TimeSpan.FromMilliseconds(200))
+                .ConfigureAwait(false);
             eventManager.Stop();
         }
         catch
@@ -67,52 +73,72 @@ public sealed class ApplicationShutdownService(
         progress?.Report(Strings.Get("Shutdown_StoppingScheduler"));
         scheduler.Stop();
 
-        progress?.Report(Strings.Get("Shutdown_StoppingTurns"));
-        await cliIpcServer.StopAsync().ConfigureAwait(false);
-        await athlonWebServer.StopAsync().ConfigureAwait(false);
-        try
-        {
-            roomAgentBridge.DetachAll();
-            await athlonRoomServer.StopAsync().ConfigureAwait(false);
-        }
-        catch
-        {
-            // Best-effort stop on exit.
-        }
-        await turnHost
-            .ShutdownAsync(turnWaitTimeout ?? DefaultTurnWaitTimeout, cancellationToken)
-            .ConfigureAwait(false);
-
-        progress?.Report(Strings.Get("Shutdown_FlushingToolLogs"));
-        try
-        {
-            await runtimeStore.FlushAllAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Best-effort persist on exit.
-        }
-
+        // Tear down tool processes early so they cannot keep the process alive while we wait.
         progress?.Report(Strings.Get("Shutdown_KillingProcesses"));
         processRegistry.KillAll();
 
-        progress?.Report(Strings.Get("Shutdown_SavingSettings"));
+        progress?.Report(Strings.Get("Shutdown_StoppingTurns"));
         try
         {
-            await storage.SaveSettingsAsync(appSettings, cancellationToken).ConfigureAwait(false);
+            roomAgentBridge.DetachAll();
         }
         catch
         {
-            // Best-effort persist on exit.
+            // Best-effort detach on exit.
         }
 
+        var turnWait = turnWaitTimeout ?? DefaultTurnWaitTimeout;
+        await Task.WhenAll(
+            BestEffortAsync(cliIpcServer.StopAsync),
+            BestEffortAsync(athlonWebServer.StopAsync),
+            BestEffortAsync(() => athlonRoomServer.StopAsync(cancellationToken)),
+            BestEffortAsync(() => turnHost.ShutdownAsync(turnWait, cancellationToken)))
+            .ConfigureAwait(false);
+
+        progress?.Report(Strings.Get("Shutdown_FlushingToolLogs"));
+        progress?.Report(Strings.Get("Shutdown_SavingSettings"));
         progress?.Report(Strings.Get("Shutdown_ClosingMcp"));
-        await DisposeMcpAsync().ConfigureAwait(false);
+        await Task.WhenAll(
+            BestEffortAsync(
+                () => WithTimeout(runtimeStore.FlushAllAsync(cancellationToken), PersistBudget)),
+            BestEffortAsync(
+                () => WithTimeout(storage.SaveSettingsAsync(appSettings, cancellationToken), PersistBudget)),
+            BestEffortAsync(() => WithTimeout(DisposeMcpAsync(), McpDisposeBudget)))
+            .ConfigureAwait(false);
 
         progress?.Report(Strings.Get("Shutdown_ReleasingLogs"));
         ReleaseLogging();
 
         ApplicationShutdownState.MarkCompleted();
+    }
+
+    private static async Task BestEffortAsync(Func<Task> work)
+    {
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort stop on exit.
+        }
+    }
+
+    private static async Task WithTimeout(Task task, TimeSpan budget)
+    {
+        if (task.IsCompleted)
+        {
+            await task.ConfigureAwait(false);
+            return;
+        }
+
+        var finished = await Task.WhenAny(task, Task.Delay(budget)).ConfigureAwait(false);
+        if (!ReferenceEquals(finished, task))
+        {
+            return;
+        }
+
+        await task.ConfigureAwait(false);
     }
 
     private static void CloseSecondaryWindows()

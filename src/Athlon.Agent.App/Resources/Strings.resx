@@ -2700,4 +2700,31 @@
   <data name="Update_UpToDate" xml:space="preserve">
     <value>当前已是最新版本。</value>
   </data>
+  <data name="Update_DialogTitle" xml:space="preserve">
+    <value>软件更新</value>
+  </data>
+  <data name="Update_DialogSubtitle" xml:space="preserve">
+    <value>{0} 有新版本可用</value>
+  </data>
+  <data name="Update_SkipThisVersion" xml:space="preserve">
+    <value>跳过此版本</value>
+  </data>
+  <data name="Update_RestartNow" xml:space="preserve">
+    <value>立即重启</value>
+  </data>
+  <data name="Update_Downloading" xml:space="preserve">
+    <value>正在下载更新…</value>
+  </data>
+  <data name="Update_DownloadingProgress" xml:space="preserve">
+    <value>正在下载更新… {0}%</value>
+  </data>
+  <data name="Update_DownloadComplete" xml:space="preserve">
+    <value>下载完成，可以安装。</value>
+  </data>
+  <data name="Update_WindowsToastTitle" xml:space="preserve">
+    <value>{0} 正在更新到 v{1}</value>
+  </data>
+  <data name="Update_WindowsToastBody" xml:space="preserve">
+    <value>正在后台安装 — 窗口会短暂消失，随后自动重新打开。</value>
+  </data>
 </root>

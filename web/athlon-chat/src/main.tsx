@@ -19,7 +19,8 @@ if (rootEl) {
       ) : viewMode === "sidebar" ? (
         <NavigationSidebar />
       ) : viewMode === "workspace" ? (
-        <WorkspacePane />
+        // WPF owns tab chrome; React only paints Files/Skills/Changes body.
+        <WorkspacePane contentOnly />
       ) : (
         <App />
       )}

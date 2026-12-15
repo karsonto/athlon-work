@@ -64,7 +64,7 @@ public sealed partial class SessionTurnUiController
     private readonly ConcurrentDictionary<string, PendingUiApproval> _pendingApprovals =
         new(StringComparer.Ordinal);
     // Cache ViewModels by message ID so switching back to a previously-viewed
-    // session reuses MarkdownMessageView / FlowDocument instead of rebuilding everything.
+    // session reuses message state instead of rebuilding everything.
     private readonly Dictionary<string, ChatMessageViewModel> _viewModelCache = new(StringComparer.Ordinal);
     /// <summary>
     /// Files last published on a FILES_CHANGED card, keyed by <c>files:{anchor}</c>.

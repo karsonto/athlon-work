@@ -133,7 +133,9 @@ export interface RoomAgentTypingEvent {
   at?: string;
 }
 
-export type ReasoningEffort = "off" | "low" | "high" | "max";
+import type { ReasoningEffort } from "@athlon/shared";
+
+export type { ReasoningEffort };
 
 export interface RoomAgentProfileData {
   toolAllowList: string[];

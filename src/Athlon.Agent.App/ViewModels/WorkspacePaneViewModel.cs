@@ -76,6 +76,13 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     /// <summary>True when the active workspace tab requires a native WPF WebView2 host slot.</summary>
     public bool IsNativeHostedTabActive => IsTerminalActive || IsBrowserActive;
 
+    /// <summary>
+    /// True when Files / Skills / Changes should render in the React workspace WebView
+    /// (Browser / Terminal / empty launcher stay WPF).
+    /// </summary>
+    public bool IsReactContentTabActive =>
+        ActiveTab?.Kind is WorkspaceTabKind.Files or WorkspaceTabKind.Skills or WorkspaceTabKind.Changes;
+
     partial void OnActiveTabChanged(WorkspaceTabViewModel? value)
     {
         IsAddMenuOpen = false;
@@ -90,6 +97,7 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
         OnPropertyChanged(nameof(IsTerminalActive));
         OnPropertyChanged(nameof(IsBrowserActive));
         OnPropertyChanged(nameof(IsNativeHostedTabActive));
+        OnPropertyChanged(nameof(IsReactContentTabActive));
     }
 
     public SessionWorkspacePaneBag GetOrCreateBag(string sessionId) =>

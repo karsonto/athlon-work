@@ -101,6 +101,9 @@ public sealed class UpdateSettings
 
     /// <summary>Base URL of the intranet update feed (must serve releases.win.json).</summary>
     public string BaseUrl { get; set; } = "";
+
+    /// <summary>Version the user chose to skip via "Skip This Version".</summary>
+    public string SkippedVersion { get; set; } = "";
 }
 
 public sealed class FileReadSettings

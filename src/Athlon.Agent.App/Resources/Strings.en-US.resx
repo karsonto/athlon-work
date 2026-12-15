@@ -2691,4 +2691,31 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
   <data name="Update_UpToDate" xml:space="preserve">
     <value>You are on the latest version.</value>
   </data>
+  <data name="Update_DialogTitle" xml:space="preserve">
+    <value>Software Update</value>
+  </data>
+  <data name="Update_DialogSubtitle" xml:space="preserve">
+    <value>A new version of {0} is available</value>
+  </data>
+  <data name="Update_SkipThisVersion" xml:space="preserve">
+    <value>Skip This Version</value>
+  </data>
+  <data name="Update_RestartNow" xml:space="preserve">
+    <value>Restart Now</value>
+  </data>
+  <data name="Update_Downloading" xml:space="preserve">
+    <value>Downloading update…</value>
+  </data>
+  <data name="Update_DownloadingProgress" xml:space="preserve">
+    <value>Downloading update… {0}%</value>
+  </data>
+  <data name="Update_DownloadComplete" xml:space="preserve">
+    <value>Download complete. Ready to install.</value>
+  </data>
+  <data name="Update_WindowsToastTitle" xml:space="preserve">
+    <value>{0} is updating to v{1}</value>
+  </data>
+  <data name="Update_WindowsToastBody" xml:space="preserve">
+    <value>Installing in the background — the window disappears for a few seconds and {0} reopens by itself.</value>
+  </data>
 </root>

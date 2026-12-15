@@ -15,6 +15,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { REASONING_OPTIONS } from "@athlon/shared";
+import { useDraggableDialog } from "../../hooks/useDraggableDialog";
 import { ipcClient } from "../../protocol/ipc";
 import { settingsStore, type SettingsStateSnapshot } from "../../state/settingsStore";
 import { t } from "../../utils/i18n";
@@ -257,6 +259,7 @@ export function SettingsPage() {
   const [query, setQuery] = useState("");
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const { dialogStyle, dragHandleProps } = useDraggableDialog(true);
 
   useEffect(() => {
     void ipcClient
@@ -327,10 +330,11 @@ export function SettingsPage() {
                 value={str("modelReasoningEffort") || "high"}
                 onChange={(e) => patch({ modelReasoningEffort: e.target.value })}
               >
-                <option value="off">Off — 关闭思考</option>
-                <option value="low">Low — 轻量推理</option>
-                <option value="high">High — 深度推理</option>
-                <option value="max">Max — 最大深度</option>
+                {REASONING_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label} — {option.description}
+                  </option>
+                ))}
               </select>
               <p className="native-hint">
                 {t(
@@ -661,7 +665,7 @@ export function SettingsPage() {
         if (e.target === e.currentTarget) closeSettings();
       }}
     >
-      <div className="settings-dialog">
+      <div className="settings-dialog" style={dialogStyle}>
         <aside className="settings-nav">
           <div className="settings-nav-search">
             <Search size={14} />
@@ -692,7 +696,7 @@ export function SettingsPage() {
         </aside>
 
         <section className="settings-main">
-          <header className="settings-main-header">
+          <header className="settings-main-header dialog-drag-handle" {...dragHandleProps}>
             <div className="settings-breadcrumb">
               <span>{t("settings", "Settings")}</span>
               <span className="settings-breadcrumb-sep">/</span>

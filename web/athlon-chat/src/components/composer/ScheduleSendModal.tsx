@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Calendar } from "lucide-react";
+import { useDraggableDialog } from "../../hooks/useDraggableDialog";
 import {
   formatDisplayTime,
   scheduledSendStore,
@@ -25,6 +26,8 @@ export function ScheduleSendModal() {
     sendAt != null &&
     sendAt.getTime() > Date.now() + 5_000;
 
+  const { dialogStyle, dragHandleProps } = useDraggableDialog(state.modalOpen);
+
   if (!state.modalOpen) return null;
 
   const primaryLabel = sendAt
@@ -41,8 +44,10 @@ export function ScheduleSendModal() {
         if (e.target === e.currentTarget) scheduledSendStore.closeModal();
       }}
     >
-      <div className="schedule-send-dialog">
-        <h2 className="schedule-send-title">Schedule a send</h2>
+      <div className="schedule-send-dialog" style={dialogStyle}>
+        <h2 className="schedule-send-title dialog-drag-handle" {...dragHandleProps}>
+          Schedule a send
+        </h2>
 
         <input
           type="text"

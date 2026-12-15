@@ -10,6 +10,14 @@ const outDir = path.resolve(rootDir, "../../src/Athlon.Agent.App/Assets/Chat");
 export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@athlon/shared": path.resolve(rootDir, "../shared"),
+      react: path.resolve(rootDir, "node_modules/react"),
+      "react-dom": path.resolve(rootDir, "node_modules/react-dom"),
+    },
+    dedupe: ["react", "react-dom"],
+  },
   build: {
     outDir,
     emptyOutDir: false,

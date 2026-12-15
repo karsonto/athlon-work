@@ -208,7 +208,6 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             case nameof(MainShellViewModel.ContextSidebarWidth):
             case nameof(MainShellViewModel.IsWorkspaceMaximized):
             case nameof(MainShellViewModel.CurrentPage):
-            case nameof(MainShellViewModel.CurrentPageView):
                 SchedulePushState();
                 break;
         }

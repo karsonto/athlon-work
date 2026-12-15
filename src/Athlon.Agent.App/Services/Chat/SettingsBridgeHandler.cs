@@ -677,71 +677,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             || compact.EndsWith("apikey", StringComparison.Ordinal);
     }
 
-    private static string? MapFieldPath(string path)
-    {
-        var key = path.Trim().ToLowerInvariant();
-        return key switch
-        {
-            "language" => "language",
-            "terminalshell" => "terminalShell",
-            "model.provider" or "modelprovider" => "modelProvider",
-            "model.endpoint" or "modelendpoint" => "modelEndpoint",
-            "model.modelname" or "modelname" => "modelName",
-            "model.maxtokens" or "modelmaxtokens" => "modelMaxTokens",
-            "model.enablestreaming" or "enablestreaming" => "enableStreaming",
-            "model.reasoningeffort" or "modelreasoningeffort" or "reasoningeffort" => "modelReasoningEffort",
-            "knowledge.embedding.endpoint" or "embeddingendpoint" => "embeddingEndpoint",
-            "knowledge.embedding.model" or "embeddingmodel" => "embeddingModel",
-            "knowledge.embedding.dimension" or "embeddingdimension" => "embeddingDimension",
-            "knowledge.embedding.batchsize" or "embeddingbatchsize" => "embeddingBatchSize",
-            "knowledge.chunking.targetchars" or "chunktargetchars" => "chunkTargetChars",
-            "knowledge.chunking.overlapchars" or "chunkoverlapchars" => "chunkOverlapChars",
-            "knowledge.search.topk" or "searchtopk" => "searchTopK",
-            "knowledge.search.minscore" or "searchminscore" => "searchMinScore",
-            "tts.enabled" or "ttsenabled" => "ttsEnabled",
-            "tts.endpoint" or "ttsendpoint" => "ttsEndpoint",
-            "tts.modelname" or "ttsmodelname" => "ttsModelName",
-            "tts.speed" or "ttsspeed" => "ttsSpeed",
-            "tts.instructions" or "ttsinstructions" => "ttsInstructions",
-            "memory.maxtokens" or "memorymaxtokens" => "memoryMaxTokens",
-            "memory.dailyretentiondays" or "memorydailyretentiondays" => "memoryDailyRetentionDays",
-            "memory.consolidationgapminutes" or "memoryconsolidationgapminutes" => "memoryConsolidationGapMinutes",
-            "profile.enabled" or "profileenabled" => "profileEnabled",
-            "profile.backend" or "profilebackend" => "profileBackend",
-            "profile.usermaxchars" or "profileusermaxchars" => "profileUserMaxChars",
-            "profile.lessonsmaxchars" or "profilelessonsmaxchars" => "profileLessonsMaxChars",
-            "contextcompaction.enabled" or "compactionenabled" => "compactionEnabled",
-            "contextcompaction.dynamicenabled" or "dynamiccompactionenabled" => "dynamicCompactionEnabled",
-            "contextcompaction.requesthygieneenabled" or "requesthistoryhygieneenabled" => "requestHistoryHygieneEnabled",
-            "contextcompaction.toolstormenabled" or "toolstormenabled" => "toolStormEnabled",
-            "contextcompaction.contextwindowtokens" or "contextwindowtokens" => "contextWindowTokens",
-            "contextcompaction.toolstormthreshold" or "toolstormthreshold" => "toolStormThreshold",
-            "contextcompaction.maxtoolscreenshots" or "maxtoolscreenshots" => "maxToolScreenshots",
-            "mcpsearch.enabled" or "mcpsearchenabled" => "mcpSearchEnabled",
-            "mcpsearch.mode" or "mcpsearchmode" => "mcpSearchMode",
-            "mcpsearch.autothresholdtoolcount" or "mcpautothresholdtoolcount" => "mcpAutoThresholdToolCount",
-            "mcpsearch.autothresholdschemachars" or "mcpautothresholdschemachars" => "mcpAutoThresholdSchemaChars",
-            "trainingdata.enabled" or "trainingenabled" => "trainingEnabled",
-            "trainingdata.capturesuccessfulturns" or "capturesuccessfulturns" => "captureSuccessfulTurns",
-            "trainingdata.capturefailedturns" or "capturefailedturns" => "captureFailedTurns",
-            "trainingdata.capturesessionsft" or "capturesessionsft" => "captureSessionSft",
-            "trainingdata.captureattempts" or "captureattempts" => "captureAttempts",
-            "trainingdata.redactsecrets" or "redactsecrets" => "redactSecrets",
-            "computeruse.screenshotlongestedge" or "cuscreenshotlongestedge" => "cuScreenshotLongestEdge",
-            "computeruse.screenshotjpegquality" or "cuscreenshotjpegquality" => "cuScreenshotJpegQuality",
-            "computeruse.defaultmaxtreedepth" or "cudefaultmaxtreedepth" => "cuDefaultMaxTreeDepth",
-            "computeruse.defaultmaxnodes" or "cudefaultmaxnodes" => "cuDefaultMaxNodes",
-            "computeruse.settlesampleintervalms" or "cusettlesampleintervalms" => "cuSettleSampleIntervalMs",
-            "computeruse.settleminimumsamples" or "cusettleminimumsamples" => "cuSettleMinimumSamples",
-            "computeruse.uiacalltimeoutms" or "cuuiacalltimeoutms" => "cuUiaCallTimeoutMs",
-            "computeruse.overlayhidedelayms" or "cuoverlayhidedelayms" => "cuOverlayHideDelayMs",
-            "computeruse.historyuitreeretention" or "cuhistoryuitreeretention" => "cuHistoryUiTreeRetention",
-            "computeruse.screenshotretentionminutes" or "cuscreenshotretentionminutes" => "cuScreenshotRetentionMinutes",
-            "computeruse.prunehistoricaluitree" or "cuprunehistoricaluitree" => "cuPruneHistoricalUiTree",
-            "computeruse.skipscreenshotforkeyboardactions" or "cuskipscreenshotforkeyboard" => "cuSkipScreenshotForKeyboard",
-            _ => null
-        };
-    }
+    private static string? MapFieldPath(string path) => SettingsFieldPaths.Map(path);
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -778,48 +714,14 @@ public sealed class SettingsBridgeHandler : IDisposable
         }));
     }
 
-    private static string? GetString(JsonElement? parameters, string name)
-    {
-        if (parameters is { ValueKind: JsonValueKind.Object } p && TryGetString(p, name, out var value))
-        {
-            return value;
-        }
+    private static string? GetString(JsonElement? parameters, string name) =>
+        JsonElementParams.GetString(parameters, name);
 
-        return null;
-    }
+    private static bool TryGetString(JsonElement p, string name, out string value) =>
+        JsonElementParams.TryGetString(p, name, out value);
 
-    private static bool TryGetString(JsonElement p, string name, out string value)
-    {
-        if (p.TryGetProperty(name, out var el))
-        {
-            if (el.ValueKind == JsonValueKind.String)
-            {
-                value = el.GetString() ?? string.Empty;
-                return true;
-            }
-
-            if (el.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
-            {
-                value = el.GetRawText();
-                return true;
-            }
-        }
-
-        value = string.Empty;
-        return false;
-    }
-
-    private static bool TryGetBool(JsonElement p, string name, out bool value)
-    {
-        if (p.TryGetProperty(name, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
-        {
-            value = el.GetBoolean();
-            return true;
-        }
-
-        value = false;
-        return false;
-    }
+    private static bool TryGetBool(JsonElement p, string name, out bool value) =>
+        JsonElementParams.TryGetBool(p, name, out value);
 
     public void Dispose()
     {

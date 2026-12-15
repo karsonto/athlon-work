@@ -8,19 +8,11 @@
              xmlns:vm="clr-namespace:Athlon.Agent.App.ViewModels"
              Background="{DynamicResource Brush.AppBackground}">
     <UserControl.Resources>
-        <DataTemplate DataType="{x:Type vm:FilesWorkspaceTabViewModel}">
-            <controls:WorkspaceFilesPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}" />
-        </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:SkillsWorkspaceTabViewModel}">
-            <controls:WorkspaceSkillsPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}" />
-        </DataTemplate>
+        <!-- Files / Skills / Changes render in WorkspaceReactView (React). -->
         <DataTemplate DataType="{x:Type vm:BrowserWorkspaceTabViewModel}">
             <controls:BrowserWorkspaceView />
         </DataTemplate>
         <!-- Terminal tabs are hosted by TerminalViewsHost (persistent per tabId); no DataTemplate. -->
-        <DataTemplate DataType="{x:Type vm:ChangesWorkspaceTabViewModel}">
-            <controls:ChangesReviewView />
-        </DataTemplate>
 
         <Style x:Key="WorkspaceShortcutPillStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Brush.PanelAlt}" />
@@ -480,18 +472,35 @@
             </Grid>
         </Grid>
 
-        <!-- Non-terminal active tab content (Files / Browser / Skills / Changes). -->
+        <!-- React host for Files / Skills / Changes (mutually exclusive with Browser / Terminal). -->
+        <controls:WebChatView x:Name="WorkspaceReactView"
+                              Grid.Row="1"
+                              ShellViewMode="workspace"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch"
+                              ClipToBounds="True"
+                              Background="{DynamicResource Brush.AppBackground}">
+            <controls:WebChatView.Style>
+                <Style TargetType="controls:WebChatView">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding WorkspacePane.IsReactContentTabActive}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:WebChatView.Style>
+        </controls:WebChatView>
+
+        <!-- Browser tab content only (Files/Skills/Changes use React above). -->
         <ContentControl Grid.Row="1"
                         Content="{Binding WorkspacePane.ActiveTab}">
             <ContentControl.Style>
                 <Style TargetType="ContentControl">
-                    <Setter Property="Visibility" Value="Visible" />
+                    <Setter Property="Visibility" Value="Collapsed" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding WorkspacePane.IsEmpty}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding WorkspacePane.IsTerminalActive}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                        <DataTrigger Binding="{Binding WorkspacePane.IsBrowserActive}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>

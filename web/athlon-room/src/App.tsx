@@ -24,6 +24,7 @@ import {
   stopRoomAgent,
   uploadAttachment,
 } from "./lib/api";
+import { normalizeReasoningEffort } from "./lib/reasoning";
 import { normalizeAgentRuntimeMode } from "./lib/runtimeMode";
 import {
   loadRecentRooms,
@@ -35,7 +36,6 @@ import { applyDarkMode, readStoredDarkMode } from "./lib/theme";
 import type {
   AgentTraceStep,
   PendingFile,
-  ReasoningEffort,
   RoomAgentCatalog,
   RoomAgentProfileData,
   RoomMemorySnapshot,
@@ -428,12 +428,12 @@ export default function App() {
         const meta = await fetchRoom(tab.baseUrl, tab.id, tab.token);
         const history = await fetchMessages(tab.baseUrl, tab.id, tab.token);
         const seenIds = new Set(history.map((m) => m.id));
-        let reasoningEffort = existing?.reasoningEffort ?? "high";
+        let reasoningEffort = normalizeReasoningEffort(existing?.reasoningEffort);
         if (tab.role === "host") {
           try {
             const profile = await fetchRoomAgentProfile(tab.id);
             if (profile.profile?.reasoningEffort) {
-              reasoningEffort = String(profile.profile.reasoningEffort);
+              reasoningEffort = normalizeReasoningEffort(profile.profile.reasoningEffort);
             }
           } catch {
             // Host-only API; ignore when unavailable.
@@ -905,6 +905,10 @@ export default function App() {
       setAgentProfile(data.profile);
       setAgentCatalog(data.catalog);
       setAgentParticipation(part.participation);
+      const key = roomKey(agentTab);
+      patchSession(key, {
+        reasoningEffort: normalizeReasoningEffort(data.profile?.reasoningEffort),
+      });
       setAgentOpen(false);
       setAgentTab(null);
     } catch (e) {
@@ -1110,21 +1114,6 @@ export default function App() {
           }
           onStopAgent={
             activeTab.role === "host" ? () => void onStopAgent() : undefined
-          }
-          reasoningEffort={activeSession.reasoningEffort}
-          onReasoningEffortChange={
-            activeTab.role === "host"
-              ? (effort: ReasoningEffort) => {
-                  const key = roomKey(activeTab);
-                  patchSession(key, { reasoningEffort: effort });
-                  // Partial PUT — server merges reasoningEffort only.
-                  void saveRoomAgentProfile(activeTab.id, { reasoningEffort: effort })
-                    .then((data) => {
-                      if (data.profile) setAgentProfile(data.profile);
-                    })
-                    .catch(() => {});
-                }
-              : undefined
           }
         />
       ) : (

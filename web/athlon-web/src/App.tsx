@@ -15,7 +15,7 @@ import {
   isDocumentParseModeRelevantFileName,
   isLegacyPresentationFileName,
 } from "./lib/file-extract";
-import { createId } from "./lib/id";
+import { applyDarkMode, createId, readStoredDarkMode } from "@athlon/shared";
 import type { ReasoningEffort } from "./lib/reasoning";
 import {
   loadDocumentParseMode,
@@ -63,7 +63,6 @@ const SYSTEM_PROMPT = `
 - 如果发现潜在 bug、安全风险、合规风险、性能问题、逻辑矛盾或边界条件，应主动指出。
 `;
 
-const THEME_STORAGE_KEY = "athlonThemeMode";
 const HISTORY_LIMIT = 50;
 const NOTIFICATION_DURATION_MS = 2500;
 
@@ -254,21 +253,7 @@ export default function App() {
   const [history, setHistory] = useState<ConversationHistoryItem[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    try {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === "dark") {
-        return true;
-      }
-      if (stored === "light") {
-        return false;
-      }
-    } catch (error) {
-      console.error("加载主题设置失败:", error);
-    }
-
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  });
+  const [isDarkMode, setIsDarkMode] = useState(() => readStoredDarkMode());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [draftSettings, setDraftSettings] = useState<AppSettings>(() => loadSettings());
   const [documentParseMode, setDocumentParseMode] = useState<DocumentParseMode>(() => loadDocumentParseMode());
@@ -295,13 +280,7 @@ export default function App() {
   }, [pairwise]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", isDarkMode);
-    document.documentElement.setAttribute("data-theme", isDarkMode ? "dark" : "light");
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? "dark" : "light");
-    } catch (error) {
-      console.error("保存主题设置失败:", error);
-    }
+    applyDarkMode(isDarkMode);
   }, [isDarkMode]);
 
   useEffect(() => {

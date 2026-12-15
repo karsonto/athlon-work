@@ -13,6 +13,9 @@ import xml from "highlight.js/lib/languages/xml";
 import markdown from "highlight.js/lib/languages/markdown";
 import type { Components } from "react-markdown";
 import { Check, Copy, Eye } from "lucide-react";
+import { copyTextToClipboard, escapeHtml, extractMarkdownLanguage } from "@athlon/shared";
+
+export { copyTextToClipboard };
 
 hljs.registerLanguage("javascript", javascript);
 hljs.registerLanguage("js", javascript);
@@ -35,42 +38,6 @@ interface MarkdownContentProps {
   content: string;
   onCopy?: (message: string) => void;
   onPreviewHtml?: (code: string) => void;
-}
-
-export async function copyTextToClipboard(text: string) {
-  if (navigator.clipboard?.writeText && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "0";
-  textarea.style.left = "0";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-
-  const success = document.execCommand("copy");
-  document.body.removeChild(textarea);
-
-  if (!success) {
-    throw new Error("Clipboard copy command failed");
-  }
-}
-
-function extractLanguage(className?: string) {
-  return className?.replace("language-", "").trim() || "";
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 function highlightCode(code: string, language: string) {
@@ -172,7 +139,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         return (
           <CodeBlock
             code={code}
-            language={extractLanguage(child?.props.className)}
+            language={extractMarkdownLanguage(child?.props.className)}
             onCopy={onCopy}
             onPreviewHtml={onPreviewHtml}
           />

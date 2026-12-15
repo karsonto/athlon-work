@@ -11,6 +11,8 @@ export interface WorkspaceTreeNode {
   isDirectory: boolean;
   isPlaceholder: boolean;
   isExpanded: boolean;
+  /** Host WorkspaceFileIconKind (camel/lower); optional — client also resolves from name. */
+  iconKind?: string | null;
   children: WorkspaceTreeNode[];
 }
 
@@ -21,10 +23,25 @@ export interface WorkspaceSkillItem {
   isEnabled: boolean;
 }
 
+export interface WorkspaceMcpServer {
+  name: string;
+  enabled: boolean;
+  summary: string;
+  isHealthy: boolean;
+  isWarning: boolean;
+  isError: boolean;
+  isExpanded: boolean;
+  hasTools: boolean;
+  tools: string[];
+}
+
 export interface WorkspaceChangedFile {
   path: string;
+  name?: string;
   added: number;
   removed: number;
+  hasDiff?: boolean;
+  iconKind?: string | null;
   diffText: string;
 }
 
@@ -43,6 +60,22 @@ export interface WorkspaceLabels {
   browser: string;
   terminal: string;
   computerUse: string;
+  noWorkspace?: string;
+  filesEmptyHint?: string;
+  chooseWorkspace?: string;
+  skillsSection?: string;
+  mcpSection?: string;
+  skillFilterAll?: string;
+  skillFilterEnabled?: string;
+  skillFilterDisabled?: string;
+  openSkillHub?: string;
+  openSkillsFolder?: string;
+  skillOn?: string;
+  skillOff?: string;
+  filterSkills?: string;
+  filterMcp?: string;
+  noChanges?: string;
+  noChangesHint?: string;
 }
 
 export interface WorkspaceStateSnapshot {
@@ -51,12 +84,18 @@ export interface WorkspaceStateSnapshot {
   isMaximized: boolean;
   canMaximize: boolean;
   isNativeHosted: boolean;
+  /** When true, WPF owns tab chrome — React only paints panel content. */
+  contentOnly: boolean;
+  hasSessionWorkspace: boolean;
   activeTabId?: string | null;
   activeTabKind?: string | null;
+  skillsSection: "skills" | "mcp" | string;
+  skillFilter: "all" | "enabled" | "disabled" | string;
   labels: WorkspaceLabels;
   tabs: WorkspaceTabItem[];
   files: WorkspaceTreeNode[];
   skills: WorkspaceSkillItem[];
+  mcpServers: WorkspaceMcpServer[];
   changes: WorkspaceChangesState | null;
 }
 
@@ -66,8 +105,12 @@ const DEFAULT_WORKSPACE_STATE: WorkspaceStateSnapshot = {
   isMaximized: false,
   canMaximize: false,
   isNativeHosted: false,
+  contentOnly: true,
+  hasSessionWorkspace: false,
   activeTabId: null,
   activeTabKind: null,
+  skillsSection: "skills",
+  skillFilter: "all",
   labels: {
     files: "Files",
     skills: "Skills",
@@ -75,10 +118,27 @@ const DEFAULT_WORKSPACE_STATE: WorkspaceStateSnapshot = {
     browser: "Browser",
     terminal: "Terminal",
     computerUse: "Computer Use",
+    noWorkspace: "No workspace",
+    filesEmptyHint: "Choose a folder to browse project files.",
+    chooseWorkspace: "Choose workspace",
+    skillsSection: "Skills",
+    mcpSection: "MCP",
+    skillFilterAll: "All",
+    skillFilterEnabled: "On",
+    skillFilterDisabled: "Off",
+    openSkillHub: "Open Skill Hub",
+    openSkillsFolder: "Open skills folder",
+    skillOn: "On",
+    skillOff: "Off",
+    filterSkills: "Filter skills...",
+    filterMcp: "Filter MCP servers...",
+    noChanges: "No file changes",
+    noChangesHint: "Changes from the latest turn will appear here.",
   },
   tabs: [],
   files: [],
   skills: [],
+  mcpServers: [],
   changes: null,
 };
 
@@ -101,6 +161,11 @@ class WorkspaceStore {
   applyPatch(version: number, incoming: Partial<WorkspaceStateSnapshot>): void {
     if (version < this.version) return;
     this.version = version;
+    this.mergeSnapshot(incoming);
+  }
+
+  /** Merge getState / local flags without advancing version past host statePatch. */
+  mergeSnapshot(incoming: Partial<WorkspaceStateSnapshot>): void {
     this.state = {
       ...this.state,
       ...incoming,
@@ -108,13 +173,21 @@ class WorkspaceStore {
         ...this.state.labels,
         ...(incoming.labels || {}),
       },
-      enabled: incoming.enabled ?? true,
+      enabled: incoming.enabled ?? this.state.enabled ?? true,
+      contentOnly: incoming.contentOnly ?? this.state.contentOnly,
+      hasSessionWorkspace: incoming.hasSessionWorkspace ?? this.state.hasSessionWorkspace,
+      skillsSection: incoming.skillsSection ?? this.state.skillsSection,
+      skillFilter: incoming.skillFilter ?? this.state.skillFilter,
+      mcpServers: incoming.mcpServers ?? this.state.mcpServers,
+      files: incoming.files ?? this.state.files,
+      skills: incoming.skills ?? this.state.skills,
+      changes: incoming.changes !== undefined ? incoming.changes : this.state.changes,
     };
     this.emit();
   }
 
   resetForTests(): void {
-    this.state = DEFAULT_WORKSPACE_STATE;
+    this.state = { ...DEFAULT_WORKSPACE_STATE, labels: { ...DEFAULT_WORKSPACE_STATE.labels } };
     this.version = 0;
     this.emit();
   }

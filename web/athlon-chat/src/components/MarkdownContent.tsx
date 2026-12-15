@@ -28,6 +28,7 @@ import sql from "highlight.js/lib/languages/sql";
 import markdown from "highlight.js/lib/languages/markdown";
 import diff from "highlight.js/lib/languages/diff";
 import { Check, Copy, Eye } from "lucide-react";
+import { escapeHtml } from "@athlon/shared";
 import { postToHost } from "../protocol/bridge";
 import { timelineStore } from "../state/timelineStore";
 import { t } from "../utils/i18n";
@@ -112,10 +113,6 @@ function ensureMermaidLoaded(): Promise<boolean> {
     document.head.appendChild(script);
   });
   return mermaidLoadPromise;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function highlightCode(code: string, language: string): string {

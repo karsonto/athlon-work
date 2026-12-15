@@ -1,4 +1,5 @@
 using System.Windows;
+using Athlon.Agent.App.Services;
 using Velopack;
 
 namespace Athlon.Agent.App;
@@ -8,6 +9,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        WindowsAppToast.EnsureAppIdentity();
+
         VelopackApp.Build()
             .OnBeforeUninstallFastCallback(_ =>
             {

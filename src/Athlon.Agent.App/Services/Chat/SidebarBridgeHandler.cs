@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Windows.Threading;
 using Athlon.Agent.App.Resources;
+using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
@@ -17,13 +18,8 @@ namespace Athlon.Agent.App.Services.Chat;
 public sealed class SidebarBridgeHandler : IDisposable
 {
     private readonly WebBridgeDispatcher _bridge;
-    private readonly Func<string, Task> _postJson;
-    private readonly Func<bool> _isReady;
     private readonly MainShellViewModel _shell;
-    private readonly Dispatcher _dispatcher;
-
-    private long _stateVersion;
-    private bool _pushScheduled;
+    private readonly BridgeStatePusher _pusher;
     private bool _disposed;
 
     public SidebarBridgeHandler(
@@ -34,15 +30,18 @@ public sealed class SidebarBridgeHandler : IDisposable
         Dispatcher dispatcher)
     {
         _bridge = bridge;
-        _postJson = postJson;
-        _isReady = isReady;
         _shell = shell;
-        _dispatcher = dispatcher;
+        _pusher = new BridgeStatePusher(
+            "sidebar",
+            postJson,
+            isReady,
+            BuildStateSnapshot,
+            dispatcher);
 
         RegisterMethods(_bridge);
         SubscribeHostEvents();
 
-        if (_isReady())
+        if (isReady())
         {
             SchedulePushState();
         }
@@ -207,11 +206,59 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.RegisterSync("sidebar.openUpdateDialog", _ =>
+        {
+            if (_shell.UpdateBanner.OpenUpdateDialogCommand.CanExecute(null))
+            {
+                _shell.UpdateBanner.OpenUpdateDialogCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
         bridge.Register("sidebar.installUpdate", async _ =>
         {
-            if (_shell.UpdateBanner.InstallUpdateCommand.CanExecute(null))
+            if (_shell.UpdateBanner.OpenUpdateDialogCommand.CanExecute(null))
+            {
+                _shell.UpdateBanner.OpenUpdateDialogCommand.Execute(null);
+            }
+            else if (_shell.UpdateBanner.InstallUpdateCommand.CanExecute(null))
             {
                 await _shell.UpdateBanner.InstallUpdateCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync("sidebar.updateLater", _ =>
+        {
+            if (_shell.UpdateBanner.LaterCommand.CanExecute(null))
+            {
+                _shell.UpdateBanner.LaterCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("sidebar.updateSkip", async _ =>
+        {
+            if (_shell.UpdateBanner.SkipThisVersionCommand.CanExecute(null))
+            {
+                await _shell.UpdateBanner.SkipThisVersionCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.Register("sidebar.updateRestart", async _ =>
+        {
+            if (_shell.UpdateBanner.RestartNowCommand.CanExecute(null))
+            {
+                await _shell.UpdateBanner.RestartNowCommand.ExecuteAsync(null).ConfigureAwait(true);
             }
 
             SchedulePushState();
@@ -305,27 +352,7 @@ public sealed class SidebarBridgeHandler : IDisposable
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var snapshot = BuildStateSnapshot();
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("sidebar", version, snapshot));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     public object BuildStateSnapshot()
     {
@@ -395,25 +422,28 @@ public sealed class SidebarBridgeHandler : IDisposable
             update = new
             {
                 visible = _shell.UpdateBanner.IsUpdateBannerVisible,
+                dialogVisible = _shell.UpdateBanner.IsUpdateDialogVisible,
                 tooltip = _shell.UpdateBanner.UpdateBannerText ?? string.Empty,
                 isInstalling = _shell.UpdateBanner.IsInstallingUpdate,
                 label = Strings.Get("Update_PillButton"),
-                installingLabel = Strings.Get("Update_PillInstalling")
+                installingLabel = Strings.Get("Update_PillInstalling"),
+                currentVersion = _shell.UpdateBanner.CurrentVersion ?? string.Empty,
+                targetVersion = _shell.UpdateBanner.TargetVersion ?? string.Empty,
+                status = _shell.UpdateBanner.UpdateStatus ?? "available",
+                progress = _shell.UpdateBanner.DownloadProgress,
+                statusMessage = _shell.UpdateBanner.StatusMessage ?? string.Empty,
+                title = Strings.Get("Update_DialogTitle"),
+                subtitle = Strings.Format("Update_DialogSubtitle", AppVersionInfo.ProductName),
+                skipLabel = Strings.Get("Update_SkipThisVersion"),
+                laterLabel = Strings.Get("Update_Later"),
+                restartLabel = Strings.Get("Update_RestartNow"),
+                productName = AppVersionInfo.ProductName
             }
         };
     }
 
-    private static string? GetString(JsonElement? element, string name)
-    {
-        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        return element.Value.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()
-            : null;
-    }
+    private static string? GetString(JsonElement? element, string name) =>
+        JsonElementParams.GetString(element, name);
 
     public void Dispose()
     {
@@ -423,6 +453,7 @@ public sealed class SidebarBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.ComposerHarness.PropertyChanged -= OnSubPropertyChanged;
         _shell.UpdateBanner.PropertyChanged -= OnSubPropertyChanged;

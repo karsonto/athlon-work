@@ -9,6 +9,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useDraggableDialog } from "../../hooks/useDraggableDialog";
 import { ipcClient } from "../../protocol/ipc";
 import {
   CAPTURE_BACKGROUNDS,
@@ -206,6 +207,7 @@ export function CaptureWindowModal() {
   );
   const imgRef = useRef<HTMLImageElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const { dialogStyle, dragHandleProps } = useDraggableDialog(state.open);
 
   const background = useMemo(
     () => CAPTURE_BACKGROUNDS.find((item) => item.id === state.backgroundId) ?? CAPTURE_BACKGROUNDS[0],
@@ -289,8 +291,8 @@ export function CaptureWindowModal() {
 
   return (
     <div className="capture-window-modal" role="dialog" aria-modal="true" aria-label="Capture Window">
-      <div className="capture-window-dialog">
-        <header className="capture-window-header">
+      <div className="capture-window-dialog" style={dialogStyle}>
+        <header className="capture-window-header dialog-drag-handle" {...dragHandleProps}>
           <div className="capture-window-title">
             <Camera size={16} />
             <span>Capture Window</span>

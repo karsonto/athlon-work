@@ -15,10 +15,14 @@ import { SkillHubPage } from "../skillhub/SkillHubPage";
 import { TeamsPage } from "../teams/TeamsPage";
 import { ModelSetupPrompt } from "./ModelSetupPrompt";
 import { ShellLayout } from "./ShellLayout";
+import { SoftwareUpdateModal } from "./SoftwareUpdateModal";
 
 /**
  * Unified shell for the chat WebView: React navigation sidebar + page content
- * (Chat / SkillHub / Settings / Knowledge / Teams). Workspace tools pane stays native WPF.
+ * (Chat / SkillHub / Settings / Knowledge / Teams).
+ *
+ * Workspace tools stay native WPF (`WorkspacePaneView`). Pass `workspace={null}` on purpose —
+ * React `WorkspacePane` is WIP and must not be dual-wired in production until P1.
  */
 export function ShellApp() {
   const layout = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot, layoutStore.getSnapshot);
@@ -75,6 +79,7 @@ export function ShellApp() {
         }
       />
       <ModelSetupPrompt />
+      <SoftwareUpdateModal />
       <ErrorBanner />
       <CaptureWindowModal />
       <RecordWindowEngine />

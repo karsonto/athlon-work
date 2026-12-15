@@ -13,6 +13,14 @@ export default defineConfig({
   // Relative asset URLs — AthlonWebStaticServer hosts the SPA at a fixed local port.
   base: "./",
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@athlon/shared": path.resolve(rootDir, "../shared"),
+      react: path.resolve(rootDir, "node_modules/react"),
+      "react-dom": path.resolve(rootDir, "node_modules/react-dom"),
+    },
+    dedupe: ["react", "react-dom"],
+  },
   server: {
     host: true,
     port: 5178,

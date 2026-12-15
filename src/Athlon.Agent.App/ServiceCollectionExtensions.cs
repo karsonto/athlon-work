@@ -240,8 +240,6 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<SkillHubViewModel>();
 
-        services.AddSingleton<PageViewFactory>();
-
         services.AddSingleton<AthlonWebStaticServer>();
 
         services.AddSingleton<RoomStore>();

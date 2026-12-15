@@ -11,6 +11,14 @@ export default defineConfig({
   // Absolute asset URLs so /r/{roomId} does not resolve JS/CSS under /r/assets/.
   base: "/",
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@athlon/shared": path.resolve(rootDir, "../shared"),
+      react: path.resolve(rootDir, "node_modules/react"),
+      "react-dom": path.resolve(rootDir, "node_modules/react-dom"),
+    },
+    dedupe: ["react", "react-dom"],
+  },
   server: {
     host: true,
     port: 5179,

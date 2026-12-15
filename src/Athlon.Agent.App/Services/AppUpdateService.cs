@@ -2,6 +2,7 @@ using Athlon.Agent.App.Localization;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.BehaviorReport;
+using Athlon.Agent.Core.Storage;
 using Athlon.Agent.Infrastructure.BehaviorReport;
 using Velopack;
 
@@ -11,11 +12,16 @@ public sealed class AppUpdateService
 {
     private readonly AppSettings _settings;
     private readonly IUserNotifier _notifier;
+    private readonly IAppSettingsRepository _settingsRepository;
 
-    public AppUpdateService(AppSettings settings, IUserNotifier notifier)
+    public AppUpdateService(
+        AppSettings settings,
+        IUserNotifier notifier,
+        IAppSettingsRepository settingsRepository)
     {
         _settings = settings;
         _notifier = notifier;
+        _settingsRepository = settingsRepository;
     }
 
     /// <summary>
@@ -42,6 +48,13 @@ public sealed class AppUpdateService
             }
 
             var version = updateInfo.TargetFullRelease.Version.ToString();
+            if (IsSkippedVersion(version))
+            {
+                App.StartupTrace($"Update quiet check skipped: user skipped version {version}");
+                RecordUpdateCheck(hasUpdate: false, version: version);
+                return null;
+            }
+
             RecordUpdateCheck(hasUpdate: true, version: version);
             return new AppUpdateQuietResult(updateInfo, version, baseUrl);
         }
@@ -54,6 +67,42 @@ public sealed class AppUpdateService
             App.StartupTrace($"Update quiet check failed: {ex.Message}");
             return null;
         }
+    }
+
+    public bool IsSkippedVersion(string version) =>
+        !string.IsNullOrWhiteSpace(version)
+        && string.Equals(_settings.Update.SkippedVersion?.Trim(), version.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public async Task SkipVersionAsync(string version, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return;
+        }
+
+        _settings.Update.SkippedVersion = version.Trim();
+        await _settingsRepository.SaveSettingsAsync(_settings, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DownloadAsync(
+        AppUpdateQuietResult pending,
+        Action<int>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        cancellationToken.ThrowIfCancellationRequested();
+        await AppUpdateCoordinator.DownloadAsync(
+                pending.BaseUrl,
+                pending.UpdateInfo,
+                progress,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public void ApplyRestart(AppUpdateQuietResult pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        AppUpdateCoordinator.ApplyAndRestart(pending.BaseUrl, pending.UpdateInfo);
     }
 
     public async Task ApplyAsync(AppUpdateQuietResult pending, CancellationToken cancellationToken = default)

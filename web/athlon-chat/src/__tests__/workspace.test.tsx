@@ -12,50 +12,84 @@ describe("WorkspacePane", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     version += 10;
+    workspaceStore.resetForTests();
     workspaceStore.applyPatch(version, {
       enabled: true,
+      contentOnly: false,
       isEmpty: true,
       isMaximized: false,
       canMaximize: false,
       isNativeHosted: false,
+      hasSessionWorkspace: true,
       activeTabId: null,
       activeTabKind: null,
       tabs: [],
       files: [],
       skills: [],
+      mcpServers: [],
       changes: null,
     });
   });
 
   it("renders launcher cards when no tab is open and opens a tab via IPC", () => {
     const invokeSpy = vi.spyOn(ipcClient, "invoke").mockResolvedValue({});
-    render(<WorkspacePane />);
+    render(<WorkspacePane contentOnly={false} />);
 
     const filesCard = screen.getByRole("button", { name: "Files" });
     fireEvent.click(filesCard);
     expect(invokeSpy).toHaveBeenCalledWith("workspace.openTab", { kind: "files" });
   });
 
-  it("switches to header-only mode when a native Browser or Terminal tab is active", () => {
+  it("hides chrome when contentOnly so WPF tabs are not duplicated", () => {
+    version += 1;
+    workspaceStore.applyPatch(version, {
+      contentOnly: true,
+      isEmpty: false,
+      isNativeHosted: false,
+      activeTabId: "tab-changes",
+      activeTabKind: "changes",
+      tabs: [{ id: "tab-changes", kind: "changes", title: "改动", canClose: true }],
+      changes: { headline: "", addedText: "", removedText: "", files: [] },
+    });
+
+    const { container } = render(<WorkspacePane contentOnly />);
+    expect(container.querySelector(".ws-tabbar")).toBeNull();
+    expect(container.querySelector(".ws-pane-content-only")).toBeTruthy();
+  });
+
+  it("renders typed file icons in the files panel", () => {
     vi.spyOn(ipcClient, "invoke").mockResolvedValue({});
     version += 1;
     workspaceStore.applyPatch(version, {
+      contentOnly: true,
       isEmpty: false,
-      isNativeHosted: true,
-      activeTabId: "tab-browser",
-      activeTabKind: "browser",
-      tabs: [{ id: "tab-browser", kind: "browser", title: "Browser", canClose: true }],
+      hasSessionWorkspace: true,
+      activeTabId: "tab-files",
+      activeTabKind: "files",
+      tabs: [{ id: "tab-files", kind: "files", title: "Files", canClose: true }],
+      files: [
+        {
+          name: "Program.cs",
+          path: "Program.cs",
+          isDirectory: false,
+          isPlaceholder: false,
+          isExpanded: false,
+          iconKind: "csharp",
+          children: [],
+        },
+      ],
     });
 
-    const { container } = render(<WorkspacePane />);
-    expect(screen.getByText("Browser")).toBeTruthy();
-    expect(container.querySelector(".ws-content")).toBeNull();
+    const { container } = render(<WorkspacePane contentOnly />);
+    expect(container.querySelector('.ws-file-icon[title="csharp"]')).toBeTruthy();
+    expect(screen.getByText("Program.cs")).toBeTruthy();
   });
 
   it("renders skills panel and toggles skill via IPC", () => {
     const invokeSpy = vi.spyOn(ipcClient, "invoke").mockResolvedValue({});
     version += 1;
     workspaceStore.applyPatch(version, {
+      contentOnly: false,
       isEmpty: false,
       isNativeHosted: false,
       activeTabId: "tab-skills",
@@ -71,8 +105,9 @@ describe("WorkspacePane", () => {
       ],
     });
 
-    render(<WorkspacePane />);
-    const toggleBtn = screen.getByRole("button", { name: "On" });
+    const { container } = render(<WorkspacePane />);
+    const toggleBtn = container.querySelector(".composer-pill-btn") as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
     fireEvent.click(toggleBtn);
     expect(invokeSpy).toHaveBeenCalledWith("workspace.toggleSkill", {
       name: "git-helper",

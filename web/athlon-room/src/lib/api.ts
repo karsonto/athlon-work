@@ -1,3 +1,4 @@
+import { createId, formatBytes, newId } from "@athlon/shared";
 import type {
   AgentTraceStep,
   RoomAgentProfileData,
@@ -13,6 +14,8 @@ import type {
   RoomPresenceSnapshot,
   WorkspaceItem,
 } from "../types";
+
+export { createId, formatBytes, newId };
 
 export function apiUrl(baseUrl: string, path: string): string {
   const base = baseUrl.replace(/\/$/, "");
@@ -500,38 +503,6 @@ export function connectEvents(
   });
   es.onerror = (ev) => onError?.(ev);
   return es;
-}
-
-export function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/**
- * UUID / id helper that works outside secure contexts.
- * `crypto.randomUUID` is missing on http://{LAN-IP} (non-localhost HTTP).
- */
-export function newId(): string {
-  const c = globalThis.crypto;
-  if (c && typeof c.randomUUID === "function") {
-    return c.randomUUID();
-  }
-
-  if (c && typeof c.getRandomValues === "function") {
-    const bytes = new Uint8Array(16);
-    c.getRandomValues(bytes);
-    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-    const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  }
-
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
-    const r = (Math.random() * 16) | 0;
-    const v = ch === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
 }
 
 /** Local fallback only; prefer `resolveSenderId` (IP-bound via server). */

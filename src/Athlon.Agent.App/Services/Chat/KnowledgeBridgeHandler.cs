@@ -391,35 +391,13 @@ public sealed class KnowledgeBridgeHandler : IDisposable
     }
 
     private static string? GetString(JsonElement? parameters, string name) =>
-        TryGetString(parameters, name, out var value) ? value : null;
+        JsonElementParams.GetString(parameters, name);
 
-    private static bool TryGetString(JsonElement? parameters, string name, out string value)
-    {
-        if (parameters is { ValueKind: JsonValueKind.Object } p
-            && p.TryGetProperty(name, out var el)
-            && el.ValueKind == JsonValueKind.String)
-        {
-            value = el.GetString() ?? string.Empty;
-            return true;
-        }
+    private static bool TryGetString(JsonElement? parameters, string name, out string value) =>
+        JsonElementParams.TryGetString(parameters, name, out value);
 
-        value = string.Empty;
-        return false;
-    }
-
-    private static bool TryGetBool(JsonElement? parameters, string name, out bool value)
-    {
-        if (parameters is { ValueKind: JsonValueKind.Object } p
-            && p.TryGetProperty(name, out var el)
-            && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
-        {
-            value = el.GetBoolean();
-            return true;
-        }
-
-        value = false;
-        return false;
-    }
+    private static bool TryGetBool(JsonElement? parameters, string name, out bool value) =>
+        JsonElementParams.TryGetBool(parameters, name, out value);
 
     private static List<string> CollectPaths(JsonElement? parameters, IReadOnlyList<object>? additionalObjects)
     {
@@ -441,22 +419,8 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             .ToList();
     }
 
-    private static List<string> GetStringArray(JsonElement? parameters, string name)
-    {
-        if (parameters is not { ValueKind: JsonValueKind.Object } p
-            || !p.TryGetProperty(name, out var el)
-            || el.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
-        return el.EnumerateArray()
-            .Where(item => item.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetString())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Cast<string>()
-            .ToList();
-    }
+    private static List<string> GetStringArray(JsonElement? parameters, string name) =>
+        JsonElementParams.GetStringArray(parameters, name);
 
     public void Dispose()
     {

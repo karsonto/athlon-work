@@ -122,9 +122,7 @@
             </Grid>
         </Border>
 
-        <!-- Unified WebView shell:
-             Chat: must stay in column 1 only (never span into column 2 — WebView2 HWND paints over WPF).
-             Settings/...: moves to column 0 for React sidebar-only; WPF page uses column 1. -->
+        <!-- Unified WebView shell (React pages). Keep ColumnSpan=1 so WebView2 never covers workspace column 2. -->
         <controls:WebChatView x:Name="UnifiedShellWebView"
                               Grid.Row="1"
                               Grid.RowSpan="2"
@@ -136,28 +134,7 @@
                               ClipToBounds="True"
                               Background="{DynamicResource Brush.AppBackground}" />
 
-        <!-- Native WPF page host (visible only when CurrentPage != Chat) -->
-        <Border x:Name="MainWorkspaceCard"
-                Grid.Row="1"
-                Grid.RowSpan="2"
-                Grid.Column="1"
-                Panel.ZIndex="2"
-                Visibility="Collapsed"
-                Style="{StaticResource MainWorkspaceCardOuterStyle}">
-            <Border x:Name="MainWorkspaceCardInner"
-                    Style="{StaticResource MainWorkspaceCardInnerStyle}">
-                <i:Interaction.Behaviors>
-                    <behaviors:RoundedClipBehavior x:Name="MainWorkspaceCardClip"
-                                                   CornerRadius="{x:Static app:AppLayoutMetrics.MainWorkspaceCardCornerRadius}" />
-                </i:Interaction.Behaviors>
-                <Grid>
-                    <ContentControl x:Name="PageHost"
-                                    Content="{Binding CurrentPageView}" />
-                </Grid>
-            </Border>
-        </Border>
-
-        <!-- Right workspace tools pane (native WPF: Files / Skills / Browser / Terminal / Changes) -->
+        <!-- Right workspace tools pane: WPF tab chrome + Browser/Terminal; Files/Skills/Changes in React. -->
         <Border x:Name="ContextSidebarPanel"
                 Grid.Row="1"
                 Grid.RowSpan="2"
@@ -167,22 +144,8 @@
                 Background="{DynamicResource Brush.AppBackground}"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="1,0,0,0">
-            <views:WorkspacePaneView />
+            <views:WorkspacePaneView x:Name="WorkspacePaneHost" />
         </Border>
-
-        <!-- Sidebar | WPF-page splitter (only when a native Settings/Knowledge/... page is open) -->
-        <GridSplitter x:Name="NativePageSidebarSplitter"
-                      Grid.Row="1"
-                      Grid.RowSpan="2"
-                      Grid.Column="0"
-                      Width="6"
-                      HorizontalAlignment="Right"
-                      ResizeDirection="Columns"
-                      ResizeBehavior="CurrentAndNext"
-                      Background="Transparent"
-                      Panel.ZIndex="12"
-                      Visibility="Collapsed"
-                      DragCompleted="NativePageSidebarSplitter_OnDragCompleted" />
 
         <GridSplitter x:Name="ContextSidebarSplitter"
                       Grid.Row="1"
@@ -196,23 +159,6 @@
                       Panel.ZIndex="12"
                       Visibility="Collapsed"
                       DragCompleted="ContextSidebarSplitter_OnDragCompleted" />
-
-        <!-- Collapsed left affordance: shown only on native WPF pages when sidebar is hidden -->
-        <Button x:Name="NavigationSidebarCollapsedRail"
-                Grid.Row="1"
-                Grid.RowSpan="2"
-                Grid.Column="1"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Margin="10,12,0,0"
-                Panel.ZIndex="15"
-                Style="{StaticResource RightSidebarToggleButtonStyle}"
-                Command="{Binding ToggleNavigationSidebarCommand}"
-                ToolTip="{Binding NavigationSidebarToggleToolTip}"
-                Visibility="Collapsed">
-            <controls:LeftSidebarToggleIcon Foreground="{DynamicResource Brush.SubtleText}"
-                                            IsPanelOpen="{Binding IsNavigationSidebarVisible}" />
-        </Button>
 
         <!-- Collapsed right affordance: reopen workspace tools when the context pane is hidden -->
         <Button x:Name="ContextSidebarCollapsedRail"

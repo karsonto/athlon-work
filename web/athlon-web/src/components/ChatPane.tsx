@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { ArrowDown, Check, ChevronRight, Copy, FileImage, FileText, X } from "lucide-react";
 import type { ChatMessage, FileAttachment } from "../types";
 import { AthlonIcon } from "./AthlonIcon";
-import { copyTextToClipboard, MarkdownContent } from "./MarkdownContent";
+import { buildPreviewDocument, copyTextToClipboard } from "@athlon/shared";
+import { MarkdownContent } from "./MarkdownContent";
 
 const STICK_TO_BOTTOM_THRESHOLD = 96;
 
@@ -11,31 +12,6 @@ interface ChatPaneProps {
   messages: ChatMessage[];
   isSending: boolean;
   onCopyNotice: (message: string) => void;
-}
-
-function buildPreviewDocument(rawHtml: string) {
-  if (/<html[\s>]|<!doctype/i.test(rawHtml)) {
-    return rawHtml;
-  }
-
-  return `<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HTML 预览</title>
-    <style>
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background: #ffffff;
-      }
-    </style>
-  </head>
-  <body>
-${rawHtml}
-  </body>
-</html>`;
 }
 
 function formatResponseDuration(ms: number): string {
