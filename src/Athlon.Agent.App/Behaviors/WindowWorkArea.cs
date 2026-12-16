@@ -109,8 +109,9 @@ internal static class WindowWorkArea
     /// <summary>
     /// Clamps <see cref="Window.MinHeight"/> / <see cref="Window.MinWidth"/>, size, and
     /// position so the window stays inside the monitor work area.
-    /// When the window is (or should stay) maximized, restore bounds are fitted first so
-    /// the maximized frame fills the real Windows work area above the taskbar.
+    /// Maximized windows only get min-size clamping — never toggle
+    /// <see cref="Window.WindowState"/>. Flipping Maximized↔Normal during startup
+    /// breaks WebView2 HWND layout (blank sidebar + chat).
     /// </summary>
     public static void FitToWorkArea(Window window)
     {
@@ -126,7 +127,30 @@ internal static class WindowWorkArea
             return;
         }
 
-        var startMaximized = window.WindowState == WindowState.Maximized;
+        var availWidth = Math.Max(0, work.Width - (EdgeMarginDip * 2));
+        var availHeight = Math.Max(0, work.Height - (EdgeMarginDip * 2));
+        if (availWidth <= 0 || availHeight <= 0)
+        {
+            return;
+        }
+
+        // Always keep mins inside the work area (small / high-DPI screens).
+        if (window.MinWidth > availWidth)
+        {
+            window.MinWidth = availWidth;
+        }
+
+        if (window.MinHeight > availHeight)
+        {
+            window.MinHeight = availHeight;
+        }
+
+        // Startup Maximized is handled by WM_GETMINMAXINFO. Do not thrash state here.
+        if (window.WindowState == WindowState.Maximized)
+        {
+            return;
+        }
+
         var width = double.IsNaN(window.Width) || window.Width <= 0 ? 0 : window.Width;
         var height = double.IsNaN(window.Height) || window.Height <= 0 ? 0 : window.Height;
         var layout = ComputeFit(
@@ -139,13 +163,6 @@ internal static class WindowWorkArea
             window.Left,
             window.Top);
 
-        // Apply restore bounds while Normal so Width/Height/Left/Top stick; then
-        // re-maximize to fill the monitor work area (taskbar-aware via WM_GETMINMAXINFO).
-        if (startMaximized && window.WindowState == WindowState.Maximized)
-        {
-            window.WindowState = WindowState.Normal;
-        }
-
         window.MinWidth = layout.MinWidth;
         window.MinHeight = layout.MinHeight;
         window.Width = layout.Width;
@@ -153,11 +170,6 @@ internal static class WindowWorkArea
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = layout.Left;
         window.Top = layout.Top;
-
-        if (startMaximized)
-        {
-            window.WindowState = WindowState.Maximized;
-        }
     }
 
     /// <summary>
