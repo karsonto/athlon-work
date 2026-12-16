@@ -127,25 +127,19 @@ internal static class WindowWorkArea
             return;
         }
 
-        var availWidth = Math.Max(0, work.Width - (EdgeMarginDip * 2));
-        var availHeight = Math.Max(0, work.Height - (EdgeMarginDip * 2));
-        if (availWidth <= 0 || availHeight <= 0)
+        // Mins may equal the full work area; the 8px margin applies only to the restored rect.
+        if (window.MinWidth > work.Width)
         {
-            return;
+            window.MinWidth = work.Width;
         }
 
-        // Always keep mins inside the work area (small / high-DPI screens).
-        if (window.MinWidth > availWidth)
+        if (window.MinHeight > work.Height)
         {
-            window.MinWidth = availWidth;
+            window.MinHeight = work.Height;
         }
 
-        if (window.MinHeight > availHeight)
-        {
-            window.MinHeight = availHeight;
-        }
-
-        // Startup Maximized is handled by WM_GETMINMAXINFO. Do not thrash state here.
+        // Do not thrash WindowState here — Maximized↔Normal during startup blacks out WebView2.
+        // Startup maximize is deferred until ShellReady (see MainWindow.OnUnifiedShellReady).
         if (window.WindowState == WindowState.Maximized)
         {
             return;
@@ -279,7 +273,7 @@ internal static class WindowWorkArea
             }
         }
 
-        Marshal.StructureToPtr(mmi, lParam, fDeleteOld: true);
+        Marshal.StructureToPtr(mmi, lParam, fDeleteOld: false);
         handled = true;
         return IntPtr.Zero;
     }

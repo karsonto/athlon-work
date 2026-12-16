@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using System.Threading;
 using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Navigation;
@@ -166,6 +167,19 @@ public partial class MainWindow : Window
         _settingsBridge?.SchedulePushState();
         _knowledgeBridge?.SchedulePushState();
         _teamsBridge?.SchedulePushState();
+
+        // Maximize only after the React shell has painted. Opening Maximized with
+        // WindowStyle=None + WindowChrome blacks out WebView2 (same lesson as TeamTrace).
+        // WM_GETMINMAXINFO then sizes the maximize into the monitor work area.
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Loaded,
+            () =>
+            {
+                if (WindowState != WindowState.Maximized)
+                {
+                    WindowState = WindowState.Maximized;
+                }
+            });
     }
 
     private void OnWorkspaceShellReady(object? sender, EventArgs e)

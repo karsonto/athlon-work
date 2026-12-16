@@ -237,6 +237,11 @@ public partial class WebChatView : UserControl
     {
         if (IsVisible)
         {
+            if (!_initialized && CanRender())
+            {
+                _ = EnsureReadyAsync();
+            }
+
             // Reported with needsRender because this is one of the few events that can rescue an
             // orphaned render; seeing it fire with needsRender=true is how we learn the rescue worked.
             ChatRenderTrace.Record("visibleChanged", $"now=True needsRender={_needsRender}");
@@ -246,6 +251,12 @@ public partial class WebChatView : UserControl
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (!_initialized && CanRender())
+        {
+            // Init may have deferred until the host had a non-zero size.
+            _ = EnsureReadyAsync();
+        }
+
         if (_needsRender && CanRender())
         {
             ChatRenderTrace.Record(

@@ -48,6 +48,22 @@ public partial class WebChatView
 
         try
         {
+            // Wait until the host has a real size. Creating WebView2 at 0×0 (or while the
+            // parent is still settling into Maximized) leaves a dead HWND — blank sidebar/chat.
+            for (var i = 0; i < 8 && (ActualWidth < 1 || ActualHeight < 1); i++)
+            {
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            }
+
+            if (ActualWidth < 1 || ActualHeight < 1)
+            {
+                App.StartupTrace(
+                    $"WebChatView deferring init until sized (w={ActualWidth:0.##} h={ActualHeight:0.##})");
+                // SizeChanged / IsVisibleChanged will retry via EnsureReadyAsync once layout settles.
+                _initTask = null;
+                return;
+            }
+
             await WebView2Initializer.EnsureCoreWebView2Async(ChatWebView).ConfigureAwait(true);
             ChatWebView.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
             ChatWebView.CoreWebView2.Settings.IsScriptEnabled = true;
