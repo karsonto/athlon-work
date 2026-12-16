@@ -40,6 +40,8 @@ public partial class MainWindow : Window
     private SettingsBridgeHandler? _settingsBridge;
     private KnowledgeBridgeHandler? _knowledgeBridge;
     private TeamsBridgeHandler? _teamsBridge;
+    private bool _startupMaximizeDone;
+    private DispatcherTimer? _startupMaximizeFallback;
 
     public MainWindow(
         MainShellViewModel viewModel,
@@ -90,7 +92,9 @@ public partial class MainWindow : Window
         UnifiedShellWebView.InitializationFailed += OnChatWebViewInitializationFailed;
         UnifiedShellWebView.ScriptExecutionFailed += OnChatWebViewScriptExecutionFailed;
         UnifiedShellWebView.ShellReady += OnUnifiedShellReady;
+        UnifiedShellWebView.ShellPainted += OnUnifiedShellPainted;
         UnifiedShellWebView.TtsController = _chatTtsController;
+        StateChanged += OnMainWindowStateChanged;
 
         _composerBridge = new ComposerBridgeHandler(UnifiedShellWebView, _viewModel);
         _sidebarBridge = new SidebarBridgeHandler(
@@ -168,17 +172,79 @@ public partial class MainWindow : Window
         _knowledgeBridge?.SchedulePushState();
         _teamsBridge?.SchedulePushState();
 
-        // Maximize only after the React shell has painted. Opening Maximized with
-        // WindowStyle=None + WindowChrome blacks out WebView2 (same lesson as TeamTrace).
-        // WM_GETMINMAXINFO then sizes the maximize into the monitor work area.
+        // ShellReady is NavigationCompleted only — too early to maximize (blacks out WebView2).
+        // Wait for React shellPainted; fall back after a short delay if the signal never arrives.
+        ScheduleStartupMaximizeFallback();
+    }
+
+    private void OnUnifiedShellPainted(object? sender, EventArgs e)
+    {
+        TryMaximizeAfterShellPaint("shellPainted");
+    }
+
+    private void ScheduleStartupMaximizeFallback()
+    {
+        if (_startupMaximizeDone)
+        {
+            return;
+        }
+
+        _startupMaximizeFallback ??= new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        _startupMaximizeFallback.Tick -= OnStartupMaximizeFallbackTick;
+        _startupMaximizeFallback.Tick += OnStartupMaximizeFallbackTick;
+        _startupMaximizeFallback.Stop();
+        _startupMaximizeFallback.Start();
+    }
+
+    private void OnStartupMaximizeFallbackTick(object? sender, EventArgs e)
+    {
+        _startupMaximizeFallback?.Stop();
+        TryMaximizeAfterShellPaint("fallback");
+    }
+
+    private void TryMaximizeAfterShellPaint(string reason)
+    {
+        if (_startupMaximizeDone)
+        {
+            return;
+        }
+
+        _startupMaximizeDone = true;
+        _startupMaximizeFallback?.Stop();
+        App.StartupTrace($"MainWindow maximize after shell paint ({reason})");
+
+        // Opening Maximized with WindowStyle=None + WindowChrome blacks out WebView2
+        // unless a real paint frame already happened (same lesson as TeamTrace).
+        if (WindowState != WindowState.Maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+
         Dispatcher.BeginInvoke(
             DispatcherPriority.Loaded,
             () =>
             {
-                if (WindowState != WindowState.Maximized)
-                {
-                    WindowState = WindowState.Maximized;
-                }
+                UnifiedShellWebView.NudgeComposition();
+                WorkspacePaneHost.ReactHost.NudgeComposition();
+            });
+    }
+
+    private void OnMainWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState != WindowState.Maximized)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Loaded,
+            () =>
+            {
+                UnifiedShellWebView.NudgeComposition();
+                WorkspacePaneHost.ReactHost.NudgeComposition();
             });
     }
 
@@ -351,7 +417,15 @@ public partial class MainWindow : Window
         UnifiedShellWebView.InitializationFailed -= OnChatWebViewInitializationFailed;
         UnifiedShellWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
         UnifiedShellWebView.ShellReady -= OnUnifiedShellReady;
+        UnifiedShellWebView.ShellPainted -= OnUnifiedShellPainted;
         WorkspacePaneHost.ReactHost.ShellReady -= OnWorkspaceShellReady;
+        StateChanged -= OnMainWindowStateChanged;
+        if (_startupMaximizeFallback is not null)
+        {
+            _startupMaximizeFallback.Stop();
+            _startupMaximizeFallback.Tick -= OnStartupMaximizeFallbackTick;
+            _startupMaximizeFallback = null;
+        }
 
         _layoutBridge?.Dispose();
         _layoutBridge = null;

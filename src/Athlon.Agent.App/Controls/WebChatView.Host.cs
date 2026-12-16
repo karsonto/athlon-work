@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -203,6 +204,9 @@ public partial class WebChatView
                             ? detailElement.GetString()
                             : "";
                         ChatRenderTrace.Record("page", $"kind={issueKind} detail={issueDetail}");
+                        break;
+                    case "shellPainted":
+                        ShellPainted?.Invoke(this, EventArgs.Empty);
                         break;
                     case "snapshotRestored":
                         _pendingSnapshotSwitch?.TrySetResult(true);
@@ -466,6 +470,14 @@ public partial class WebChatView
             return true;
         }
 
+        // Temp-file shell HTML (Navigate via file:// — NavigateToString blacks out under custom chrome).
+        if (uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+            && uri.Contains("athlon-shell-", StringComparison.OrdinalIgnoreCase)
+            && uri.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         return uri.StartsWith(ChatMarkdownAssets.VirtualBaseUrl, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -599,12 +611,22 @@ public partial class WebChatView
         try
         {
             ChatWebView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
-            ChatWebView.NavigateToString(
-                _htmlBuilder.BuildShellHtml(
-                    ResolveSsoDisplayName(),
-                    TtsController?.Enabled ?? false,
-                    atomicReplay: ResolveAtomicReplayEnabled(),
-                    viewMode: ShellViewMode));
+
+            // NavigateToString + WindowStyle=None often blacks out WebView2 (same lesson as TeamTrace).
+            // Load via a temp file URI so Chromium composites the React shell reliably.
+            var html = _htmlBuilder.BuildShellHtml(
+                ResolveSsoDisplayName(),
+                TtsController?.Enabled ?? false,
+                atomicReplay: ResolveAtomicReplayEnabled(),
+                viewMode: ShellViewMode);
+            TryDeleteShellTempHtml();
+            _shellTempHtmlPath = Path.Combine(
+                Path.GetTempPath(),
+                $"athlon-shell-{ShellViewMode}-{Guid.NewGuid():N}.html");
+            await File.WriteAllTextAsync(_shellTempHtmlPath, html, Encoding.UTF8).ConfigureAwait(true);
+            var navUri = new Uri(_shellTempHtmlPath).AbsoluteUri;
+            ChatWebView.CoreWebView2.Navigate(navUri);
+
             var success = await _documentReadyTcs.Task.ConfigureAwait(true);
             if (!success || generation != _navigationGeneration)
             {

@@ -131,7 +131,7 @@
                               Panel.ZIndex="1"
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Stretch"
-                              ClipToBounds="True"
+                              ClipToBounds="False"
                               Background="{DynamicResource Brush.AppBackground}" />
 
         <!-- Right workspace tools pane: WPF tab chrome + Browser/Terminal; Files/Skills/Changes in React. -->

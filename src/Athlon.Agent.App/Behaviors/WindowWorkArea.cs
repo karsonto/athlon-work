@@ -139,7 +139,7 @@ internal static class WindowWorkArea
         }
 
         // Do not thrash WindowState here — Maximized↔Normal during startup blacks out WebView2.
-        // Startup maximize is deferred until ShellReady (see MainWindow.OnUnifiedShellReady).
+        // Startup maximize waits for React shellPainted (see MainWindow.TryMaximizeAfterShellPaint).
         if (window.WindowState == WindowState.Maximized)
         {
             return;

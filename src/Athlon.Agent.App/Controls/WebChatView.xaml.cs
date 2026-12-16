@@ -27,6 +27,7 @@ public partial class WebChatView : UserControl
     private readonly WebBridgeDispatcher _bridge = new();
     private Task? _initTask;
     private bool _initialized;
+    private string? _shellTempHtmlPath;
     private bool _documentReady;
     private TaskCompletionSource<bool> _documentReadyTcs = CreateCompletedDocumentReadyTcs();
     private int _navigationGeneration;
@@ -94,11 +95,46 @@ public partial class WebChatView : UserControl
     public event EventHandler<ReviewFilesRequestedEventArgs>? ReviewFilesRequested;
     public event EventHandler? ShellReady;
 
+    /// <summary>
+    /// Raised when the React shell reports a committed paint frame (<c>shellPainted</c>).
+    /// Prefer this over <see cref="ShellReady"/> for startup maximize.
+    /// </summary>
+    public event EventHandler? ShellPainted;
+
     public WebBridgeDispatcher Bridge => _bridge;
 
     public string ShellViewMode { get; set; } = "shell";
 
     public bool IsShellInitialized => _initialized;
+
+    /// <summary>
+    /// Tiny size twitch forces WPF/WebView2 to re-composite after WindowStyle=None
+    /// maximize/restore. Twitches the WebView itself so it works while Maximized.
+    /// </summary>
+    public void NudgeComposition()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(NudgeComposition);
+            return;
+        }
+
+        if (ChatWebView is null)
+        {
+            return;
+        }
+
+        var width = ChatWebView.ActualWidth;
+        if (width <= 1)
+        {
+            return;
+        }
+
+        ChatWebView.Width = width + 1;
+        ChatWebView.UpdateLayout();
+        ChatWebView.ClearValue(WidthProperty);
+        ChatWebView.UpdateLayout();
+    }
 
     public Task PostRawJsonAsync(string json)
     {
@@ -142,6 +178,29 @@ public partial class WebChatView : UserControl
         AppCultureManager.CultureChanged -= OnAppCultureChanged;
         // Leaving the chat page must silence any in-flight utterance; the WebView may be recreated.
         TtsController?.Stop();
+        TryDeleteShellTempHtml();
+    }
+
+    private void TryDeleteShellTempHtml()
+    {
+        var path = _shellTempHtmlPath;
+        _shellTempHtmlPath = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // best-effort cleanup
+        }
     }
 
     private void OnAppThemeChanged(object? sender, EventArgs e)

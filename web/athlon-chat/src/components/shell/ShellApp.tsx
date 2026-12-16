@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { App } from "../../App";
+import { postToHost } from "../../protocol/bridge";
 import { ipcClient } from "../../protocol/ipc";
 import { editorStore } from "../../state/editorStore";
 import { layoutStore, type LayoutStateSnapshot } from "../../state/layoutStore";
@@ -38,6 +39,24 @@ export function ShellApp() {
         }
       })
       .catch(() => {});
+  }, []);
+
+  // Tell the host the React shell has committed a frame so it can maximize safely.
+  // NavigationCompleted alone is too early and blacks out WebView2 under WindowStyle=None.
+  useEffect(() => {
+    let cancelled = false;
+    const notifyPainted = () => {
+      if (!cancelled) {
+        postToHost({ type: "shellPainted" });
+      }
+    };
+    const outer = requestAnimationFrame(() => {
+      requestAnimationFrame(notifyPainted);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(outer);
+    };
   }, []);
 
   const contentVisible = layout.mode === "chat";
