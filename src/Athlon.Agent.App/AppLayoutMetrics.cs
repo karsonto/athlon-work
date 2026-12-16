@@ -11,6 +11,15 @@ public static class AppLayoutMetrics
     /// <summary>Custom window caption strip (minimize / maximize / close only).</summary>
     public const double WindowChromeHeight = 32;
 
+    /// <summary>
+    /// Preferred main-window minimum height. On small / high-DPI screens the window
+    /// work-area helper clamps this so the sidebar account bar stays above the taskbar.
+    /// </summary>
+    public const double MainWindowPreferredMinHeight = 720;
+
+    /// <summary>Preferred main-window minimum width (also work-area clamped).</summary>
+    public const double MainWindowPreferredMinWidth = 1100;
+
     /// <summary>Hit target width of a caption control (Cursor-style compact).</summary>
     public const double WindowCaptionButtonWidth = 30;
 
