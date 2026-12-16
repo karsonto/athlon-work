@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -169,6 +169,7 @@ public partial class MainShellViewModel
 
     private bool CanOpenWorkspaceTreeNodeInExplorer(WorkspaceTreeNodeViewModel? node) =>
         node is not null
+        && !node.IsRemote
         && !node.IsPlaceholder
         && !node.IsExpanderPlaceholder
         && !string.IsNullOrWhiteSpace(node.FullPath);
@@ -243,6 +244,7 @@ public partial class MainShellViewModel
 
     private bool CanDeleteWorkspaceItem(WorkspaceTreeNodeViewModel? node) =>
         node is not null
+        && !node.IsRemote
         && !node.IsPlaceholder
         && !node.IsExpanderPlaceholder
         && !string.IsNullOrWhiteSpace(node.FullPath)

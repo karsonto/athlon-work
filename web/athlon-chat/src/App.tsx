@@ -23,6 +23,7 @@ import { ImageLightbox } from "./components/ImageLightbox";
 import { ComposerDock } from "./components/composer/ComposerDock";
 import { ChatHeader } from "./components/ChatHeader";
 import { StatusFooter } from "./components/StatusFooter";
+import { QuestionRail, buildQuestionRailItems } from "./components/QuestionRail";
 
 /** Turn-scoped Expand all: generation bumps force every fold in the turn to sync. */
 export type TurnExpandCommand = { generation: number; expand: boolean };
@@ -184,11 +185,24 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
 
     if (entry.kind === "turnActivity") {
       const showExpandAll = !turnHasActivity;
+      // Alma-style: Expand/Collapse all sits on the user-message rail, not above the fold.
+      let expandOnUser = false;
+      if (showExpandAll && turnKey) {
+        for (let i = out.length - 1; i >= 0; i--) {
+          const prev = out[i];
+          if (prev.kind === "user") {
+            out[i] = { ...prev, turnKey, showExpandAll: true };
+            expandOnUser = true;
+            break;
+          }
+          if (prev.kind === "compaction") break;
+        }
+      }
       latestTurnActivityIndex = out.length;
       out.push({
         ...entry,
         turnKey,
-        showExpandAll,
+        showExpandAll: showExpandAll && !expandOnUser,
       });
       turnHasActivity = true;
       flushPending();
@@ -214,7 +228,18 @@ function renderEntry(
 ) {
   switch (entry.kind) {
     case "user":
-      return <UserMessageRow key={entry.key} entry={entry} />;
+      return (
+        <UserMessageRow
+          key={entry.key}
+          entry={entry}
+          turnExpand={entry.turnKey ? turnExpand[entry.turnKey] : undefined}
+          onToggleTurnExpand={
+            entry.turnKey && entry.showExpandAll
+              ? (expand) => onToggleTurnExpand(entry.turnKey!, expand)
+              : undefined
+          }
+        />
+      );
     case "assistant":
       return (
         <AssistantMessageRow
@@ -277,6 +302,15 @@ export function App() {
   const displayEntries = useMemo(
     () => consolidateTurnActivities(state.entries),
     [state.entries]
+  );
+  const questionRailItems = useMemo(
+    () =>
+      buildQuestionRailItems(
+        displayEntries.filter((entry): entry is Extract<TimelineEntry, { kind: "user" }> =>
+          entry.kind === "user"
+        )
+      ),
+    [displayEntries]
   );
   const onToggleTurnExpand = useCallback((turnKey: string, expand: boolean) => {
     setTurnExpand((prev) => ({
@@ -342,41 +376,44 @@ export function App() {
       <ChatHeader state={composerState} />
       <div className={`chat-shell-body${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
         {!isEmptyWithComposer ? (
-          <div id="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
-            <div id="empty-state" className="empty-state" aria-hidden="true" />
-            <div id="messages">
-              {state.hasOlderMessages ? (
-                <div className="load-older-bar">
-                  <button
-                    type="button"
-                    className="load-older-btn"
-                    disabled={state.loadingOlder}
-                    onClick={() => {
-                      timelineStore.setLoadingOlder(true);
-                      postToHost({ type: "loadOlder" });
-                    }}
-                  >
-                    {state.loadingOlder
-                      ? t("loadingConversation", "Loading…")
-                      : t("loadOlder", "Load older messages")}
-                  </button>
-                </div>
-              ) : null}
-              {displayEntries.map((entry) =>
-                renderEntry(
-                  entry,
-                  state.ttsEnabled,
-                  state.ttsMessageId,
-                  state.ttsState,
-                  state.themeVersion,
-                  turnExpand,
-                  onToggleTurnExpand
-                )
-              )}
-              {composerState.isBusy && !hasLiveWorkingIndicator(displayEntries) ? (
-                <ThinkingIndicator />
-              ) : null}
+          <div className="chat-scroll-host">
+            <div id="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
+              <div id="empty-state" className="empty-state" aria-hidden="true" />
+              <div id="messages">
+                {state.hasOlderMessages ? (
+                  <div className="load-older-bar">
+                    <button
+                      type="button"
+                      className="load-older-btn"
+                      disabled={state.loadingOlder}
+                      onClick={() => {
+                        timelineStore.setLoadingOlder(true);
+                        postToHost({ type: "loadOlder" });
+                      }}
+                    >
+                      {state.loadingOlder
+                        ? t("loadingConversation", "Loading…")
+                        : t("loadOlder", "Load older messages")}
+                    </button>
+                  </div>
+                ) : null}
+                {displayEntries.map((entry) =>
+                  renderEntry(
+                    entry,
+                    state.ttsEnabled,
+                    state.ttsMessageId,
+                    state.ttsState,
+                    state.themeVersion,
+                    turnExpand,
+                    onToggleTurnExpand
+                  )
+                )}
+                {composerState.isBusy && !hasLiveWorkingIndicator(displayEntries) ? (
+                  <ThinkingIndicator />
+                ) : null}
+              </div>
             </div>
+            <QuestionRail items={questionRailItems} scrollRef={scrollRef} />
           </div>
         ) : null}
         <ComposerDock state={composerState} />

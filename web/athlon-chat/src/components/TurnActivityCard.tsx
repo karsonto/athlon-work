@@ -1,8 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Wrench } from "lucide-react";
+import { Brain, ChevronDown, ChevronsDownUp, ChevronsUpDown, Wrench } from "lucide-react";
 import { type SubagentEntry, type TurnActivityEntry, type TurnActivityItem } from "../protocol/types";
 import { postToHost } from "../protocol/bridge";
-import { formatWorkedFor, t } from "../utils/i18n";
+import { formatThoughtWithDuration, formatWorkedFor, t } from "../utils/i18n";
 import { ThinkingOrbIcon } from "./icons/ThinkingOrbIcon";
 import { DiffLinesView } from "./DiffLinesView";
 import { FileWriteStreamView, countContentLines } from "./FileWriteStreamView";
@@ -107,6 +107,14 @@ function isThinkingPhase(entry: TurnActivityEntry): boolean {
   return entry.thoughtCount === 0;
 }
 
+/** Sealed/live turn that only contains model thoughts (no tools). */
+function isThoughtOnly(entry: TurnActivityEntry): boolean {
+  if (countTools(entry) > 0) return false;
+  return (
+    entry.thoughtCount > 0 || entry.items.some((item) => item.kind === "thought" && Boolean(item.body))
+  );
+}
+
 function hasRunningActivity(entry: TurnActivityEntry): boolean {
   return entry.items.some(
     (item) => item.status === "running" || item.status === "preparing" || isRunningSubagent(item)
@@ -183,9 +191,6 @@ const ActivityStepItem = memo(function ActivityStepItem({
   if (item.kind === "thought") {
     return (
       <div className="turn-activity-item has-thought">
-        <div className="turn-activity-thought-label">
-          {item.verb || t("thought", "Thought")}
-        </div>
         <div className="turn-activity-thought">{item.body || ""}</div>
       </div>
     );
@@ -398,15 +403,18 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   };
 
   const thinking = isThinkingPhase(entry);
+  const thoughtOnly = isThoughtOnly(entry);
   const isLive = entry.upsert || thinking || hasRunningActivity(entry);
   const durationMs = useLiveDurationMs(entry, isLive);
-  // Show a ticking "Worked for Xs" while live (including thinking); freeze when sealed.
-  // Live folds start at 1s so the label appears immediately (formatSeconds already floors to ≥1).
-  const workedFor = formatWorkedFor(isLive ? Math.max(durationMs, 1) : durationMs);
+  const displayDurationMs = isLive ? Math.max(durationMs, 1) : durationMs;
+  // Show a ticking "Worked for Xs" while tools are running; thought-only puts duration in the header.
+  const workedFor = thoughtOnly ? "" : formatWorkedFor(displayDurationMs);
   // Ellipsis is animated via CSS (::after); strip trailing dots from i18n copy.
   const summaryText = thinking
     ? t("thinking", "Thinking").replace(/[.…]+$/u, "")
-    : getSummaryText(entry);
+    : thoughtOnly
+      ? formatThoughtWithDuration(displayDurationMs)
+      : getSummaryText(entry);
   const showExpandAll = entry.showExpandAll !== false && !thinking;
 
   return (
@@ -427,7 +435,11 @@ export const TurnActivityCard = memo(function TurnActivityCard({
         </div>
       ) : null}
 
-      <div className={`turn-activity${foldOpen && !thinking ? " is-expanded" : ""}${thinking ? " is-thinking" : ""}`}>
+      <div
+        className={`turn-activity${foldOpen && !thinking ? " is-expanded" : ""}${
+          thinking ? " is-thinking" : ""
+        }${thoughtOnly ? " is-thought-only" : ""}`}
+      >
         <button
           type="button"
           className="turn-activity-summary"
@@ -443,6 +455,8 @@ export const TurnActivityCard = memo(function TurnActivityCard({
         >
           {thinking ? (
             <ThinkingOrbIcon className="turn-activity-thinking-orb" />
+          ) : thoughtOnly ? (
+            <Brain size={14} className="turn-activity-thought-icon" aria-hidden="true" />
           ) : (
             <Wrench size={14} className="turn-activity-wrench" aria-hidden="true" />
           )}

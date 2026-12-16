@@ -5,6 +5,8 @@ using System.Windows.Threading;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.ViewModels;
+using Microsoft.Win32;
+using Microsoft.Web.WebView2.Core;
 
 namespace Athlon.Agent.App.Services.Chat;
 
@@ -159,6 +161,91 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             }
 
             return new { ok = true };
+        });
+
+        bridge.Register("workspace.downloadNode", async parameters =>
+        {
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            if (node is not null && _shell.DownloadWorkspaceTreeNodeCommand.CanExecute(node))
+            {
+                await _shell.DownloadWorkspaceTreeNodeCommand.ExecuteAsync(node).ConfigureAwait(true);
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.deleteNode", async parameters =>
+        {
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            if (node is not null && _shell.DeleteWorkspaceItemCommand.CanExecute(node))
+            {
+                _shell.DeleteWorkspaceItemCommand.Execute(node);
+                SchedulePushState();
+            }
+
+            return new { ok = true };
+        });
+
+        bridge.Register("workspace.uploadFiles", async (parameters, additionalObjects) =>
+        {
+            if (!_shell.CanAcceptRemoteFileDrop)
+            {
+                return new { ok = false, error = "remote_upload_unavailable" };
+            }
+
+            var path = GetString(parameters, "path");
+            var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
+            var hitPath = node?.FullPath ?? path;
+            var hitIsDirectory = node?.IsDirectory
+                ?? (parameters.HasValue
+                    && parameters.Value.TryGetProperty("isDirectory", out var isDirProp)
+                    && isDirProp.ValueKind is JsonValueKind.True);
+
+            var paths = CollectUploadPaths(additionalObjects);
+            var mode = GetString(parameters, "mode")?.ToLowerInvariant();
+
+            if (paths.Count == 0)
+            {
+                if (string.Equals(mode, "folder", StringComparison.Ordinal))
+                {
+                    var folderDialog = new OpenFolderDialog
+                    {
+                        Title = Strings.Get("Shell_UploadFolderDialogTitle")
+                    };
+                    if (folderDialog.ShowDialog() != true || string.IsNullOrWhiteSpace(folderDialog.FolderName))
+                    {
+                        return new { ok = true, cancelled = true };
+                    }
+
+                    paths.Add(folderDialog.FolderName);
+                }
+                else
+                {
+                    var fileDialog = new OpenFileDialog
+                    {
+                        Title = Strings.Get("Shell_UploadFilesDialogTitle"),
+                        Multiselect = true,
+                        CheckFileExists = true
+                    };
+                    if (fileDialog.ShowDialog() != true || fileDialog.FileNames.Length == 0)
+                    {
+                        return new { ok = true, cancelled = true };
+                    }
+
+                    paths.AddRange(fileDialog.FileNames);
+                }
+            }
+
+            if (paths.Count == 0)
+            {
+                return new { ok = true, cancelled = true };
+            }
+
+            await _shell.UploadLocalPathsToRemoteAsync(paths, hitPath, hitIsDirectory).ConfigureAwait(true);
+            SchedulePushState();
+            return new { ok = true, count = paths.Count };
         });
 
         bridge.Register("workspace.toggleSkill", async parameters =>
@@ -343,6 +430,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             isNativeHosted = pane.IsNativeHostedTabActive,
             contentOnly = true,
             hasSessionWorkspace = _shell.HasSessionWorkspace,
+            canAcceptRemoteUpload = _shell.CanAcceptRemoteFileDrop,
             activeTabId = activeTab?.Id.ToString(),
             activeTabKind = activeTab?.Kind.ToString().ToLowerInvariant(),
             skillsSection = sidebar.IsMcpSectionSelected ? "mcp" : "skills",
@@ -370,7 +458,13 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 filterSkills = Strings.Get("Context_SkillsSearchPlaceholder"),
                 filterMcp = Strings.Get("Context_McpSearchPlaceholder"),
                 noChanges = Strings.Get("Changes_EmptyTitle"),
-                noChangesHint = Strings.Get("Changes_EmptyHint")
+                noChangesHint = Strings.Get("Changes_EmptyHint"),
+                downloadToLocal = Strings.Get("Context_DownloadToLocal"),
+                uploadFilesHere = Strings.Get("Context_UploadFilesHere"),
+                uploadFolderHere = Strings.Get("Context_UploadFolderHere"),
+                openInExplorer = Strings.Get("Context_OpenInExplorer"),
+                deleteItem = Strings.Get("Common_Delete"),
+                dropUploadHint = Strings.Get("Context_DropUploadHint")
             },
             tabs = pane.Tabs.Select(t => new
             {
@@ -424,7 +518,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         };
     }
 
-    private static object[] SerializeTreeNodes(
+    private object[] SerializeTreeNodes(
         IEnumerable<WorkspaceTreeNodeViewModel> nodes,
         int depth)
     {
@@ -448,12 +542,37 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 isDirectory = node.IsDirectory,
                 isPlaceholder = node.IsPlaceholder,
                 isExpanded = node.IsExpanded,
+                isRemote = node.IsRemote,
+                canDownload = _shell.DownloadWorkspaceTreeNodeCommand.CanExecute(node),
+                canOpenInExplorer = _shell.OpenWorkspaceTreeNodeInExplorerCommand.CanExecute(node),
+                canDelete = _shell.DeleteWorkspaceItemCommand.CanExecute(node),
                 iconKind = node.IconKind.ToString().ToLowerInvariant(),
                 children = node.IsExpanded ? SerializeTreeNodes(node.Children, depth + 1) : Array.Empty<object>()
             });
         }
 
         return list.ToArray();
+    }
+
+    private static List<string> CollectUploadPaths(IReadOnlyList<object>? additionalObjects)
+    {
+        var paths = new List<string>();
+        if (additionalObjects is null)
+        {
+            return paths;
+        }
+
+        foreach (var obj in additionalObjects)
+        {
+            if (obj is CoreWebView2File file && !string.IsNullOrWhiteSpace(file.Path))
+            {
+                paths.Add(file.Path);
+            }
+        }
+
+        return paths
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static WorkspaceTreeNodeViewModel? FindTreeNode(

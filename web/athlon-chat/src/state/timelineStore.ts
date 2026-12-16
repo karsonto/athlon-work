@@ -395,6 +395,7 @@ class TimelineStore {
           messageId,
           text: event.text ?? event.content ?? "",
           images: event.images || [],
+          startedAt: event.startedAt || null,
         };
         this.entriesMap.set(key, entry);
         this.markDirty(true);

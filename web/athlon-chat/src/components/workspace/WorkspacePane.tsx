@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { useNativeSlotReporter } from "../../protocol/nativeSlot";
 import {
   ChevronDown,
@@ -16,11 +23,20 @@ import {
 } from "lucide-react";
 import {
   workspaceStore,
+  type WorkspaceLabels,
   type WorkspaceStateSnapshot,
   type WorkspaceTreeNode,
 } from "../../state/workspaceStore";
 import { ipcClient } from "../../protocol/ipc";
 import { FileTypeIcon } from "./fileTypeIcon";
+
+const LONG_MS = 10 * 60 * 1000;
+
+type FileTreeMenuState = {
+  x: number;
+  y: number;
+  node: WorkspaceTreeNode;
+};
 
 function TabIcon({ kind }: { kind: string }) {
   switch (kind) {
@@ -37,60 +53,262 @@ function TabIcon({ kind }: { kind: string }) {
   }
 }
 
+function canSendDroppedFiles(): boolean {
+  const webview = window.chrome?.webview as { postMessageWithAdditionalObjects?: unknown } | undefined;
+  return typeof webview?.postMessageWithAdditionalObjects === "function";
+}
+
+function FileTreeContextMenu({
+  menu,
+  labels,
+  canAcceptRemoteUpload,
+  onClose,
+}: {
+  menu: FileTreeMenuState;
+  labels: WorkspaceLabels;
+  canAcceptRemoteUpload: boolean;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const node = menu.node;
+  const showDownload = Boolean(node.canDownload);
+  const showUpload = canAcceptRemoteUpload && Boolean(node.isRemote) && !node.isPlaceholder;
+  const showOpen = Boolean(node.canOpenInExplorer);
+  const showDelete = Boolean(node.canDelete);
+
+  useEffect(() => {
+    const onPointerDown = (event: Event) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    let left = menu.x;
+    let top = menu.y;
+    if (left + rect.width > window.innerWidth - pad) {
+      left = Math.max(pad, window.innerWidth - rect.width - pad);
+    }
+    if (top + rect.height > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - rect.height - pad);
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [menu.x, menu.y]);
+
+  if (!showDownload && !showUpload && !showOpen && !showDelete) {
+    return null;
+  }
+
+  const run = (action: () => void) => {
+    onClose();
+    action();
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="ws-tree-context-menu"
+      style={{ left: menu.x, top: menu.y }}
+      role="menu"
+    >
+      {showDownload ? (
+        <button
+          type="button"
+          className="composer-menu-item"
+          role="menuitem"
+          onClick={() =>
+            run(() => {
+              void ipcClient
+                .invoke("workspace.downloadNode", { path: node.path }, LONG_MS)
+                .catch(() => {});
+            })
+          }
+        >
+          <span>{labels.downloadToLocal ?? "Download to local…"}</span>
+        </button>
+      ) : null}
+      {showUpload ? (
+        <>
+          <button
+            type="button"
+            className="composer-menu-item"
+            role="menuitem"
+            onClick={() =>
+              run(() => {
+                void ipcClient
+                  .invoke(
+                    "workspace.uploadFiles",
+                    { path: node.path, isDirectory: node.isDirectory, mode: "files" },
+                    LONG_MS
+                  )
+                  .catch(() => {});
+              })
+            }
+          >
+            <span>{labels.uploadFilesHere ?? "Upload files here…"}</span>
+          </button>
+          <button
+            type="button"
+            className="composer-menu-item"
+            role="menuitem"
+            onClick={() =>
+              run(() => {
+                void ipcClient
+                  .invoke(
+                    "workspace.uploadFiles",
+                    { path: node.path, isDirectory: node.isDirectory, mode: "folder" },
+                    LONG_MS
+                  )
+                  .catch(() => {});
+              })
+            }
+          >
+            <span>{labels.uploadFolderHere ?? "Upload folder here…"}</span>
+          </button>
+        </>
+      ) : null}
+      {showOpen ? (
+        <button
+          type="button"
+          className="composer-menu-item"
+          role="menuitem"
+          onClick={() =>
+            run(() => {
+              void ipcClient.invoke("workspace.openInExplorer", { path: node.path }).catch(() => {});
+            })
+          }
+        >
+          <span>{labels.openInExplorer ?? "Open in Explorer"}</span>
+        </button>
+      ) : null}
+      {showDelete ? (
+        <button
+          type="button"
+          className="composer-menu-item"
+          role="menuitem"
+          onClick={() =>
+            run(() => {
+              void ipcClient.invoke("workspace.deleteNode", { path: node.path }).catch(() => {});
+            })
+          }
+        >
+          <span>{labels.deleteItem ?? "Delete"}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function FileTreeBranch({
   nodes,
   depth,
+  canAcceptRemoteUpload,
+  dropTargetPath,
+  onContextMenu,
+  onDragEnterNode,
+  onDragLeaveNode,
+  onDropOnNode,
 }: {
   nodes: WorkspaceTreeNode[];
   depth: number;
+  canAcceptRemoteUpload: boolean;
+  dropTargetPath: string | null;
+  onContextMenu: (event: ReactMouseEvent, node: WorkspaceTreeNode) => void;
+  onDragEnterNode: (node: WorkspaceTreeNode) => void;
+  onDragLeaveNode: (node: WorkspaceTreeNode) => void;
+  onDropOnNode: (event: ReactDragEvent, node: WorkspaceTreeNode) => void;
 }) {
   return (
     <>
-      {nodes.map((node, idx) => (
-        <div key={`${node.path || node.name}-${idx}`} className="ws-tree-node">
-          <button
-            type="button"
-            className="ws-tree-row"
-            style={{ paddingLeft: `${8 + depth * 14}px` }}
-            title={node.path || node.name}
-            disabled={node.isPlaceholder}
-            onClick={() => {
-              if (node.isPlaceholder) return;
-              if (node.isDirectory) {
-                void ipcClient.invoke("workspace.expandNode", { path: node.path }).catch(() => {});
-              } else {
-                void ipcClient.invoke("workspace.openFile", { path: node.path }).catch(() => {});
-              }
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              if (!node.path || node.isPlaceholder) return;
-              void ipcClient.invoke("workspace.openInExplorer", { path: node.path }).catch(() => {});
-            }}
-          >
-            {node.isDirectory ? (
-              node.isExpanded ? (
-                <ChevronDown size={13} className="ws-tree-chevron" />
+      {nodes.map((node, idx) => {
+        const dropActive =
+          canAcceptRemoteUpload &&
+          Boolean(node.isRemote) &&
+          !node.isPlaceholder &&
+          dropTargetPath === node.path;
+        return (
+          <div key={`${node.path || node.name}-${idx}`} className="ws-tree-node">
+            <button
+              type="button"
+              className={`ws-tree-row${dropActive ? " is-drop-target" : ""}`}
+              style={{ paddingLeft: `${8 + depth * 14}px` }}
+              title={node.path || node.name}
+              disabled={node.isPlaceholder}
+              onClick={() => {
+                if (node.isPlaceholder) return;
+                if (node.isDirectory) {
+                  void ipcClient.invoke("workspace.expandNode", { path: node.path }).catch(() => {});
+                } else {
+                  void ipcClient.invoke("workspace.openFile", { path: node.path }).catch(() => {});
+                }
+              }}
+              onContextMenu={(e) => onContextMenu(e, node)}
+              onDragEnter={(e) => {
+                if (!canAcceptRemoteUpload || !node.isRemote || node.isPlaceholder) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onDragEnterNode(node);
+              }}
+              onDragOver={(e) => {
+                if (!canAcceptRemoteUpload || !node.isRemote || node.isPlaceholder) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }}
+              onDragLeave={(e) => {
+                if (!canAcceptRemoteUpload || !node.isRemote || node.isPlaceholder) return;
+                if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                onDragLeaveNode(node);
+              }}
+              onDrop={(e) => onDropOnNode(e, node)}
+            >
+              {node.isDirectory ? (
+                node.isExpanded ? (
+                  <ChevronDown size={13} className="ws-tree-chevron" />
+                ) : (
+                  <ChevronRight size={13} className="ws-tree-chevron" />
+                )
               ) : (
-                <ChevronRight size={13} className="ws-tree-chevron" />
-              )
-            ) : (
-              <span className="ws-tree-spacer" />
-            )}
-            <FileTypeIcon
-              name={node.name}
-              isDirectory={node.isDirectory}
-              isExpanded={node.isExpanded}
-              isPlaceholder={node.isPlaceholder}
-              iconKind={node.iconKind}
-            />
-            <span className="ws-tree-name">{node.name}</span>
-          </button>
-          {node.isDirectory && node.isExpanded && node.children.length > 0 ? (
-            <FileTreeBranch nodes={node.children} depth={depth + 1} />
-          ) : null}
-        </div>
-      ))}
+                <span className="ws-tree-spacer" />
+              )}
+              <FileTypeIcon
+                name={node.name}
+                isDirectory={node.isDirectory}
+                isExpanded={node.isExpanded}
+                isPlaceholder={node.isPlaceholder}
+                iconKind={node.iconKind}
+              />
+              <span className="ws-tree-name">{node.name}</span>
+            </button>
+            {node.isDirectory && node.isExpanded && node.children.length > 0 ? (
+              <FileTreeBranch
+                nodes={node.children}
+                depth={depth + 1}
+                canAcceptRemoteUpload={canAcceptRemoteUpload}
+                dropTargetPath={dropTargetPath}
+                onContextMenu={onContextMenu}
+                onDragEnterNode={onDragEnterNode}
+                onDragLeaveNode={onDragLeaveNode}
+                onDropOnNode={onDropOnNode}
+              />
+            ) : null}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -119,6 +337,11 @@ function DiffView({ text }: { text: string }) {
 }
 
 function FilesPanel({ state }: { state: WorkspaceStateSnapshot }) {
+  const [menu, setMenu] = useState<FileTreeMenuState | null>(null);
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [draggingOver, setDraggingOver] = useState(false);
+  const canAcceptRemoteUpload = Boolean(state.canAcceptRemoteUpload);
+
   if (!state.hasSessionWorkspace) {
     return (
       <div className="ws-empty-panel">
@@ -142,9 +365,87 @@ function FilesPanel({ state }: { state: WorkspaceStateSnapshot }) {
     return <div className="nav-empty-text">No workspace files</div>;
   }
 
+  const openContextMenu = (event: ReactMouseEvent, node: WorkspaceTreeNode) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!node.path || node.isPlaceholder) return;
+    setMenu({ x: event.clientX, y: event.clientY, node });
+  };
+
+  const uploadDroppedFiles = (files: File[], node: WorkspaceTreeNode) => {
+    if (!canAcceptRemoteUpload || files.length === 0) return;
+    const params = {
+      path: node.path,
+      isDirectory: node.isDirectory,
+      mode: "files" as const,
+    };
+    if (canSendDroppedFiles()) {
+      void ipcClient.invokeWithFiles("workspace.uploadFiles", files, params, LONG_MS).catch(() => {});
+      return;
+    }
+    void ipcClient.invoke("workspace.uploadFiles", params, LONG_MS).catch(() => {});
+  };
+
   return (
-    <div className="ws-files-panel">
-      <FileTreeBranch nodes={state.files} depth={0} />
+    <div
+      className={`ws-files-panel${draggingOver && canAcceptRemoteUpload ? " is-drag-over" : ""}`}
+      onDragEnter={(e) => {
+        if (!canAcceptRemoteUpload) return;
+        e.preventDefault();
+        setDraggingOver(true);
+      }}
+      onDragOver={(e) => {
+        if (!canAcceptRemoteUpload) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(e) => {
+        if (!canAcceptRemoteUpload) return;
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setDraggingOver(false);
+        setDropTargetPath(null);
+      }}
+      onDrop={(e) => {
+        if (!canAcceptRemoteUpload) return;
+        e.preventDefault();
+        setDraggingOver(false);
+        setDropTargetPath(null);
+        const files = Array.from(e.dataTransfer.files ?? []);
+        const fallback = state.files[0];
+        if (!fallback) return;
+        uploadDroppedFiles(files, fallback);
+      }}
+    >
+      {draggingOver && canAcceptRemoteUpload ? (
+        <div className="ws-drop-hint">{state.labels.dropUploadHint ?? "Drop to upload"}</div>
+      ) : null}
+      <FileTreeBranch
+        nodes={state.files}
+        depth={0}
+        canAcceptRemoteUpload={canAcceptRemoteUpload}
+        dropTargetPath={dropTargetPath}
+        onContextMenu={openContextMenu}
+        onDragEnterNode={(node) => setDropTargetPath(node.path)}
+        onDragLeaveNode={(node) => {
+          setDropTargetPath((prev) => (prev === node.path ? null : prev));
+        }}
+        onDropOnNode={(e, node) => {
+          if (!canAcceptRemoteUpload || !node.isRemote || node.isPlaceholder) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDraggingOver(false);
+          setDropTargetPath(null);
+          uploadDroppedFiles(Array.from(e.dataTransfer.files ?? []), node);
+        }}
+      />
+      {menu ? (
+        <FileTreeContextMenu
+          menu={menu}
+          labels={state.labels}
+          canAcceptRemoteUpload={canAcceptRemoteUpload}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </div>
   );
 }

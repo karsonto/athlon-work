@@ -75,79 +75,90 @@ export const AssistantMessageRow = memo(function AssistantMessageRow({
             className="message-content"
           />
         </div>
-        {durationText ? <div className="message-meta">{durationText}</div> : null}
         {!entry.streaming && entry.markdown ? (
-          <div className="message-actions">
-            <button
-              type="button"
-              className={`message-action-btn${copied ? " copied" : ""}`}
-              title={copied ? t("copied", "Copied") : t("copy", "Copy")}
-              onClick={handleCopy}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-            </button>
-            {ttsEnabled ? (
+          <div className={`message-footer${downloadOpen ? " is-open" : ""}`}>
+            <div className="message-actions">
               <button
                 type="button"
-                className={`message-action-btn${playing ? " playing" : ""}${
-                  ttsError ? " tts-error" : ""
-                }`}
-                title={
-                  playing
-                    ? t("stop", "Stop")
-                    : ttsError
-                    ? t("ttsFailed", "Playback failed")
-                    : t("play", "Read aloud")
-                }
-                onClick={handleToggleTts}
+                className={`message-action-btn${copied ? " copied" : ""}`}
+                title={copied ? t("copied", "Copied") : t("copy", "Copy")}
+                onClick={handleCopy}
               >
-                {playing ? <Square size={13} /> : <Volume2 size={14} />}
+                {copied ? <Check size={13} strokeWidth={1.75} /> : <Copy size={13} strokeWidth={1.75} />}
               </button>
-            ) : null}
-            <div className="message-download" ref={menuRef}>
-              <button
-                type="button"
-                className="message-action-btn"
-                title={t("download", "Download")}
-                onClick={() => setDownloadOpen((prev) => !prev)}
-              >
-                <Download size={14} />
-              </button>
-              {downloadOpen ? (
-                <div className="message-download-menu">
-                  <button
-                    type="button"
-                    className="message-download-item"
-                    onClick={() => {
-                      setDownloadOpen(false);
-                      postToHost({
-                        type: "downloadReport",
-                        format: "markdown",
-                        messageId: entry.messageId,
-                        markdown: entry.markdown,
-                      });
-                    }}
-                  >
-                    {t("downloadMarkdown", "Markdown")}
-                  </button>
-                  <button
-                    type="button"
-                    className="message-download-item"
-                    onClick={() => {
-                      setDownloadOpen(false);
-                      postToHost({
-                        type: "downloadReport",
-                        format: "docx",
-                        messageId: entry.messageId,
-                        markdown: entry.markdown,
-                      });
-                    }}
-                  >
-                    {t("downloadWord", "Word (.docx)")}
-                  </button>
-                </div>
+              {ttsEnabled ? (
+                <button
+                  type="button"
+                  className={`message-action-btn${playing ? " playing" : ""}${
+                    ttsError ? " tts-error" : ""
+                  }`}
+                  title={
+                    playing
+                      ? t("stop", "Stop")
+                      : ttsError
+                      ? t("ttsFailed", "Playback failed")
+                      : t("play", "Read aloud")
+                  }
+                  onClick={handleToggleTts}
+                >
+                  {playing ? (
+                    <Square size={12} strokeWidth={1.75} />
+                  ) : (
+                    <Volume2 size={13} strokeWidth={1.75} />
+                  )}
+                </button>
               ) : null}
+              <div className="message-download" ref={menuRef}>
+                <button
+                  type="button"
+                  className="message-action-btn"
+                  title={t("download", "Download")}
+                  onClick={() => setDownloadOpen((prev) => !prev)}
+                >
+                  <Download size={13} strokeWidth={1.75} />
+                </button>
+                {downloadOpen ? (
+                  <div className="message-download-menu">
+                    <button
+                      type="button"
+                      className="message-download-item"
+                      onClick={() => {
+                        setDownloadOpen(false);
+                        postToHost({
+                          type: "downloadReport",
+                          format: "markdown",
+                          messageId: entry.messageId,
+                          markdown: entry.markdown,
+                        });
+                      }}
+                    >
+                      {t("downloadMarkdown", "Markdown")}
+                    </button>
+                    <button
+                      type="button"
+                      className="message-download-item"
+                      onClick={() => {
+                        setDownloadOpen(false);
+                        postToHost({
+                          type: "downloadReport",
+                          format: "docx",
+                          messageId: entry.messageId,
+                          markdown: entry.markdown,
+                        });
+                      }}
+                    >
+                      {t("downloadWord", "Word (.docx)")}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
+            {durationText ? <div className="message-meta">{durationText}</div> : null}
+          </div>
+        ) : durationText ? (
+          <div className="message-footer">
+            <div className="message-actions" />
+            <div className="message-meta">{durationText}</div>
           </div>
         ) : null}
       </div>

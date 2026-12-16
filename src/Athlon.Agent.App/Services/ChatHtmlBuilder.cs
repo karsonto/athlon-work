@@ -182,6 +182,7 @@ public sealed class ChatHtmlBuilder
             ["commandsMany"] = Strings.Get("Chat_CommandsMany"),
             ["thoughtsOne"] = Strings.Get("Chat_ThoughtsOne"),
             ["thoughtsMany"] = Strings.Get("Chat_ThoughtsMany"),
+            ["thoughtWithDuration"] = Strings.Get("Chat_ThoughtWithDuration"),
             ["workedFor"] = Strings.Get("Chat_WorkedFor"),
             ["toolsUsedOne"] = Strings.Get("Chat_ToolsUsedOne"),
             ["toolsUsedMany"] = Strings.Get("Chat_ToolsUsedMany"),

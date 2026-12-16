@@ -23,6 +23,36 @@ export function formatWorkedFor(durationMs?: number | null): string {
   return t("workedFor", "Worked for {0}").replace("{0}", secondsLabel);
 }
 
+export function formatThoughtWithDuration(durationMs?: number | null): string {
+  if (!durationMs || durationMs <= 0) {
+    return t("thought", "Thought");
+  }
+  const secondsLabel = formatSeconds(durationMs);
+  return t("thoughtWithDuration", "Thought for {0}").replace("{0}", secondsLabel);
+}
+
+/** Formats host `startedAt` (`yyyy-MM-dd HH:mm:ss`) like Alma: `11:53 PM`. */
+export function formatMessageTime(startedAt?: string | null): string {
+  if (!startedAt) return "";
+  const match = startedAt.match(
+    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/
+  );
+  if (!match) return startedAt;
+  const date = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6] || 0)
+  );
+  if (Number.isNaN(date.getTime())) return startedAt;
+  return date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function formatResponseDuration(durationMs?: number | null): string {
   if (!durationMs || durationMs <= 0) return "";
   const secondsLabel = formatSeconds(durationMs);

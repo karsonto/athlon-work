@@ -408,7 +408,7 @@
     <value>已思考</value>
   </data>
   <data name="Chat_ThoughtWithDuration" xml:space="preserve">
-    <value>已思考 ({0})</value>
+    <value>思考了 {0}</value>
   </data>
   <data name="Chat_ToolCallTitle" xml:space="preserve">
     <value>工具调用</value>
@@ -598,6 +598,24 @@
   </data>
   <data name="Context_DownloadToLocal" xml:space="preserve">
     <value>下载到本地…</value>
+  </data>
+  <data name="Context_UploadFilesHere" xml:space="preserve">
+    <value>上传文件到此处…</value>
+  </data>
+  <data name="Context_UploadFolderHere" xml:space="preserve">
+    <value>上传文件夹到此处…</value>
+  </data>
+  <data name="Context_OpenInExplorer" xml:space="preserve">
+    <value>在资源管理器中打开</value>
+  </data>
+  <data name="Context_DropUploadHint" xml:space="preserve">
+    <value>松开以上传到远程工作区</value>
+  </data>
+  <data name="Shell_UploadFilesDialogTitle" xml:space="preserve">
+    <value>上传文件到远程工作区</value>
+  </data>
+  <data name="Shell_UploadFolderDialogTitle" xml:space="preserve">
+    <value>上传文件夹到远程工作区</value>
   </data>
   <data name="Context_SkillsMcpHint" xml:space="preserve">
     <value>双击启停；单击查看详情</value>

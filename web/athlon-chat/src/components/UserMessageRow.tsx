@@ -1,22 +1,29 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Check, Copy, GitFork } from "lucide-react";
+import { Check, ChevronsDownUp, ChevronsUpDown, Copy, GitFork } from "lucide-react";
 import { type UserEntry } from "../protocol/types";
 import { postToHost } from "../protocol/bridge";
 import { timelineStore } from "../state/timelineStore";
 import { parseClarificationAnswers } from "../utils/clarificationAnswers";
-import { t } from "../utils/i18n";
+import { formatMessageTime, t } from "../utils/i18n";
 import { ClarificationAnswerBubble } from "./ClarificationAnswerBubble";
 
 export const UserMessageRow = memo(function UserMessageRow({
   entry,
+  turnExpand,
+  onToggleTurnExpand,
 }: {
   entry: UserEntry;
+  turnExpand?: { generation: number; expand: boolean };
+  onToggleTurnExpand?: (expand: boolean) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const clarification = useMemo(
     () => (entry.text ? parseClarificationAnswers(entry.text) : null),
     [entry.text]
   );
+  const timeText = formatMessageTime(entry.startedAt);
+  const showExpandAll = Boolean(entry.showExpandAll && onToggleTurnExpand);
+  const allExpanded = turnExpand?.expand ?? false;
 
   useEffect(() => {
     if (!copied) return;
@@ -37,7 +44,7 @@ export const UserMessageRow = memo(function UserMessageRow({
       className={`message-row user${clarification ? " is-clarification" : ""}`}
       data-message-id={entry.messageId}
     >
-      <div className="message-stack">
+      <div className={`message-stack${clarification ? " is-clarification" : ""}`}>
         <div className={`bubble${clarification ? " is-clarification" : ""}`}>
           {entry.images.length > 0 ? (
             <div className="user-image-grid">
@@ -62,24 +69,43 @@ export const UserMessageRow = memo(function UserMessageRow({
             <div className="user-text">{entry.text}</div>
           ) : null}
         </div>
-        <div className="message-actions">
-          <button
-            type="button"
-            className={`message-action-btn${copied ? " copied" : ""}`}
-            title={copied ? t("copied", "Copied") : t("copy", "Copy")}
-            onClick={handleCopy}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-          </button>
-          <button
-            type="button"
-            className="message-action-btn"
-            title={t("fork", "Fork")}
-            onClick={() => postToHost({ type: "forkChat", messageId: entry.messageId })}
-          >
-            <GitFork size={14} />
-          </button>
+      </div>
+
+      <div className={`message-footer is-user is-rail${showExpandAll ? " has-expand" : ""}`}>
+        <div className="message-footer-main">
+          {timeText ? <span className="message-meta">{timeText}</span> : null}
+          <div className="message-actions">
+            <button
+              type="button"
+              className={`message-action-btn${copied ? " copied" : ""}`}
+              title={copied ? t("copied", "Copied") : t("copy", "Copy")}
+              onClick={handleCopy}
+            >
+              {copied ? <Check size={13} strokeWidth={1.75} /> : <Copy size={13} strokeWidth={1.75} />}
+            </button>
+            <button
+              type="button"
+              className="message-action-btn"
+              title={t("fork", "Fork")}
+              onClick={() => postToHost({ type: "forkChat", messageId: entry.messageId })}
+            >
+              <GitFork size={13} strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
+        {showExpandAll ? (
+          <button
+            type="button"
+            className={`turn-activity-toggle-all${allExpanded ? " is-expanded" : ""}`}
+            aria-expanded={allExpanded}
+            onClick={() => onToggleTurnExpand?.(!allExpanded)}
+          >
+            {allExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+            <span className="turn-activity-toggle-label">
+              {allExpanded ? t("collapseAll", "Collapse all") : t("expandAll", "Expand all")}
+            </span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

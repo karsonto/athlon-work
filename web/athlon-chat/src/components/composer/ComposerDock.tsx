@@ -460,7 +460,7 @@ export function ComposerDock({ state }: { state: ComposerStateSnapshot }) {
         aria-expanded={openMenu === "reasoning"}
         onClick={() => setOpenMenu((prev) => (prev === "reasoning" ? null : "reasoning"))}
       >
-        <Lightbulb size={13} />
+        <Lightbulb size={13} strokeWidth={1.75} />
         <span className="composer-selector-label">{currentReasoning.label}</span>
         <ChevronDown size={12} />
       </button>

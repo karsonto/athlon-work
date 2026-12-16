@@ -408,7 +408,7 @@ Hold to talk</value>
     <value>Thought</value>
   </data>
   <data name="Chat_ThoughtWithDuration" xml:space="preserve">
-    <value>Thought ({0})</value>
+    <value>Thought for {0}</value>
   </data>
   <data name="Chat_ToolCallTitle" xml:space="preserve">
     <value>Tool call</value>
@@ -598,6 +598,24 @@ Hold to talk</value>
   </data>
   <data name="Context_DownloadToLocal" xml:space="preserve">
     <value>Download to local…</value>
+  </data>
+  <data name="Context_UploadFilesHere" xml:space="preserve">
+    <value>Upload files here…</value>
+  </data>
+  <data name="Context_UploadFolderHere" xml:space="preserve">
+    <value>Upload folder here…</value>
+  </data>
+  <data name="Context_OpenInExplorer" xml:space="preserve">
+    <value>Open in Explorer</value>
+  </data>
+  <data name="Context_DropUploadHint" xml:space="preserve">
+    <value>Drop to upload to remote workspace</value>
+  </data>
+  <data name="Shell_UploadFilesDialogTitle" xml:space="preserve">
+    <value>Upload files to remote workspace</value>
+  </data>
+  <data name="Shell_UploadFolderDialogTitle" xml:space="preserve">
+    <value>Upload folder to remote workspace</value>
   </data>
   <data name="Context_SkillsMcpHint" xml:space="preserve">
     <value>Double-click to toggle; click for details</value>

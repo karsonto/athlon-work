@@ -72,6 +72,7 @@ export interface AguiEvent {
   streaming?: boolean;
   responseDurationMs?: number | null;
   durationMs?: number;
+  startedAt?: string | null;
   images?: ImageAttachmentItem[];
   files?: FileChangedItem[];
   items?: TurnActivityItem[];
@@ -129,6 +130,11 @@ export interface UserEntry {
   messageId: string;
   text: string;
   images: ImageAttachmentItem[];
+  /** Host wall-clock string, typically `yyyy-MM-dd HH:mm:ss` (China). */
+  startedAt?: string | null;
+  /** Same turn key as following turnActivity; used to host Expand/Collapse all. */
+  turnKey?: string;
+  showExpandAll?: boolean;
 }
 
 export interface AssistantEntry {

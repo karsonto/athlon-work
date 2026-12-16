@@ -11,6 +11,10 @@ export interface WorkspaceTreeNode {
   isDirectory: boolean;
   isPlaceholder: boolean;
   isExpanded: boolean;
+  isRemote?: boolean;
+  canDownload?: boolean;
+  canOpenInExplorer?: boolean;
+  canDelete?: boolean;
   /** Host WorkspaceFileIconKind (camel/lower); optional — client also resolves from name. */
   iconKind?: string | null;
   children: WorkspaceTreeNode[];
@@ -76,6 +80,12 @@ export interface WorkspaceLabels {
   filterMcp?: string;
   noChanges?: string;
   noChangesHint?: string;
+  downloadToLocal?: string;
+  uploadFilesHere?: string;
+  uploadFolderHere?: string;
+  openInExplorer?: string;
+  deleteItem?: string;
+  dropUploadHint?: string;
 }
 
 export interface WorkspaceStateSnapshot {
@@ -87,6 +97,7 @@ export interface WorkspaceStateSnapshot {
   /** When true, WPF owns tab chrome — React only paints panel content. */
   contentOnly: boolean;
   hasSessionWorkspace: boolean;
+  canAcceptRemoteUpload?: boolean;
   activeTabId?: string | null;
   activeTabKind?: string | null;
   skillsSection: "skills" | "mcp" | string;
@@ -107,6 +118,7 @@ const DEFAULT_WORKSPACE_STATE: WorkspaceStateSnapshot = {
   isNativeHosted: false,
   contentOnly: true,
   hasSessionWorkspace: false,
+  canAcceptRemoteUpload: false,
   activeTabId: null,
   activeTabKind: null,
   skillsSection: "skills",
@@ -134,6 +146,12 @@ const DEFAULT_WORKSPACE_STATE: WorkspaceStateSnapshot = {
     filterMcp: "Filter MCP servers...",
     noChanges: "No file changes",
     noChangesHint: "Changes from the latest turn will appear here.",
+    downloadToLocal: "Download to local…",
+    uploadFilesHere: "Upload files here…",
+    uploadFolderHere: "Upload folder here…",
+    openInExplorer: "Open in Explorer",
+    deleteItem: "Delete",
+    dropUploadHint: "Drop to upload to remote workspace",
   },
   tabs: [],
   files: [],
@@ -176,6 +194,8 @@ class WorkspaceStore {
       enabled: incoming.enabled ?? this.state.enabled ?? true,
       contentOnly: incoming.contentOnly ?? this.state.contentOnly,
       hasSessionWorkspace: incoming.hasSessionWorkspace ?? this.state.hasSessionWorkspace,
+      canAcceptRemoteUpload:
+        incoming.canAcceptRemoteUpload ?? this.state.canAcceptRemoteUpload ?? false,
       skillsSection: incoming.skillsSection ?? this.state.skillsSection,
       skillFilter: incoming.skillFilter ?? this.state.skillFilter,
       mcpServers: incoming.mcpServers ?? this.state.mcpServers,
