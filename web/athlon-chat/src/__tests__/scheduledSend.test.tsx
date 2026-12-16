@@ -138,4 +138,73 @@ describe("Schedule a send", () => {
       expect.objectContaining({ method: "composer.send" })
     );
   });
+
+  it("repeat mode arms banner and fires on each interval then keeps pending", () => {
+    // Monday 2026-12-14 10:00 — inside default Mon–Fri 09:00–18:00
+    vi.setSystemTime(new Date(2026, 11, 14, 10, 0, 0, 0));
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    composerStore.applyPatch(1, makeState({ composerText: "" }));
+
+    scheduledSendStore.openModal("Standup ping");
+    scheduledSendStore.setMode("repeat");
+    scheduledSendStore.setIntervalMinutes(30);
+    expect(scheduledSendStore.confirm()).toBe(true);
+
+    const pending = scheduledSendStore.getSnapshot().pending;
+    expect(pending?.kind).toBe("repeat");
+    expect(pending?.sendAtMs).toBe(new Date(2026, 11, 14, 10, 30, 0, 0).getTime());
+
+    render(<ComposerDock state={composerStore.getSnapshot()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/Repeats 'Standup ping'/);
+    expect(screen.getByRole("status")).toHaveTextContent(/Mon–Fri/);
+
+    act(() => {
+      vi.advanceTimersByTime(30 * 60 * 1000 + 50);
+    });
+
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "composer.send",
+        params: { text: "Standup ping" },
+      })
+    );
+    expect(scheduledSendStore.getSnapshot().pending?.kind).toBe("repeat");
+    expect(scheduledSendStore.getSnapshot().pending?.sendAtMs).toBe(
+      new Date(2026, 11, 14, 11, 0, 0, 0).getTime()
+    );
+
+    postMock.mockClear();
+    act(() => {
+      vi.advanceTimersByTime(30 * 60 * 1000 + 50);
+    });
+    expect(postMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "composer.send",
+        params: { text: "Standup ping" },
+      })
+    );
+  });
+
+  it("cancel stops further repeat sends", () => {
+    vi.setSystemTime(new Date(2026, 11, 14, 10, 0, 0, 0));
+    const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
+    composerStore.applyPatch(1, makeState({ composerText: "" }));
+
+    scheduledSendStore.openModal("Stop me");
+    scheduledSendStore.setMode("repeat");
+    scheduledSendStore.setIntervalMinutes(30);
+    scheduledSendStore.confirm();
+
+    render(<ComposerDock state={composerStore.getSnapshot()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel scheduled send" }));
+
+    act(() => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+
+    expect(postMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "composer.send" })
+    );
+    expect(scheduledSendStore.getSnapshot().pending).toBeNull();
+  });
 });

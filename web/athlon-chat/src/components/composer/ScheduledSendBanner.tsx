@@ -20,13 +20,17 @@ export function ScheduledSendBanner() {
 
   if (!state.pending) return null;
 
-  const { text, sendAtMs } = state.pending;
-  const label = `Sends '${truncate(text)}' at ${formatDisplayTime(sendAtMs)}`;
+  const pending = state.pending;
+  const nextLabel = formatDisplayTime(pending.sendAtMs);
+  const label =
+    pending.kind === "repeat"
+      ? `Repeats '${truncate(pending.text, 28)}' · next ${nextLabel} · ${scheduledSendStore.getRepeatSummary(pending)}`
+      : `Sends '${truncate(pending.text)}' at ${nextLabel}`;
 
   return (
     <div className="scheduled-send-banner" role="status">
       <Clock size={14} className="scheduled-send-banner-icon" aria-hidden />
-      <span className="scheduled-send-banner-text" title={text}>
+      <span className="scheduled-send-banner-text" title={pending.text}>
         {label}
       </span>
       <button
