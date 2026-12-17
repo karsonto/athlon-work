@@ -10,7 +10,7 @@ public sealed class BasePersonaSection : IEnvironmentPromptSection
 
 {
 
-    public string Name => "athlon:identity";
+    public string Name => "lingshu:identity";
 
 
 

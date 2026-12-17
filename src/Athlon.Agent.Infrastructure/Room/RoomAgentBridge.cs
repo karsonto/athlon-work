@@ -387,7 +387,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }
 
         // Selecting Skills in room settings auto-attaches load_skill_through_path.
-        // Light chat replies run without tools so Athlon stays conversational.
+        // Light chat replies run without tools so Lingshu stays conversational.
         var allowList = enableTools
             ? RoomAgentProfileStore.ResolveToolAllowList(profile)
             : Array.Empty<string>();

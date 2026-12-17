@@ -242,7 +242,7 @@ public sealed class PromptAssemblyDshAlignmentTests
 
     private sealed class DuplicateIdentitySection : IEnvironmentPromptSection
     {
-        public string Name => "athlon:identity";
+        public string Name => "lingshu:identity";
         public int Order => 999;
         public void Append(System.Text.StringBuilder builder, EnvironmentPromptContext context) =>
             builder.AppendLine("dup");

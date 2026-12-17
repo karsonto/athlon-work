@@ -4,7 +4,7 @@ namespace Athlon.Agent.Core.Prompt;
 
 public interface IEnvironmentPromptSection
 {
-    /// <summary>Stable diagnostic name (e.g. <c>athlon:identity</c>, <c>tool:files</c>). Must be unique per placement layer.</summary>
+    /// <summary>Stable diagnostic name (e.g. <c>lingshu:identity</c>, <c>tool:files</c>). Must be unique per placement layer.</summary>
     string Name { get; }
 
     int Order { get; }
