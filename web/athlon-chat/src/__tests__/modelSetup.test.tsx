@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
-import { layoutStore } from "../state/layoutStore";
-import { settingsStore } from "../state/settingsStore";
-import { ModelSetupPrompt } from "../components/shell/ModelSetupPrompt";
+import { layoutStore } from "../features/shell/layoutStore";
+import { settingsStore } from "../features/settings/settingsStore";
+import { ModelSetupPrompt } from "../features/shell/ModelSetupPrompt";
 
 vi.mock("../protocol/ipc", () => ({
   ipcClient: {

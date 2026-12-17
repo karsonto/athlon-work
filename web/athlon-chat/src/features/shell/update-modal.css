@@ -1,0 +1,162 @@
+/* Split from styles/chat.css lines 6994-7154 */
+/* Software Update modal (no Whats New) */
+.update-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.update-dialog {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--panel, var(--chat-bg, #1c1c1e));
+  box-shadow: 0 24px 64px var(--shadow-color, rgba(0, 0, 0, 0.55));
+  color: var(--assistant-text, #e4e4e7);
+  will-change: transform;
+  overflow: hidden;
+}
+
+.update-dialog-header {
+  padding: 20px 22px 8px;
+}
+
+.update-dialog-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.update-dialog-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--c-muted, #a1a1aa);
+  line-height: 1.4;
+}
+
+.update-dialog-body {
+  padding: 12px 22px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.update-version-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-version {
+  color: var(--c-muted, #a1a1aa);
+}
+
+.update-version.is-target {
+  color: var(--assistant-text, #e4e4e7);
+  font-weight: 600;
+}
+
+.update-version-arrow {
+  color: var(--c-muted, #71717a);
+}
+
+.update-status-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-status-text {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--c-muted, #a1a1aa);
+  line-height: 1.4;
+}
+
+.update-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, transparent);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #3b82f6;
+  transition: width 160ms ease-out;
+}
+
+.update-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 18px;
+}
+
+.update-dialog-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.update-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.update-btn-ghost {
+  background: transparent;
+  color: var(--c-muted, #a1a1aa);
+  border-color: transparent;
+}
+
+.update-btn-ghost:hover:not(:disabled) {
+  color: var(--assistant-text, #e4e4e7);
+  background: var(--c-hover-tint);
+}
+
+.update-btn-secondary {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 8%, transparent);
+  color: var(--assistant-text, #e4e4e7);
+  border-color: var(--border, rgba(255, 255, 255, 0.1));
+}
+
+.update-btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 14%, transparent);
+}
+
+.update-btn-primary {
+  background: #3b82f6;
+  color: #fff;
+  border-color: #3b82f6;
+  font-weight: 600;
+}
+
+.update-btn-primary:hover:not(:disabled) {
+  background: #2563eb;
+}

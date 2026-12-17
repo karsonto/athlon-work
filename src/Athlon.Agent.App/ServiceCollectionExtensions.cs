@@ -3,7 +3,6 @@ using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.Audio;
 using Athlon.Agent.App.Services.Chat;
-using Athlon.Agent.App.Services.Room;
 using Athlon.Agent.App.Services.Speech;
 
 using Athlon.Agent.App.ViewModels;
@@ -241,27 +240,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SkillHubViewModel>();
 
         services.AddSingleton<AthlonWebStaticServer>();
-
-        services.AddSingleton<RoomStore>();
-
-        services.AddSingleton<RoomDockerSandbox>();
-        services.AddSingleton<IRoomDockerSandbox>(sp => sp.GetRequiredService<RoomDockerSandbox>());
-        services.AddSingleton<RoomCloudSandbox>();
-        services.AddSingleton<IRoomSandboxBackendResolver, RoomSandboxBackendResolver>();
-
-        services.AddSingleton<RoomSshAttachmentService>();
-        services.AddSingleton<AthlonRoomServer>();
-
-        services.AddSingleton<RoomAgentProfileStore>();
-        services.AddSingleton<RoomAgentSessionStore>();
-        services.AddSingleton<RoomParticipationStore>();
-        services.AddSingleton<RoomParticipationRouter>();
-        services.AddSingleton<RoomMemoryStore>();
-        services.AddSingleton<RoomIdleSummarizeScheduler>();
-
-        services.AddSingleton<RoomAgentBridge>();
-
-        services.AddSingleton<IAgentTool, RoomShareFileTool>();
+        services.AddSingleton<RoomDesktopLauncher>();
 
         services.AddSingleton<MainShellViewModel>();
 

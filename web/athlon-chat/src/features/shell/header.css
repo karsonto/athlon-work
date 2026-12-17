@@ -1,0 +1,67 @@
+/* Split from styles/chat.css lines 3169-3234 */
+/* ==================== Chat Header ==================== */
+.chat-header {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--chat-bg, #141414);
+}
+
+.chat-header-left,
+.chat-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-header-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--c-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-header-btn,
+.nav-icon-btn,
+.nav-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.nav-mini-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+
+.chat-header-btn:hover,
+.nav-icon-btn:hover,
+.nav-mini-btn:hover {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.chat-header-btn.is-active {
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.nav-mini-btn.is-danger {
+  color: var(--c-danger);
+}
+

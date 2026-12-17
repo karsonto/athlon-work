@@ -17,7 +17,6 @@ using Athlon.Agent.Core.Sso;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.App.Services.Diagnostics;
-using Athlon.Agent.App.Services.Room;
 using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.Infrastructure;

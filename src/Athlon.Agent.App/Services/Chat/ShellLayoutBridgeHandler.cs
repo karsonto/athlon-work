@@ -1,9 +1,8 @@
 using System.ComponentModel;
 using System.Text.Json;
-using System.Threading;
 using System.Windows.Threading;
 using Athlon.Agent.App.Navigation;
-using Athlon.Agent.App.ViewModels;
+using Athlon.Agent.App.Themes;
 using Athlon.Agent.App.Services;
 
 namespace Athlon.Agent.App.Services.Chat;
@@ -12,37 +11,47 @@ namespace Athlon.Agent.App.Services.Chat;
 public readonly record struct NativeSlotRect(bool Visible, double X, double Y, double Width, double Height);
 
 /// <summary>
-/// Shell-level bridge for the single WebView: pushes the <c>layout</c> topic (mode, visibility,
-/// widths, maximize state), persists sidebar/workspace widths from drags, and receives the
-/// rectangle where native WebView2 hosts (browser, terminal) must be positioned.
+/// Shell-level bridge for the single WebView: <c>shell.*</c> RPC (layout, theme, sidebars,
+/// error banner, navigateChat, capture/record), pushes the <c>layout</c> topic, and receives
+/// native WebView2 slot rectangles for browser/terminal hosts.
 /// </summary>
 public sealed class ShellLayoutBridgeHandler : IDisposable
 {
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly IShellLayoutBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
+    private readonly BridgeStatePusher _pusher;
+    private readonly Action? _notifyComposerPush;
 
-    private long _stateVersion;
-    private bool _pushScheduled;
     private bool _disposed;
 
     public ShellLayoutBridgeHandler(
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
-        Dispatcher dispatcher)
+        IShellLayoutBridgeHost shell,
+        Dispatcher dispatcher,
+        Action? notifyComposerPush = null)
     {
         _bridge = bridge;
         _postJson = postJson;
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+        _notifyComposerPush = notifyComposerPush;
+
+        _pusher = new BridgeStatePusher(
+            "layout",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         _shell.PropertyChanged += OnShellPropertyChanged;
+        AppThemeManager.ThemeChanged += OnThemeChanged;
 
         if (_isReady())
         {
@@ -60,7 +69,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("shell.setLayout", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.SetLayout, parameters =>
         {
             // Dragging updates the in-memory width live; commit persists it to settings once.
             if (TryGetDouble(parameters, "sidebarWidth", out var sidebarWidth))
@@ -81,7 +90,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("shell.reportNativeSlot", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.ReportNativeSlot, parameters =>
         {
             var visible = TryGetBool(parameters, "visible", out var v) && v;
             TryGetDouble(parameters, "x", out var x);
@@ -99,9 +108,70 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("shell.getLayout", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Shell.GetLayout, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("shell.captureWindow", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.NavigateChat, _ =>
+        {
+            _shell.CurrentPage = AppPage.Chat;
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.ToggleTheme, _ =>
+        {
+            if (_shell.ToggleThemeCommand.CanExecute(null))
+            {
+                _shell.ToggleThemeCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            NotifyComposerPush();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.ToggleContextSidebar, _ =>
+        {
+            if (_shell.ToggleContextSidebarCommand.CanExecute(null))
+            {
+                _shell.ToggleContextSidebarCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            NotifyComposerPush();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.ToggleNavigationSidebar, _ =>
+        {
+            if (_shell.ToggleNavigationSidebarCommand.CanExecute(null))
+            {
+                _shell.ToggleNavigationSidebarCommand.Execute(null);
+            }
+
+            SchedulePushState();
+            NotifyComposerPush();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.ErrorDismiss, _ =>
+        {
+            _shell.ErrorBanner.Dismiss();
+            NotifyComposerPush();
+            return new { ok = true };
+        });
+
+        bridge.Register(WebBridgeMethods.Shell.ErrorResume, async _ =>
+        {
+            if (_shell.ErrorBanner.ResumeCommand.CanExecute(null))
+            {
+                await _shell.ErrorBanner.ResumeCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+
+            NotifyComposerPush();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.CaptureWindow, _ =>
         {
             WindowCaptureService.ScreenRect? exclude = null;
             if (RecordWindow is not null
@@ -124,13 +194,13 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             };
         });
 
-        bridge.RegisterSync("shell.openRecordWindow", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.OpenRecordWindow, _ =>
         {
             _dispatcher.Invoke(() => RecordWindow?.Open());
             return new { ok = true };
         });
 
-        bridge.RegisterSync("shell.reportRecordState", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.ReportRecordState, parameters =>
         {
             var phase = GetString(parameters, "phase") ?? "idle";
             var error = GetString(parameters, "error");
@@ -156,7 +226,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("shell.saveCapturePng", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.SaveCapturePng, parameters =>
         {
             var base64 = GetString(parameters, "pngBase64");
             if (string.IsNullOrWhiteSpace(base64))
@@ -170,7 +240,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             return new { ok = saved, path };
         });
 
-        bridge.RegisterSync("shell.copyCapturePng", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.CopyCapturePng, parameters =>
         {
             var base64 = GetString(parameters, "pngBase64");
             if (string.IsNullOrWhiteSpace(base64))
@@ -182,7 +252,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("shell.saveCaptureVideo", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Shell.SaveCaptureVideo, parameters =>
         {
             var base64 = GetString(parameters, "videoBase64");
             if (string.IsNullOrWhiteSpace(base64))
@@ -202,37 +272,22 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
     {
         switch (e.PropertyName)
         {
-            case nameof(MainShellViewModel.IsNavigationSidebarVisible):
-            case nameof(MainShellViewModel.NavigationSidebarWidth):
-            case nameof(MainShellViewModel.IsContextSidebarVisible):
-            case nameof(MainShellViewModel.ContextSidebarWidth):
-            case nameof(MainShellViewModel.IsWorkspaceMaximized):
-            case nameof(MainShellViewModel.CurrentPage):
+            case nameof(IShellLayoutBridgeHost.IsNavigationSidebarVisible):
+            case nameof(IShellLayoutBridgeHost.NavigationSidebarWidth):
+            case nameof(IShellLayoutBridgeHost.IsContextSidebarVisible):
+            case nameof(IShellLayoutBridgeHost.ContextSidebarWidth):
+            case nameof(IShellLayoutBridgeHost.IsWorkspaceMaximized):
+            case nameof(IShellLayoutBridgeHost.CurrentPage):
                 SchedulePushState();
                 break;
         }
     }
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
+    public void SchedulePushState() => _pusher.Schedule();
 
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
+    private void NotifyComposerPush() => _notifyComposerPush?.Invoke();
 
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("layout", version, BuildStateSnapshot()));
-        }));
-    }
+    private void OnThemeChanged(object? sender, EventArgs e) => SchedulePushState();
 
     public object BuildStateSnapshot()
     {
@@ -248,6 +303,10 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
             workspaceVisible = page == AppPage.Chat && _shell.IsContextSidebarVisible,
             workspaceWidth = _shell.ContextSidebarWidth,
             workspaceMaximized = page == AppPage.Chat && _shell.IsWorkspaceMaximized,
+            isDarkTheme = AppThemeManager.CurrentKind == AppThemeKind.Dark,
+            themeToggleTooltip = _shell.ThemeToggleToolTip ?? string.Empty,
+            contextSidebarToggleTooltip = _shell.ContextSidebarToggleToolTip ?? string.Empty,
+            navigationSidebarToggleTooltip = _shell.NavigationSidebarToggleToolTip ?? string.Empty,
         };
     }
 
@@ -299,7 +358,9 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         _shell.PropertyChanged -= OnShellPropertyChanged;
+        AppThemeManager.ThemeChanged -= OnThemeChanged;
         RecordWindow?.Dispose();
         RecordWindow = null;
     }

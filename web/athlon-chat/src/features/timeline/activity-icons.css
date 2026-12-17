@@ -1,0 +1,116 @@
+/* Split from styles/chat.css lines 6879-6993 */
+/* ── Activity spark (running session) ── */
+.activity-spark {
+  --spark-size: 12px;
+  position: relative;
+  display: inline-block;
+  width: var(--spark-size);
+  height: var(--spark-size);
+  flex: 0 0 auto;
+}
+
+.activity-spark-dot {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--assistant-text, #f4f4f5);
+  opacity: 0.35;
+  animation: activity-spark-pulse 1.2s ease-in-out infinite;
+}
+
+.activity-spark-dot[data-i="0"] { top: 1px; left: 1px; animation-delay: 0s; }
+.activity-spark-dot[data-i="1"] { top: 1px; right: 1px; animation-delay: 0.12s; }
+.activity-spark-dot[data-i="2"] { bottom: 4px; left: 1px; animation-delay: 0.24s; }
+.activity-spark-dot[data-i="3"] { bottom: 4px; right: 1px; animation-delay: 0.36s; }
+.activity-spark-dot[data-i="4"] { bottom: 0; right: 1px; animation-delay: 0.48s; }
+
+@keyframes activity-spark-pulse {
+  0%, 100% { opacity: 0.28; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.15); }
+  70% { opacity: 0.55; transform: scale(1); }
+}
+
+.nav-running-spark {
+  margin-right: 1px;
+}
+
+.nav-group-toggle .nav-running-spark {
+  margin-left: 4px;
+}
+
+/* ── Thinking orb (model thinking) ── */
+.thinking-orb {
+  --orb-size: 16px;
+  position: relative;
+  display: inline-block;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  flex: 0 0 auto;
+  border-radius: 9999px;
+}
+
+.thinking-orb-dot {
+  --i: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2.5px;
+  height: 2.5px;
+  margin: -1.25px 0 0 -1.25px;
+  border-radius: 9999px;
+  background: currentColor;
+  color: var(--assistant-text, #e4e4e7);
+  background: var(--assistant-text, #e4e4e7);
+  transform: rotate(calc(var(--i) * 45deg)) translateY(-6px);
+  animation: thinking-orb-shimmer 1.05s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.12s);
+}
+
+@keyframes thinking-orb-shimmer {
+  0%, 100% { opacity: 0.18; }
+  45% { opacity: 1; }
+  70% { opacity: 0.4; }
+}
+
+.turn-activity.is-thinking .turn-activity-summary {
+  cursor: default;
+}
+
+.turn-activity-thinking-orb {
+  color: var(--c-muted);
+}
+
+.turn-activity-summary-text.is-thinking-text {
+  color: var(--c-muted);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.turn-activity-summary-text.is-thinking-text::after,
+.thinking-indicator-text::after {
+  content: "...";
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  animation: thinking-ellipsis-width 1.2s steps(4, end) infinite;
+}
+
+@keyframes thinking-ellipsis-width {
+  0% { width: 0; }
+  100% { width: 1.1em; }
+}
+
+.thinking-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  color: var(--c-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.thinking-indicator-text {
+  letter-spacing: 0.01em;
+}

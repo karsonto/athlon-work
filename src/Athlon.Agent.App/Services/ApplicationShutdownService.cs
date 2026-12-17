@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using Athlon.Agent.App.Resources;
-using Athlon.Agent.App.Services.Room;
+using Athlon.Agent.Infrastructure.Room;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.BehaviorReport;
 using Athlon.Agent.Infrastructure;

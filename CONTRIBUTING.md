@@ -147,7 +147,7 @@ docs/
 4. **Workspace safety** — File tools must respect `WorkspaceGuard`. Writes/edits go through `AtomicFile` with backups.
 5. **No hardcoded paths** — Use `IAppPathProvider` (folder: `.athlon-agent` under the user profile). Do not use `%LocalAppData%` or `AthlonAgent` for default data paths.
 6. **Minimal diffs** — Match surrounding style. Avoid drive-by refactors in the same PR as a feature fix.
-7. **No giant files** — Do not grow the known hot files. New session-switch/render logic goes into the focused files (`MainShellViewModel.SessionSwitch.cs`, `SessionTurnUiController.Display.cs`, the `timeline-*.js` modules, the split theme dictionaries) — see [`docs/session-switch-architecture.md`](docs/session-switch-architecture.md). If a file is already large, extract a focused `partial`/module first rather than adding to it.
+7. **No giant files** — Do not grow the known hot files. New session-switch/render logic goes into focused modules (`MainShellViewModel.SessionSwitch.cs`, `SessionTurnUiController.Display.cs`, `web/athlon-chat` timeline/composer features, the split theme dictionaries) — see [`docs/session-switch-architecture.md`](docs/session-switch-architecture.md) and [`docs/architecture.md`](docs/architecture.md). Prefer a **narrow interface or feature folder** over another `partial` dump onto `MainShellViewModel`. Partials shrink files; they do not shrink the type. AI editors: follow [`AGENTS.md`](AGENTS.md).
 
 ---
 
@@ -253,7 +253,9 @@ AI tools (Cursor, Copilot, etc.) are welcome if you review the output carefully.
 
 Guidelines:
 
+- Start with **[`AGENTS.md`](AGENTS.md)** and **[`docs/architecture.md`](docs/architecture.md)** for where to edit.
 - Point AI at **[theme-and-ui-conventions.md](docs/development/theme-and-ui-conventions.md)** before UI work.
+- Bridge RPC names must be added to both `WebBridgeMethods.cs` and `web/athlon-chat/src/protocol/methods.ts`.
 - Do not commit unreviewed bulk refactors or unrelated file changes.
 - Verify build and behavior yourself — AI may miss WPF theme edge cases.
 - For `.pen` design files, use Pencil MCP tools only (do not edit `.pen` as plain text).

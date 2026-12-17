@@ -8,7 +8,7 @@ import {
   serializeEditor,
   skillChipLabel,
   toSegments,
-} from "../components/composer/composerMentions";
+} from "../features/composer/composerMentions";
 
 describe("composerMentions", () => {
   it("parses @file, //skill, and //mcp tokens including trailing space", () => {

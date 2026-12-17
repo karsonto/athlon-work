@@ -14,17 +14,16 @@ public sealed class SettingsBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly ISettingsBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
-    private long _stateVersion;
-    private bool _pushScheduled;
+    private readonly BridgeStatePusher _pusher;
     private bool _disposed;
 
     public SettingsBridgeHandler(
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        ISettingsBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -35,6 +34,13 @@ public sealed class SettingsBridgeHandler : IDisposable
 
         // React supplies secrets via settings.setSecret — no PasswordBox sync needed.
         _shell.Settings.SyncPendingSecrets = null;
+
+        _pusher = new BridgeStatePusher(
+            "settings",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         _shell.Settings.PropertyChanged += OnSettingsPropertyChanged;
@@ -50,15 +56,16 @@ public sealed class SettingsBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("settings.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Settings.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("settings.navigateChat", _ =>
+        // Alias of shell.navigateChat — kept for older page builds.
+        bridge.RegisterSync(WebBridgeMethods.Settings.NavigateChat, _ =>
         {
             _shell.CurrentPage = AppPage.Chat;
             return new { ok = true };
         });
 
-        bridge.Register("settings.checkUpdate", async _ =>
+        bridge.Register(WebBridgeMethods.Settings.CheckUpdate, async _ =>
         {
             var banner = _shell.UpdateBanner;
             if (banner.InstallUpdateFromMenuCommand.CanExecute(null))
@@ -75,7 +82,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             };
         });
 
-        bridge.RegisterSync("settings.setLanguage", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Settings.SetLanguage, parameters =>
         {
             var language = GetString(parameters, "language");
             if (!string.IsNullOrWhiteSpace(language))
@@ -87,14 +94,14 @@ public sealed class SettingsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("settings.patch", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Settings.Patch, parameters =>
         {
             ApplyPatch(parameters);
             SchedulePushState();
             return new { ok = true };
         });
 
-        bridge.RegisterSync("settings.setField", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Settings.SetField, parameters =>
         {
             if (!TrySetField(parameters, out var error))
             {
@@ -105,7 +112,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("settings.save", async _ =>
+        bridge.Register(WebBridgeMethods.Settings.Save, async _ =>
         {
             // React already pushed secrets via settings.setSecret. Do not let a hidden
             // PasswordBox sync overwrite them with empty values (empty = keep stored).
@@ -120,9 +127,9 @@ public sealed class SettingsBridgeHandler : IDisposable
             return new { ok = true, status = Vm.SettingsStatus };
         });
 
-        bridge.RegisterSync("settings.secretStatus", _ => BuildSecretStatus());
+        bridge.RegisterSync(WebBridgeMethods.Settings.SecretStatus, _ => BuildSecretStatus());
 
-        bridge.Register("settings.revealSecret", async parameters =>
+        bridge.Register(WebBridgeMethods.Settings.RevealSecret, async parameters =>
         {
             var which = GetString(parameters, "which");
             switch (which)
@@ -142,7 +149,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             return BuildSecretRevealResult(which);
         });
 
-        bridge.RegisterSync("settings.setSecret", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Settings.SetSecret, parameters =>
         {
             var which = GetString(parameters, "which");
             var value = GetString(parameters, "value") ?? string.Empty;
@@ -165,7 +172,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("settings.clearProfileUser", async _ =>
+        bridge.Register(WebBridgeMethods.Settings.ClearProfileUser, async _ =>
         {
             if (Vm.ClearProfileUserCommand.CanExecute(null))
             {
@@ -176,7 +183,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             return new { ok = true, status = Vm.ProfileStatus };
         });
 
-        bridge.Register("settings.clearProfileLessons", async _ =>
+        bridge.Register(WebBridgeMethods.Settings.ClearProfileLessons, async _ =>
         {
             if (Vm.ClearProfileLessonsCommand.CanExecute(null))
             {
@@ -693,26 +700,7 @@ public sealed class SettingsBridgeHandler : IDisposable
 
     private void OnSettingsSaved(object? sender, EventArgs e) => SchedulePushState();
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("settings", version, BuildStateSnapshot()));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     private static string? GetString(JsonElement? parameters, string name) =>
         JsonElementParams.GetString(parameters, name);
@@ -731,6 +719,7 @@ public sealed class SettingsBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         Vm.PropertyChanged -= OnSettingsPropertyChanged;
         Vm.SettingsSaved -= OnSettingsSaved;
     }

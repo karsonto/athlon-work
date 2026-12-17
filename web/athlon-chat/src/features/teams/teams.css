@@ -1,0 +1,475 @@
+/* Split from styles/chat.css lines 6405-6878 */
+/* Teams configuration (mirrors TeamsPageView: list | basics + profile) */
+.teams-page.native-page {
+  padding: 0;
+  overflow: hidden;
+}
+
+.teams-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.teams-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--panel, transparent);
+  overflow: hidden;
+  padding: 0;
+}
+
+.teams-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 10px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.teams-list-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.teams-list-title h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.teams-icon-btn {
+  width: 32px;
+  padding: 0;
+  font-size: 16px;
+}
+
+.teams-list-items {
+  overflow: auto;
+  padding: 8px;
+  flex: 1;
+}
+
+.teams-list-empty {
+  margin: 16px 8px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+
+.teams-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.teams-list-item.is-selected,
+.teams-list-item:hover {
+  background: var(--accent-soft, var(--c-hover-tint));
+}
+
+.teams-list-item.is-selected {
+  border-color: color-mix(in srgb, var(--accent, var(--c-accent)) 35%, transparent);
+}
+
+.teams-list-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.teams-list-meta {
+  color: var(--c-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.teams-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.teams-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--panel, transparent);
+  flex-wrap: wrap;
+}
+
+.teams-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+
+.teams-crumb strong {
+  color: var(--assistant-text, inherit);
+}
+
+.teams-crumb-sep {
+  opacity: 0.6;
+}
+
+.teams-enable {
+  color: var(--assistant-text, inherit);
+  margin-left: 4px;
+}
+
+.teams-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.teams-scroll {
+  overflow: auto;
+  padding: 16px 18px 28px;
+  flex: 1;
+  min-height: 0;
+}
+
+.teams-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+
+.teams-card {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 3%, transparent);
+  min-width: 0;
+}
+
+.teams-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.teams-card-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.teams-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.teams-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 4%, transparent);
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.teams-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.teams-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.teams-badge.is-on {
+  color: var(--success, #34d399);
+  background: var(--success-soft, rgba(52, 211, 153, 0.14));
+}
+
+.teams-badge.is-off,
+.teams-badge.is-config {
+  color: var(--warning, #fbbf24);
+  background: var(--warning-soft, rgba(251, 191, 36, 0.14));
+}
+
+.teams-badge.is-leader {
+  color: var(--accent, #60a5fa);
+  background: var(--accent-soft, rgba(96, 165, 250, 0.16));
+}
+
+.teams-badge.is-worker {
+  color: var(--success, #2dd4bf);
+  background: color-mix(in srgb, var(--success, #2dd4bf) 16%, transparent);
+}
+
+.teams-members-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.teams-members-head h3,
+.teams-org-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.teams-members-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.teams-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.teams-member-card {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.teams-member-card.is-selected {
+  border-color: var(--accent, var(--c-accent));
+  background: var(--accent-soft, var(--c-hover-tint));
+}
+
+.teams-member-top,
+.teams-member-id,
+.teams-member-side {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.teams-member-top {
+  justify-content: space-between;
+}
+
+.teams-member-id {
+  min-width: 0;
+}
+
+.teams-member-id strong,
+.teams-member-id em {
+  display: block;
+}
+
+.teams-member-id em {
+  font-style: normal;
+  color: var(--c-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.teams-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.teams-avatar.is-leader {
+  background: var(--accent, #2563eb);
+}
+
+.teams-avatar.is-worker {
+  background: var(--success, #0f766e);
+}
+
+.teams-link-danger {
+  border: 0;
+  background: transparent;
+  color: var(--c-danger);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.teams-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.teams-chip {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--c-muted);
+}
+
+.teams-chip.is-on {
+  color: var(--assistant-text, inherit);
+}
+
+.teams-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 8px;
+  background: var(--chat-bg, transparent);
+}
+
+.teams-tabs button {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.teams-tabs button.is-active {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, transparent);
+  color: var(--assistant-text, inherit);
+}
+
+.teams-caps-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.teams-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.teams-check.is-disabled {
+  opacity: 0.45;
+}
+
+.teams-empty-caps,
+.teams-status {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+.teams-org {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 3%, transparent);
+}
+
+.teams-org-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  max-width: 140px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  text-align: center;
+}
+
+.teams-org-node.is-leader {
+  border-color: var(--accent, var(--c-accent));
+}
+
+.teams-org-node.is-worker {
+  border-color: var(--success, #2dd4bf);
+}
+
+.teams-org-stem {
+  width: 2px;
+  height: 18px;
+  margin: 4px 0;
+  background: var(--border, rgba(255, 255, 255, 0.16));
+}
+
+.teams-org-workers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.native-btn-danger {
+  color: var(--c-danger);
+  border-color: color-mix(in srgb, var(--c-danger) 45%, var(--border, transparent));
+}
+
+@media (max-width: 980px) {
+  .teams-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+

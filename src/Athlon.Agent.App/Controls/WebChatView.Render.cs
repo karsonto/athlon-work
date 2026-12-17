@@ -34,7 +34,7 @@ public partial class WebChatView
     /// </summary>
     private void PostTimelineEvent(string eventJson)
     {
-        if (string.IsNullOrEmpty(eventJson))
+        if (!EnableTimeline || string.IsNullOrEmpty(eventJson))
         {
             return;
         }

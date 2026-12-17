@@ -96,7 +96,7 @@ public partial class MainWindow : Window
         UnifiedShellWebView.TtsController = _chatTtsController;
         StateChanged += OnMainWindowStateChanged;
 
-        _composerBridge = new ComposerBridgeHandler(UnifiedShellWebView, _viewModel);
+        _composerBridge = new ComposerBridgeHandler(UnifiedShellWebView, UnifiedShellWebView, _viewModel);
         _sidebarBridge = new SidebarBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,
@@ -105,7 +105,6 @@ public partial class MainWindow : Window
             Dispatcher);
 
         var workspaceWeb = WorkspacePaneHost.ReactHost;
-        workspaceWeb.ShellViewMode = "workspace";
         workspaceWeb.ShellReady += OnWorkspaceShellReady;
         _workspaceBridge = new WorkspaceBridgeHandler(
             workspaceWeb.Bridge,
@@ -119,7 +118,8 @@ public partial class MainWindow : Window
             UnifiedShellWebView.PostRawJsonAsync,
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
-            Dispatcher);
+            Dispatcher,
+            notifyComposerPush: () => _composerBridge?.SchedulePushState());
         _recordWindowHost = new RecordWindowHost(
             this,
             (eventName, payload) => UnifiedShellWebView.PostHostEventAsync(eventName, payload));

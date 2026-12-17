@@ -1,10 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/chat.css";
-import { App } from "./App";
-import { NavigationSidebar } from "./components/sidebar/NavigationSidebar";
-import { WorkspacePane } from "./components/workspace/WorkspacePane";
-import { ShellApp } from "./components/shell/ShellApp";
+import { App } from "./features/timeline/App";
+import { NavigationSidebar } from "./features/shell/NavigationSidebar";
+import { WorkspacePane } from "./features/workspace/WorkspacePane";
+import { ShellApp } from "./features/shell/ShellApp";
 import { installHostBridge } from "./protocol/bridge";
 
 installHostBridge();

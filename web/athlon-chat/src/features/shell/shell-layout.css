@@ -1,0 +1,253 @@
+/* Split from styles/chat.css lines 4371-4622 */
+/* ==================== Unified shell (sidebar | chat | workspace) ==================== */
+.shell-app-root {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.model-setup-toast {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 180;
+  width: min(340px, calc(100% - 32px));
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  gap: 8px 10px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: #2a2a2e;
+  color: var(--assistant-text, #ececee);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.model-setup-toast-icon {
+  align-self: start;
+  margin-top: 2px;
+  color: var(--c-muted, #a1a1aa);
+}
+
+.model-setup-toast-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.model-setup-toast-text {
+  margin: 4px 0 0;
+  color: var(--c-muted, #a1a1aa);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.model-setup-toast-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.model-setup-toast-configure {
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--assistant-text, #ececee);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.model-setup-toast-configure:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.model-setup-toast-close {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted, #a1a1aa);
+  cursor: pointer;
+}
+
+.model-setup-toast-close:hover {
+  color: var(--assistant-text, #ececee);
+}
+
+.shell-error-banner {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 80;
+  max-width: min(560px, calc(100% - 24px));
+  height: 40px;
+  padding: 0 10px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--c-danger, #ef4444);
+  background: var(--panel, var(--chat-bg, #1c1c1e));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.shell-error-banner-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-danger-soft, rgba(239, 68, 68, 0.14));
+  color: var(--c-danger, #ef4444);
+}
+
+.shell-error-banner-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--assistant-text, #e4e4e7);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-error-banner-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shell-error-banner-btn {
+  min-width: 56px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--assistant-text, #e4e4e7);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.shell-error-banner-btn:hover:not(:disabled) {
+  background: var(--c-hover-tint);
+}
+
+.shell-error-banner-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.shell-error-banner-btn.primary {
+  min-width: 72px;
+  padding: 0 10px;
+  border-color: var(--c-danger, #ef4444);
+  background: var(--c-danger, #ef4444);
+  color: #fff;
+  font-weight: 600;
+}
+
+.shell-error-banner-btn.primary:hover:not(:disabled) {
+  background: var(--c-danger, #dc2626);
+  filter: brightness(1.05);
+}
+
+.shell-layout {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--chat-bg, #121215);
+}
+
+.shell-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-pane-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-pane-chat > * {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.shell-splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.shell-splitter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border, rgba(255, 255, 255, 0.08));
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.shell-splitter:hover::after,
+.shell-splitter:active::after {
+  /* Keep the hairline neutral — no accent/blue flash while dragging. */
+  background: var(--border-strong, rgba(255, 255, 255, 0.16));
+}
+
+.shell-splitter-spacer {
+  width: 0;
+  overflow: hidden;
+}
+
+.ws-native-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.shell-maximized-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-maximized-workspace > .ws-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.shell-maximized-workspace > .composer-dock,
+.shell-maximized-workspace > [class*="composer"] {
+  flex: 0 0 auto;
+}
+

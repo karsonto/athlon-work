@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { WorkspacePane } from "../components/workspace/WorkspacePane";
-import { StatusFooter } from "../components/StatusFooter";
-import { workspaceStore } from "../state/workspaceStore";
-import { DEFAULT_COMPOSER_STATE } from "../state/composerStore";
+import { WorkspacePane } from "../features/workspace/WorkspacePane";
+import { StatusFooter } from "../features/timeline/StatusFooter";
+import { workspaceStore } from "../features/workspace/workspaceStore";
+import { DEFAULT_COMPOSER_STATE } from "../features/composer/composerStore";
 import { ipcClient } from "../protocol/ipc";
 
 describe("WorkspacePane", () => {

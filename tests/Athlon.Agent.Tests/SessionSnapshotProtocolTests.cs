@@ -50,17 +50,50 @@ public sealed class SessionSnapshotProtocolTests
     }
 
     [Fact]
-    public void React_chat_bundle_handles_session_snapshot_and_streaming_protocol()
+    public void React_chat_source_handles_session_snapshot_and_streaming_protocol()
     {
-        var bundle = ReadChatAsset("chat-app.js");
+        // Prefer source over the committed bundle so TS edits are caught before vite build.
+        var surface = ReadChatSourceSurface();
 
-        Assert.Contains("switchSession", bundle, StringComparison.Ordinal);
-        Assert.Contains("invalidateSession", bundle, StringComparison.Ordinal);
-        Assert.Contains("snapshotRestored", bundle, StringComparison.Ordinal);
-        Assert.Contains("snapshotMiss", bundle, StringComparison.Ordinal);
-        Assert.Contains("replayComplete", bundle, StringComparison.Ordinal);
-        Assert.Contains("ASSISTANT_STREAM_TEXT", bundle, StringComparison.Ordinal);
-        Assert.Contains("STATIC_ASSISTANT_HTML", bundle, StringComparison.Ordinal);
+        Assert.Contains("switchSession", surface, StringComparison.Ordinal);
+        Assert.Contains("invalidateSession", surface, StringComparison.Ordinal);
+        Assert.Contains("snapshotRestored", surface, StringComparison.Ordinal);
+        Assert.Contains("snapshotMiss", surface, StringComparison.Ordinal);
+        Assert.Contains("replayComplete", surface, StringComparison.Ordinal);
+        Assert.Contains("ASSISTANT_STREAM_TEXT", surface, StringComparison.Ordinal);
+        Assert.Contains("STATIC_ASSISTANT_HTML", surface, StringComparison.Ordinal);
+    }
+
+    private static string ReadChatSourceSurface()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var chatSrc = Path.Combine(dir.FullName, "web", "athlon-chat", "src");
+            if (!Directory.Exists(chatSrc))
+            {
+                continue;
+            }
+
+            var parts = new List<string>();
+            foreach (var file in Directory.EnumerateFiles(chatSrc, "*.ts*", SearchOption.AllDirectories))
+            {
+                if (file.Contains($"{Path.DirectorySeparatorChar}__tests__{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                    || file.Contains($"{Path.DirectorySeparatorChar}test{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                parts.Add(File.ReadAllText(file));
+            }
+
+            if (parts.Count > 0)
+            {
+                return string.Join("\n", parts);
+            }
+        }
+
+        // Fallback: committed bundle (CI without web sources checked out).
+        return ReadChatAsset("chat-app.js");
     }
 
     private static string ReadChatAsset(string fileName)

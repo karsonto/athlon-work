@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { ClarificationAnswerBubble } from "../components/ClarificationAnswerBubble";
-import { UserMessageRow } from "../components/UserMessageRow";
-import { parseClarificationAnswers } from "../utils/clarificationAnswers";
+import { ClarificationAnswerBubble } from "../features/timeline/ClarificationAnswerBubble";
+import { UserMessageRow } from "../features/timeline/UserMessageRow";
+import { parseClarificationAnswers } from "../features/timeline/clarificationAnswers";
 import type { UserEntry } from "../protocol/types";
 
 describe("parseClarificationAnswers", () => {

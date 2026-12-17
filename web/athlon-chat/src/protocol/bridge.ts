@@ -1,20 +1,20 @@
 import { AguiEvent, HostWebMessageCommand, decodeBase64Utf8 } from "./types";
-import { timelineStore } from "../state/timelineStore";
+import { timelineStore } from "../features/timeline/timelineStore";
 import {
   ipcClient,
   type HostEventMessage,
   type RpcResponseMessage,
   type StatePatchMessage,
 } from "./ipc";
-import { composerStore, type ComposerStateSnapshot } from "../state/composerStore";
-import { sidebarStore, type SidebarStateSnapshot } from "../state/sidebarStore";
-import { workspaceStore, type WorkspaceStateSnapshot } from "../state/workspaceStore";
-import { layoutStore, type LayoutStateSnapshot } from "../state/layoutStore";
-import { editorStore, type EditorStateSnapshot } from "../state/editorStore";
-import { skillHubStore, type SkillHubStateSnapshot } from "../state/skillHubStore";
-import { settingsStore, type SettingsStateSnapshot } from "../state/settingsStore";
-import { knowledgeStore, type KnowledgeStateSnapshot } from "../state/knowledgeStore";
-import { teamsStore, type TeamsStateSnapshot } from "../state/teamsStore";
+import { composerStore, type ComposerStateSnapshot } from "../features/composer/composerStore";
+import { sidebarStore, type SidebarStateSnapshot } from "../features/shell/sidebarStore";
+import { workspaceStore, type WorkspaceStateSnapshot } from "../features/workspace/workspaceStore";
+import { layoutStore, type LayoutStateSnapshot } from "../features/shell/layoutStore";
+import { editorStore, type EditorStateSnapshot } from "../features/editor/editorStore";
+import { skillHubStore, type SkillHubStateSnapshot } from "../features/skillhub/skillHubStore";
+import { settingsStore, type SettingsStateSnapshot } from "../features/settings/settingsStore";
+import { knowledgeStore, type KnowledgeStateSnapshot } from "../features/knowledge/knowledgeStore";
+import { teamsStore, type TeamsStateSnapshot } from "../features/teams/teamsStore";
 
 declare global {
   interface Window {

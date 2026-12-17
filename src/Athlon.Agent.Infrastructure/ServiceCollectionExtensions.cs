@@ -42,6 +42,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 using Athlon.Agent.Infrastructure.RuntimeDiagnostics;
+using Athlon.Agent.Infrastructure.Room;
 
 namespace Athlon.Agent.Infrastructure;
 
@@ -197,7 +198,29 @@ public static class ServiceCollectionExtensions
         RegisterTeams(services);
 
         RegisterCompactionMemoryAndMiddleware(services);
+        RegisterRoom(services);
         return services;
+    }
+
+    private static void RegisterRoom(IServiceCollection services)
+    {
+        // Room types take ILogger<T>; MS.DI does not provide these without AddLogging().
+        services.AddLogging();
+        services.AddSingleton<RoomStore>();
+        services.AddSingleton<RoomDockerSandbox>();
+        services.AddSingleton<IRoomDockerSandbox>(sp => sp.GetRequiredService<RoomDockerSandbox>());
+        services.AddSingleton<RoomCloudSandbox>();
+        services.AddSingleton<IRoomSandboxBackendResolver, RoomSandboxBackendResolver>();
+        services.AddSingleton<RoomSshAttachmentService>();
+        services.AddSingleton<AthlonRoomServer>();
+        services.AddSingleton<RoomAgentProfileStore>();
+        services.AddSingleton<RoomAgentSessionStore>();
+        services.AddSingleton<RoomParticipationStore>();
+        services.AddSingleton<RoomParticipationRouter>();
+        services.AddSingleton<RoomMemoryStore>();
+        services.AddSingleton<RoomIdleSummarizeScheduler>();
+        services.AddSingleton<RoomAgentBridge>();
+        services.AddSingleton<IAgentTool, RoomShareFileTool>();
     }
 
     private static void RegisterSessionStorageAndRepositories(IServiceCollection services)

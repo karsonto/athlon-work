@@ -1,5 +1,5 @@
-using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Localization;
+using Athlon.Agent.App.Services.Chat;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Harness;
@@ -96,13 +96,13 @@ public sealed class PlanSurfaceCoordinator
         chatPage.PlanBuildRequested += OnPlanBuildRequested;
     }
 
-    public void AttachChatView(WebChatView chatView)
+    public void AttachChatView(IChatTimelineSurface chatView)
     {
         chatView.PlanBuildRequested += OnPlanBuildRequested;
         chatView.PlanReviseRequested += OnPlanReviseRequested;
     }
 
-    public void DetachChatView(WebChatView chatView)
+    public void DetachChatView(IChatTimelineSurface chatView)
     {
         chatView.PlanBuildRequested -= OnPlanBuildRequested;
         chatView.PlanReviseRequested -= OnPlanReviseRequested;

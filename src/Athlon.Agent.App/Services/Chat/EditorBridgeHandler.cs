@@ -16,12 +16,11 @@ public sealed class EditorBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly IEditorBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
+    private readonly BridgeStatePusher _pusher;
 
     private EditorDocumentViewModel? _subscribedActive;
-    private long _stateVersion;
-    private bool _pushScheduled;
     private bool _disposed;
     /// <summary>True while applying an <c>editor.setContent</c> write from the page, so we do not
     /// echo the full document back on every keystroke (which would reset the CodeMirror cursor).</summary>
@@ -31,7 +30,7 @@ public sealed class EditorBridgeHandler : IDisposable
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        IEditorBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -39,6 +38,13 @@ public sealed class EditorBridgeHandler : IDisposable
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+
+        _pusher = new BridgeStatePusher(
+            "editor",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         SubscribeHostEvents();
@@ -53,9 +59,9 @@ public sealed class EditorBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("editor.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Editor.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("editor.selectTab", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Editor.SelectTab, parameters =>
         {
             var path = GetString(parameters, "path");
             if (!string.IsNullOrWhiteSpace(path))
@@ -71,7 +77,7 @@ public sealed class EditorBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("editor.closeTab", async parameters =>
+        bridge.Register(WebBridgeMethods.Editor.CloseTab, async parameters =>
         {
             var path = GetString(parameters, "path");
             var doc = string.IsNullOrWhiteSpace(path)
@@ -82,7 +88,7 @@ public sealed class EditorBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("editor.setContent", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Editor.SetContent, parameters =>
         {
             var path = GetString(parameters, "path");
             var content = GetString(parameters, "content") ?? string.Empty;
@@ -105,7 +111,7 @@ public sealed class EditorBridgeHandler : IDisposable
             return new { ok = true, isDirty = doc?.IsDirty ?? false };
         });
 
-        bridge.Register("editor.save", async parameters =>
+        bridge.Register(WebBridgeMethods.Editor.Save, async parameters =>
         {
             var path = GetString(parameters, "path");
             var doc = string.IsNullOrWhiteSpace(path)
@@ -116,7 +122,7 @@ public sealed class EditorBridgeHandler : IDisposable
             return new { ok = saved };
         });
 
-        bridge.RegisterSync("editor.setViewMode", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Editor.SetViewMode, parameters =>
         {
             var mode = GetString(parameters, "mode");
             if (Editor.ActiveDocument is { CanPreview: true } doc)
@@ -188,26 +194,7 @@ public sealed class EditorBridgeHandler : IDisposable
         }
     }
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("editor", version, BuildStateSnapshot()));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     public object BuildStateSnapshot()
     {
@@ -262,6 +249,7 @@ public sealed class EditorBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         Editor.PropertyChanged -= OnEditorPropertyChanged;
         Editor.Tabs.CollectionChanged -= OnTabsChanged;
         AttachActiveDocument(null);

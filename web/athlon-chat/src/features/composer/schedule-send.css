@@ -1,0 +1,306 @@
+/* Split from styles/chat.css lines 5199-5503 */
+/* Composer more menu + Schedule a send */
+.composer-tool-btn.is-active {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.composer-more-popover {
+  min-width: 220px;
+}
+
+.composer-more-workspace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+
+.composer-more-workspace span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheduled-send-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--panel-bg, rgba(255, 255, 255, 0.04));
+  color: var(--assistant-text, #f4f4f5);
+  font-size: 12.5px;
+}
+
+.scheduled-send-banner-icon {
+  flex: 0 0 auto;
+  color: var(--c-muted);
+}
+
+.scheduled-send-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheduled-send-now-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 8%, transparent);
+  color: var(--assistant-text, #f4f4f5);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.scheduled-send-now-btn:hover {
+  background: var(--c-hover-tint);
+}
+
+.scheduled-send-cancel-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.scheduled-send-cancel-btn:hover {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.schedule-send-dialog {
+  width: min(460px, 100%);
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: var(--panel, var(--chat-bg, #1a1a1f));
+  box-shadow: 0 18px 48px var(--shadow-color, rgba(0, 0, 0, 0.45));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--assistant-text, #e4e4e7);
+  will-change: transform;
+}
+
+.schedule-send-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-text {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--assistant-text, #f4f4f5);
+  font-size: 13.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.schedule-send-text:focus {
+  border-color: color-mix(in srgb, var(--assistant-text, #e4e4e7) 45%, transparent);
+}
+
+.schedule-send-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 6%, transparent);
+}
+
+.schedule-send-mode-btn {
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.schedule-send-mode-btn.is-selected {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, transparent);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.schedule-send-weekday {
+  min-width: 42px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.schedule-send-weekday:hover {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-weekday.is-selected {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, transparent);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-window-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--c-muted);
+}
+
+.schedule-send-datetime-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.schedule-send-date-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.schedule-send-date-field input,
+.schedule-send-time {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--assistant-text, #f4f4f5);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  color-scheme: var(--color-scheme, dark);
+}
+
+.schedule-send-date-field svg {
+  position: absolute;
+  right: 10px;
+  color: var(--c-muted);
+  pointer-events: none;
+}
+
+.schedule-send-date-field input:focus,
+.schedule-send-time:focus {
+  border-color: color-mix(in srgb, var(--assistant-text, #e4e4e7) 45%, transparent);
+}
+
+.schedule-send-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.schedule-send-preset {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.schedule-send-preset:hover {
+  background: var(--c-hover-tint);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-preset.is-selected {
+  background: color-mix(in srgb, var(--assistant-text, #e4e4e7) 12%, transparent);
+  color: var(--assistant-text, #f4f4f5);
+}
+
+.schedule-send-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.schedule-send-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--assistant-text, #f4f4f5);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.schedule-send-btn:hover:not(:disabled) {
+  background: var(--c-hover-tint);
+}
+
+.schedule-send-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.schedule-send-btn.is-primary {
+  background: var(--assistant-text, #e4e4e7);
+  color: var(--chat-bg, #18181b);
+  border-color: transparent;
+}
+
+.schedule-send-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+

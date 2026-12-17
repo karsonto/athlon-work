@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
-import { composerStore } from "../state/composerStore";
-import { scheduledSendStore } from "../state/scheduledSendStore";
-import { ComposerDock } from "../components/composer/ComposerDock";
-import { DEFAULT_COMPOSER_STATE, type ComposerStateSnapshot } from "../state/composerStore";
+import { composerStore } from "../features/composer/composerStore";
+import { scheduledSendStore } from "../features/composer/scheduledSendStore";
+import { ComposerDock } from "../features/composer/ComposerDock";
+import { DEFAULT_COMPOSER_STATE, type ComposerStateSnapshot } from "../features/composer/composerStore";
 
 function makeState(overrides: Partial<ComposerStateSnapshot> = {}): ComposerStateSnapshot {
   return {

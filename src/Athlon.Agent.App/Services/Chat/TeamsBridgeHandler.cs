@@ -18,18 +18,17 @@ public sealed class TeamsBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly ITeamsBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
+    private readonly BridgeStatePusher _pusher;
 
-    private long _stateVersion;
-    private bool _pushScheduled;
     private bool _disposed;
 
     public TeamsBridgeHandler(
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        ITeamsBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -37,6 +36,13 @@ public sealed class TeamsBridgeHandler : IDisposable
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+
+        _pusher = new BridgeStatePusher(
+            "teams",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         var teams = _shell.TeamsPageVm;
@@ -59,16 +65,16 @@ public sealed class TeamsBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("teams.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Teams.GetState, _ => BuildStateSnapshot());
 
-        bridge.Register("teams.ensureLoaded", async _ =>
+        bridge.Register(WebBridgeMethods.Teams.EnsureLoaded, async _ =>
         {
             await Teams.EnsureLoadedAsync().ConfigureAwait(true);
             SchedulePushState();
             return BuildStateSnapshot();
         });
 
-        bridge.RegisterSync("teams.select", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.Select, parameters =>
         {
             var teamId = GetString(parameters, "teamId");
             if (string.IsNullOrWhiteSpace(teamId))
@@ -88,11 +94,11 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("teams.create", async _ => await RunAsync(Teams.CreateTeamCommand).ConfigureAwait(true));
-        bridge.Register("teams.delete", async _ => await RunAsync(Teams.DeleteTeamCommand).ConfigureAwait(true));
-        bridge.Register("teams.save", async _ => await RunAsync(Teams.SaveAllCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.Create, async _ => await RunAsync(Teams.CreateTeamCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.Delete, async _ => await RunAsync(Teams.DeleteTeamCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.Save, async _ => await RunAsync(Teams.SaveAllCommand).ConfigureAwait(true));
 
-        bridge.RegisterSync("teams.patchTeam", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.PatchTeam, parameters =>
         {
             if (TryGetString(parameters, "name", out var name))
             {
@@ -113,7 +119,7 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.patchMember", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.PatchMember, parameters =>
         {
             if (TryGetString(parameters, "name", out var name))
             {
@@ -134,7 +140,7 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.selectMember", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.SelectMember, parameters =>
         {
             var memberId = GetString(parameters, "memberId") ?? GetString(parameters, "id");
             if (string.IsNullOrWhiteSpace(memberId))
@@ -162,7 +168,7 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.selectCapabilityTab", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.SelectCapabilityTab, parameters =>
         {
             var tab = GetString(parameters, "tab");
             if (!IsCapabilityTab(tab))
@@ -183,7 +189,7 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.setCapability", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.SetCapability, parameters =>
         {
             var kind = GetString(parameters, "kind");
             var id = GetString(parameters, "id");
@@ -220,12 +226,12 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("teams.import", async _ => await RunAsync(Teams.ImportTeamCommand).ConfigureAwait(true));
-        bridge.Register("teams.export", async _ => await RunAsync(Teams.ExportSelectedTeamCommand).ConfigureAwait(true));
-        bridge.Register("teams.createSample", async _ => await RunAsync(Teams.CreateSampleTeamCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.Import, async _ => await RunAsync(Teams.ImportTeamCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.Export, async _ => await RunAsync(Teams.ExportSelectedTeamCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.CreateSample, async _ => await RunAsync(Teams.CreateSampleTeamCommand).ConfigureAwait(true));
 
         // Same path as the WPF button: OpenSelectedTrace -> OpenLatestTraceAsync. Trace stays a host window.
-        bridge.Register("teams.openTrace", async _ =>
+        bridge.Register(WebBridgeMethods.Teams.OpenTrace, async _ =>
         {
             if (Teams.OpenSelectedTraceCommand.CanExecute(null))
             {
@@ -240,7 +246,7 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.setEnabled", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.SetEnabled, parameters =>
         {
             if (!TryGetBool(parameters, "enabled", out var enabled))
             {
@@ -252,9 +258,9 @@ public sealed class TeamsBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("teams.addWorker", async _ => await RunAsync(Teams.AddWorkerCommand).ConfigureAwait(true));
+        bridge.Register(WebBridgeMethods.Teams.AddWorker, async _ => await RunAsync(Teams.AddWorkerCommand).ConfigureAwait(true));
 
-        bridge.Register("teams.deleteWorker", async parameters =>
+        bridge.Register(WebBridgeMethods.Teams.DeleteWorker, async parameters =>
         {
             var memberId = GetString(parameters, "memberId") ?? GetString(parameters, "id");
             var member = string.IsNullOrWhiteSpace(memberId)
@@ -269,13 +275,14 @@ public sealed class TeamsBridgeHandler : IDisposable
             return await RunAsync(Teams.DeleteWorkerCommand, member).ConfigureAwait(true);
         });
 
-        bridge.RegisterSync("teams.navigateChat", _ =>
+        // Alias of shell.navigateChat — kept for older page builds.
+        bridge.RegisterSync(WebBridgeMethods.Teams.NavigateChat, _ =>
         {
             _shell.CurrentPage = AppPage.Chat;
             return new { ok = true };
         });
 
-        bridge.RegisterSync("teams.navigateBack", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Teams.NavigateBack, _ =>
         {
             if (_shell.NavigateBackCommand.CanExecute(null))
             {
@@ -313,26 +320,7 @@ public sealed class TeamsBridgeHandler : IDisposable
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("teams", version, BuildStateSnapshot()));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     public object BuildStateSnapshot()
     {
@@ -485,6 +473,7 @@ public sealed class TeamsBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         var teams = _shell.TeamsPageVm;
         teams.PropertyChanged -= OnTeamsPropertyChanged;
         teams.TeamItems.CollectionChanged -= OnCollectionChanged;

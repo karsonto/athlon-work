@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Windows.Threading;
-using Athlon.Agent.App.Controls;
+using Athlon.Agent.App.Services.Chat;
 using Athlon.Agent.App.Services.Diagnostics;
 using Athlon.Agent.App.Services.Streaming;
 using Athlon.Agent.App.ViewModels;
@@ -139,7 +139,7 @@ public sealed partial class SessionTurnUiController
         }
     }
 
-    private WebChatView? _chatView;
+    private IChatTimelineSurface? _chatView;
 
     /// <summary>
     /// Session this controller renders. Assigned by <see cref="SessionUiCache"/> so cache-backed
@@ -166,8 +166,8 @@ public sealed partial class SessionTurnUiController
     /// </summary>
     public ChatReplaySnapshotCache? ReplayCache { get; set; }
 
-    /// <summary>WebChatView 实例（由 MainWindow 在初始化后注入），用于增量渲染消息。</summary>
-    public WebChatView? ChatView
+    /// <summary>Timeline surface（由 MainWindow 在初始化后注入），用于增量渲染消息。</summary>
+    public IChatTimelineSurface? ChatView
     {
         get => _chatView;
         set
@@ -233,13 +233,13 @@ public sealed partial class SessionTurnUiController
     private bool CanTouchChatView => _isDisplayed && ChatView is not null;
 
     /// <summary>
-    /// Sync/reload may run with a test override when no real <see cref="WebChatView"/> is attached.
+    /// Sync/reload may run with a test override when no real <see cref="IChatTimelineSurface"/> is attached.
     /// Incremental ChatView dispatch still requires <see cref="CanTouchChatView"/>.
     /// </summary>
     private bool CanSyncChatView =>
         _isDisplayed && (ChatView is not null || ReloadChatViewOverride is not null);
 
-    /// <summary>Test seam: replaces <see cref="WebChatView.LoadMessagesAsync"/> during Sync/Reload.</summary>
+    /// <summary>Test seam: replaces <see cref="IChatTimelineSurface.LoadMessagesAsync"/> during Sync/Reload.</summary>
     internal Func<Task>? ReloadChatViewOverride { get; set; }
 
     /// <summary>Test seam: transcript used to replay FILES_CHANGED / TURN_ACTIVITY.</summary>

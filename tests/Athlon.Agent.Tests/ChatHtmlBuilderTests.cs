@@ -109,11 +109,11 @@ public sealed class ChatHtmlBuilderTests
         {
             AppThemeManager.Apply(AppThemeKind.Light);
             var lightScript = _builder.BuildThemeUpdateScript();
-            Assert.Contains("github.min.css", lightScript, StringComparison.Ordinal);
+            Assert.Contains("vendor/github.min.css", lightScript, StringComparison.Ordinal);
 
             AppThemeManager.Apply(AppThemeKind.Dark);
             var darkScript = _builder.BuildThemeUpdateScript();
-            Assert.Contains("github-dark.min.css", darkScript, StringComparison.Ordinal);
+            Assert.Contains("vendor/github-dark.min.css", darkScript, StringComparison.Ordinal);
         }
         finally
         {

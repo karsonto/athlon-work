@@ -63,6 +63,6 @@ internal static class ChatMarkdownAssets
 
     public static string GetHighlightStylesheet() =>
         AppThemeManager.CurrentKind == AppThemeKind.Light
-            ? "github.min.css"
-            : "github-dark.min.css";
+            ? "vendor/github.min.css"
+            : "vendor/github-dark.min.css";
 }

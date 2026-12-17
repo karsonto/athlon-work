@@ -149,227 +149,18 @@ public partial class WebChatView
                     }
                 }
 
-                if (!root.TryGetProperty("type", out var type))
+                if (!root.TryGetProperty("type", out var typeEl))
                 {
                     return;
                 }
 
-                switch (type.GetString())
+                var type = typeEl.GetString();
+                if (string.IsNullOrWhiteSpace(type))
                 {
-                    case "rpcRequest":
-                        var rpcId = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
-                        var rpcMethod = root.TryGetProperty("method", out var methodEl) ? methodEl.GetString() : null;
-                        if (!string.IsNullOrWhiteSpace(rpcId) && !string.IsNullOrWhiteSpace(rpcMethod))
-                        {
-                            JsonElement? clonedParams = root.TryGetProperty("params", out var paramsEl)
-                                ? paramsEl.Clone()
-                                : null;
-                            IReadOnlyList<object>? additionalObjects = e.AdditionalObjects is { Count: > 0 }
-                                ? e.AdditionalObjects.ToArray()
-                                : null;
-                            _ = DispatchRpcRequestAsync(rpcId, rpcMethod, clonedParams, additionalObjects);
-                        }
-
-                        break;
-                    case "replayComplete":
-                        var renderMs = 0d;
-                        if (root.TryGetProperty("renderMs", out var renderMsElement)
-                            && renderMsElement.TryGetDouble(out var parsedRenderMs))
-                        {
-                            renderMs = parsedRenderMs;
-                            SessionSwitchProfiler.Record(SessionSwitchPhases.JsRender, renderMs);
-                        }
-
-                        if (root.TryGetProperty("renderGeneration", out var generationElement)
-                            && generationElement.TryGetInt32(out var completedGeneration))
-                        {
-                            ChatRenderTrace.Record(
-                                "replayComplete",
-                                $"gen={completedGeneration} current={_renderGeneration} renderMs={renderMs:0.#}");
-                            CompleteRenderGeneration(completedGeneration, rendered: true);
-                        }
-                        else
-                        {
-                            // A completion without a generation can never release a barrier, so it is
-                            // reported rather than silently ignored.
-                            ChatRenderTrace.Record("replayCompleteNoGen", $"current={_renderGeneration}");
-                        }
-
-                        break;
-                    case "renderIssue":
-                        // Page-side failure or anomaly. Logged verbatim so the JS report and the C#
-                        // gate reports read as one timeline in the same file.
-                        var issueKind = root.TryGetProperty("kind", out var kindElement)
-                            ? kindElement.GetString()
-                            : "unknown";
-                        var issueDetail = root.TryGetProperty("detail", out var detailElement)
-                            ? detailElement.GetString()
-                            : "";
-                        ChatRenderTrace.Record("page", $"kind={issueKind} detail={issueDetail}");
-                        break;
-                    case "shellPainted":
-                        ShellPainted?.Invoke(this, EventArgs.Empty);
-                        break;
-                    case "snapshotRestored":
-                        _pendingSnapshotSwitch?.TrySetResult(true);
-                        break;
-                    case "snapshotMiss":
-                        _pendingSnapshotSwitch?.TrySetResult(false);
-                        break;
-                    case "forkChat":
-                        var forkMessageId = root.TryGetProperty("messageId", out var forkMessageIdElement)
-                            ? forkMessageIdElement.GetString()
-                            : null;
-                        if (!string.IsNullOrEmpty(forkMessageId))
-                        {
-                            ForkChatRequested?.Invoke(this, forkMessageId);
-                        }
-
-                        break;
-                    case "downloadReport":
-                        var downloadMessageId = root.TryGetProperty("messageId", out var downloadMessageIdElement)
-                            ? downloadMessageIdElement.GetString()
-                            : null;
-                        var downloadFormat = root.TryGetProperty("format", out var downloadFormatElement)
-                            ? downloadFormatElement.GetString()
-                            : null;
-                        if (!string.IsNullOrEmpty(downloadMessageId)
-                            && downloadFormat is "markdown" or "docx")
-                        {
-                            ReportDownloadRequested?.Invoke(
-                                this,
-                                new ReportDownloadRequest(downloadMessageId, downloadFormat));
-                        }
-
-                        break;
-                    case "copy":
-                        var text = root.TryGetProperty("text", out var textElement)
-                            ? textElement.GetString()
-                            : null;
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            Clipboard.SetText(text);
-                        }
-
-                        break;
-                    case "playAudio":
-                        var ttsMessageId = root.TryGetProperty("messageId", out var ttsMessageIdElement)
-                            ? ttsMessageIdElement.GetString()
-                            : null;
-                        var ttsText = root.TryGetProperty("text", out var ttsTextElement)
-                            ? ttsTextElement.GetString()
-                            : null;
-                        if (!string.IsNullOrEmpty(ttsMessageId) && !string.IsNullOrEmpty(ttsText))
-                        {
-                            _ = TtsController?.PlayAsync(ttsMessageId, ttsText);
-                        }
-
-                        break;
-                    case "stopAudio":
-                        TtsController?.Stop();
-                        break;
-                    case "preview":
-                        var html = root.TryGetProperty("html", out var htmlElement)
-                            ? htmlElement.GetString()
-                            : null;
-                        if (!string.IsNullOrEmpty(html))
-                        {
-                            Dispatcher.BeginInvoke(
-                                () => Windows.HtmlPreviewWindow.Show(html, Window.GetWindow(this)),
-                                DispatcherPriority.Normal);
-                        }
-
-                        break;
-                    case "loadOlder":
-                        OlderMessagesRequested?.Invoke(this, EventArgs.Empty);
-                        break;
-                    case "openUrl":
-                        var openUrl = root.TryGetProperty("url", out var openUrlElement)
-                            ? openUrlElement.GetString()
-                            : null;
-                        if (!string.IsNullOrWhiteSpace(openUrl)
-                            && openUrl.StartsWith("athlon://team-trace", StringComparison.OrdinalIgnoreCase))
-                        {
-                            InvokeTeamTraceLink(openUrl);
-                            break;
-                        }
-
-                        RequestOpenExternalLink(openUrl);
-                        break;
-                    case "toolApproval":
-                        var toolCallId = root.TryGetProperty("toolCallId", out var toolCallIdElement)
-                            ? toolCallIdElement.GetString()
-                            : null;
-                        var approved = root.TryGetProperty("approved", out var approvedElement)
-                            && approvedElement.ValueKind is JsonValueKind.True or JsonValueKind.False
-                            && approvedElement.GetBoolean();
-                        if (!string.IsNullOrWhiteSpace(toolCallId))
-                        {
-                            ToolApprovalDecisionReceived?.Invoke(
-                                this,
-                                new ToolApprovalDecisionEventArgs(
-                                    toolCallId,
-                                    approved ? ToolApprovalDecision.Approved : ToolApprovalDecision.Denied));
-                        }
-
-                        break;
-                    case "stopSubagent":
-                        var stopToolCallId = root.TryGetProperty("toolCallId", out var stopToolCallIdElement)
-                            ? stopToolCallIdElement.GetString()
-                            : null;
-                        if (!string.IsNullOrWhiteSpace(stopToolCallId))
-                        {
-                            SubAgentStopRequested?.Invoke(
-                                this,
-                                new SubAgentStopRequestedEventArgs(stopToolCallId));
-                        }
-
-                        break;
-                    case "planBuild":
-                        PlanBuildRequested?.Invoke(this, EventArgs.Empty);
-                        break;
-                    case "planRevise":
-                        PlanReviseRequested?.Invoke(this, EventArgs.Empty);
-                        break;
-                    case "reviewFiles":
-                    {
-                        var reviewEntryId = root.TryGetProperty("entryId", out var reviewEntryElement)
-                            ? reviewEntryElement.GetString()
-                            : null;
-                        var reviewPath = root.TryGetProperty("path", out var reviewPathElement)
-                            ? reviewPathElement.GetString()
-                            : null;
-                        if (!string.IsNullOrWhiteSpace(reviewEntryId))
-                        {
-                            ReviewFilesRequested?.Invoke(
-                                this,
-                                new ReviewFilesRequestedEventArgs(reviewEntryId, reviewPath));
-                        }
-
-                        break;
-                    }
-                    case "requestToolDetail":
-                    {
-                        var detailMessageId = root.TryGetProperty("messageId", out var detailMessageIdElement)
-                            ? detailMessageIdElement.GetString()
-                            : null;
-                        var detailToolCallId = root.TryGetProperty("toolCallId", out var detailToolCallIdElement)
-                            ? detailToolCallIdElement.GetString()
-                            : null;
-                        var requestId = root.TryGetProperty("requestId", out var requestIdElement)
-                            ? requestIdElement.GetString()
-                            : null;
-                        if (!string.IsNullOrWhiteSpace(detailMessageId)
-                            || !string.IsNullOrWhiteSpace(detailToolCallId))
-                        {
-                            ToolDetailRequested?.Invoke(
-                                this,
-                                new ToolDetailRequestEventArgs(detailMessageId, detailToolCallId, requestId));
-                        }
-
-                        break;
-                    }
+                    return;
                 }
+
+                DispatchPageMessage(type, root, e);
             }
             catch (JsonException)
             {
@@ -523,33 +314,42 @@ public partial class WebChatView
         {
             await EnsureReadyAsync().ConfigureAwait(true);
             var documentReady = await WaitForDocumentReadyAsync().ConfigureAwait(true);
-            if (!documentReady || expectedGeneration != Volatile.Read(ref _renderGeneration))
+            if (!documentReady)
             {
                 App.StartupTrace(
-                    $"WebChatView ExecuteScript skipped: stale generation or document not ready ({script.Length} chars)");
+                    $"WebChatView ExecuteScript skipped: document not ready ({script.Length} chars)");
                 return;
             }
 
-            if (!await WaitForRenderGenerationAsync(expectedGeneration).ConfigureAwait(true)
-                || expectedGeneration != Volatile.Read(ref _renderGeneration))
+            // Workspace hosts skip the timeline render barrier so theme/i18n scripts are not stalled.
+            if (EnableTimeline)
             {
-                return;
-            }
-
-            await _renderOperationGate.WaitAsync().ConfigureAwait(true);
-            try
-            {
-                if (expectedGeneration != Volatile.Read(ref _renderGeneration))
+                if (expectedGeneration != Volatile.Read(ref _renderGeneration)
+                    || !await WaitForRenderGenerationAsync(expectedGeneration).ConfigureAwait(true)
+                    || expectedGeneration != Volatile.Read(ref _renderGeneration))
                 {
                     return;
                 }
 
-                await ChatWebView.CoreWebView2.ExecuteScriptAsync(script).ConfigureAwait(true);
+                await _renderOperationGate.WaitAsync().ConfigureAwait(true);
+                try
+                {
+                    if (expectedGeneration != Volatile.Read(ref _renderGeneration))
+                    {
+                        return;
+                    }
+
+                    await ChatWebView.CoreWebView2.ExecuteScriptAsync(script).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _renderOperationGate.Release();
+                }
+
+                return;
             }
-            finally
-            {
-                _renderOperationGate.Release();
-            }
+
+            await ChatWebView.CoreWebView2.ExecuteScriptAsync(script).ConfigureAwait(true);
         }
         catch (Exception ex)
         {

@@ -1,4 +1,4 @@
-using Athlon.Agent.App.Services.Room;
+using Athlon.Agent.Infrastructure.Room;
 using Athlon.Agent.Core;
 using Athlon.Agent.Infrastructure;
 

@@ -157,12 +157,17 @@ dotnet run --project src/Athlon.Agent.App/Athlon.Agent.App.csproj
 
 ```mermaid
 flowchart TB
-    subgraph UI["Athlon.Agent.App (WPF)"]
-        MW[MainWindow shell]
+    subgraph UI["Athlon.Agent.App (WPF + WebView2)"]
+        MW[MainWindow chrome]
         ShellVm[MainShellViewModel]
-        Pages[Chat / Settings / Knowledge / Schedule pages]
-        MD[MarkdownMessageView]
+        WV[UnifiedShellWebView + Workspace WebView]
+        BR[Topic BridgeHandlers]
         SCH[SchedulerService]
+    end
+
+    subgraph React["web/athlon-chat"]
+        SA[ShellApp / WorkspacePane]
+        ST[topic stores + timelineStore]
     end
 
     subgraph Core["Athlon.Agent.Core"]
@@ -183,13 +188,16 @@ flowchart TB
     end
 
     subgraph Ext["Extensions"]
-        SK[Skills (YAML + Handlebars)]
+        SK[Skills YAML + Handlebars]
         MCP[MCP Client + Tool Search]
     end
 
     MW --> ShellVm
-    ShellVm --> Pages
-    Pages --> RT
+    ShellVm --> BR
+    BR <--> WV
+    WV --> SA
+    SA --> ST
+    ShellVm --> RT
     SCH --> RT
     RT --> MID
     MID --> CMP
@@ -204,16 +212,24 @@ flowchart TB
     ShellVm --> STORE
 ```
 
-`MainWindow.xaml` is a thin shell (~300 lines): navigation sidebar, lazy-loaded page host (`PageViewFactory`), context sidebar, and status chrome. Page markup lives in `Views/*PageView.xaml`; composer/chat logic is in `ChatPageViewModel`, settings credentials in `SettingsViewModel`. Startup milestones are traced via `App.StartupTrace` (written to `startup.log` under the app logs folder).
+Desktop UI is a **WPF chrome + React shell**: Chat, Settings, Knowledge, Skill Hub, and Teams
+render in WebView2 (`web/athlon-chat` → `Assets/Chat/chat-app.js`). Browser / Terminal / Computer Use
+stay native. Bridge RPC names: `WebBridgeMethods.cs` and `web/athlon-chat/src/protocol/methods.ts`.
+
+See **[`docs/architecture.md`](docs/architecture.md)** and **[`AGENTS.md`](AGENTS.md)**. Session-switch:
+[`docs/session-switch-architecture.md`](docs/session-switch-architecture.md).
 
 ```
 src/
-  Athlon.Agent.App/             WPF UI, view models, scheduler, themes
+  Athlon.Agent.App/             WPF chrome, bridges, view models, Room host, themes
   Athlon.Agent.Cli/             Command-line REPL over the running desktop app (IPC)
   Athlon.Agent.Core/            Agent runtime, compaction, memory, middleware, training data
   Athlon.Agent.Infrastructure/  LLM client, tools, knowledge RAG, licensing, SSO, sub-agents
   Athlon.Agent.Mcp/             MCP client foundation (ModelContextProtocol.Core)
   Athlon.Agent.Skills/          Skill loading and Handlebars rendering
+web/
+  athlon-chat/                  Desktop React shell (Vite → Assets/Chat)
+  athlon-web/ / athlon-room/    Separate SPAs
 tests/
   Athlon.Agent.Tests/           xUnit tests (190+ test files)
 ```
@@ -379,6 +395,9 @@ REPL commands: `/exit` quit · `/new` start a new conversation · `Ctrl+C` stop 
 
 | Doc | Description |
 |-----|-------------|
+| [Architecture](docs/architecture.md) | Layers, React shell, bridge protocol (source of truth) |
+| [AGENTS.md](AGENTS.md) | AI / agent edit rules and fallthrough locations |
+| [Session switch](docs/session-switch-architecture.md) | Session caches, switch path, rollback switches |
 | [Theme & UI conventions](docs/development/theme-and-ui-conventions.md) | Color tokens, theme switch rules (for contributors & AI) |
 | [Context compaction](docs/features/context-compaction.md) | Dynamic compaction, hygiene, eviction |
 | [Training data flywheel](docs/development/training-data-flywheel.md) | Auto-extracting SFT/DPO training data from agent interactions |

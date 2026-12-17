@@ -1,6 +1,5 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,7 +8,10 @@ const outDir = path.resolve(rootDir, "../../src/Athlon.Agent.App/Assets/Chat");
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), tailwindcss()],
+  // Desktop shell uses hand-written CSS (styles/chat.css + feature splits), not Tailwind utilities.
+  plugins: [react()],
+  // Copied into Assets/Chat on build (vendor highlight CSS, app icon). outDir is emptied first.
+  publicDir: path.resolve(rootDir, "static-assets"),
   resolve: {
     alias: {
       "@athlon/shared": path.resolve(rootDir, "../shared"),
@@ -20,7 +22,7 @@ export default defineConfig({
   },
   build: {
     outDir,
-    emptyOutDir: false,
+    emptyOutDir: true,
     cssCodeSplit: false,
     sourcemap: false,
     rollupOptions: {

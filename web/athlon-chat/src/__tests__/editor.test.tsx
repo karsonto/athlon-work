@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { EditorPane } from "../components/editor/EditorPane";
-import { editorStore } from "../state/editorStore";
+import { EditorPane } from "../features/editor/EditorPane";
+import { editorStore } from "../features/editor/editorStore";
 import { ipcClient } from "../protocol/ipc";
 
 describe("EditorPane (CodeMirror 6)", () => {

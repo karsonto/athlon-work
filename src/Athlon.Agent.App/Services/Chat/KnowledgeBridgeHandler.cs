@@ -17,17 +17,16 @@ public sealed class KnowledgeBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly IKnowledgeBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
-    private long _stateVersion;
-    private bool _pushScheduled;
+    private readonly BridgeStatePusher _pusher;
     private bool _disposed;
 
     public KnowledgeBridgeHandler(
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        IKnowledgeBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -35,6 +34,13 @@ public sealed class KnowledgeBridgeHandler : IDisposable
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+
+        _pusher = new BridgeStatePusher(
+            "knowledge",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         var vm = _shell.KnowledgePageVm;
@@ -52,22 +58,23 @@ public sealed class KnowledgeBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("knowledge.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("knowledge.navigateChat", _ =>
+        // Alias of shell.navigateChat — kept for older page builds.
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.NavigateChat, _ =>
         {
             _shell.CurrentPage = AppPage.Chat;
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.refresh", async _ =>
+        bridge.Register(WebBridgeMethods.Knowledge.Refresh, async _ =>
         {
             await Vm.RefreshAsync().ConfigureAwait(true);
             SchedulePushState();
             return new { ok = true };
         });
 
-        bridge.RegisterSync("knowledge.selectNode", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.SelectNode, parameters =>
         {
             var node = ResolveNode(parameters);
             if (node is null)
@@ -80,7 +87,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("knowledge.setOptions", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.SetOptions, parameters =>
         {
             if (TryGetBool(parameters, "ocrEnabled", out var ocr))
             {
@@ -107,14 +114,14 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("knowledge.setModuleDraft", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.SetModuleDraft, parameters =>
         {
             ApplyModuleFields(parameters);
             SchedulePushState();
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.addModule", async parameters =>
+        bridge.Register(WebBridgeMethods.Knowledge.AddModule, async parameters =>
         {
             ApplyModuleFields(parameters);
             if (Vm.AddModuleCommand.CanExecute(null))
@@ -126,7 +133,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.saveModule", async parameters =>
+        bridge.Register(WebBridgeMethods.Knowledge.SaveModule, async parameters =>
         {
             var moduleId = GetString(parameters, "moduleId");
             if (!string.IsNullOrWhiteSpace(moduleId))
@@ -148,7 +155,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.deleteNode", async parameters =>
+        bridge.Register(WebBridgeMethods.Knowledge.DeleteNode, async parameters =>
         {
             var node = ResolveNode(parameters);
             if (node is null)
@@ -165,7 +172,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.importFiles", async (parameters, additionalObjects) =>
+        bridge.Register(WebBridgeMethods.Knowledge.ImportFiles, async (parameters, additionalObjects) =>
         {
             var paths = CollectPaths(parameters, additionalObjects);
             if (paths.Count > 0)
@@ -185,7 +192,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.reindex", async _ =>
+        bridge.Register(WebBridgeMethods.Knowledge.Reindex, async _ =>
         {
             if (Vm.SelectedDocument is null)
             {
@@ -201,7 +208,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.rebuildGraph", async _ =>
+        bridge.Register(WebBridgeMethods.Knowledge.RebuildGraph, async _ =>
         {
             if (!Vm.CanRebuildGraph())
             {
@@ -217,7 +224,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.viewGraph", async _ =>
+        bridge.Register(WebBridgeMethods.Knowledge.ViewGraph, async _ =>
         {
             if (!Vm.CanViewGraph())
             {
@@ -229,7 +236,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("knowledge.testSearch", async parameters =>
+        bridge.Register(WebBridgeMethods.Knowledge.TestSearch, async parameters =>
         {
             if (TryGetString(parameters, "query", out var query))
             {
@@ -245,7 +252,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true, results = Vm.SearchResults };
         });
 
-        bridge.RegisterSync("knowledge.setSearchQuery", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.SetSearchQuery, parameters =>
         {
             if (TryGetString(parameters, "query", out var query))
             {
@@ -256,7 +263,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("knowledge.getPreview", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Knowledge.GetPreview, _ =>
         {
             var preview = Vm.GetDocumentPreview();
             SchedulePushState();
@@ -369,26 +376,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
 
     private void OnTreeChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("knowledge", version, BuildStateSnapshot()));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     private static string? GetString(JsonElement? parameters, string name) =>
         JsonElementParams.GetString(parameters, name);
@@ -430,6 +418,7 @@ public sealed class KnowledgeBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         Vm.PropertyChanged -= OnVmPropertyChanged;
         Vm.KnowledgeDataChanged -= OnKnowledgeDataChanged;
         Vm.DocumentTree.CollectionChanged -= OnTreeChanged;

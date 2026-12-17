@@ -1,8 +1,9 @@
 # Session-switch architecture
 
 How the desktop shell switches between chat sessions, what is cached, how the caches are
-invalidated, which switches can roll the optimization back, and where the code lives after the
-"no more giant files" split.
+invalidated, which switches can roll the optimization back, and where the code lives.
+
+Layer overview: [`architecture.md`](architecture.md). AI edit rules: [`../AGENTS.md`](../AGENTS.md).
 
 ## Goals
 
@@ -10,7 +11,7 @@ invalidated, which switches can roll the optimization back, and where the code l
   without regressing a cold session's first paint.
 - Switching must not flash, and per-session composer drafts and scroll position must survive.
 - Streaming, turn folding, tool approval, plan cards and FILES_CHANGED behave exactly as before.
-- The hot files stay small: new logic goes into focused files, never back into the giants.
+- The hot files stay small: new logic goes into focused modules, never back into the giants.
 
 ## Switch path
 
@@ -18,12 +19,12 @@ invalidated, which switches can roll the optimization back, and where the code l
 MainShellViewModel.SessionSwitch.cs     OpenSessionByIdAsync / LoadSessionInternalAsync
   -> PrepareSessionForSwitchAsync       save outgoing draft, persist
   -> LoadFullSessionAndAdoptAsync       hydrate the display window (paged)
-  -> SwitchDisplayedSession             reuse the single WebChatView (no re-create)
+  -> SwitchDisplayedSession             reuse the shell WebChatView (no re-create)
      -> WorkspacePane.BindDisplayedSession  swap session-scoped Terminal/Browser tab bag
   -> SessionTurnUiController.SyncChatView(immediate)
      -> SessionTurnUiController.Display.cs   HydrateDisplayAsync (vm rebuild)
      -> WebChatView.LoadMessagesAsync        replay shards -> WebView2
-        -> timeline-protocol.js replayEvents -> timeline-*.js render
+        -> timelineStore.handleCommand       React AG-UI / replay path
   -> ApplyLoadedSessionChrome           restore draft, clear attachments
 ```
 
@@ -53,8 +54,8 @@ Right-side Workspace tabs are **session-scoped**, not a single app-global strip:
   page being foreground.
 - **Browser**: WebView2 only mounts for the displayed session's active tab. Browser tools on a
   non-displayed session fail fast with an explicit error (no silent cross-session writes).
-- Files / Skills templates still bind `MainShellViewModel` workspace data for the displayed session;
-  Changes lives inside the session bag (at most one tab per session).
+- Files / Skills / Changes **content** is React (`WorkspacePane` in a second WebView,
+  `contentOnly`). The tab strip and Browser/Terminal hosts remain WPF.
 
 Delete / ephemeral discard paths call `WorkspacePane.RemoveSession` alongside `SessionRuntimeStore.Remove`.
 Pin state is synced from `SyncSessionUiPin` together with `SessionUiCache.SetPinned`.
@@ -72,9 +73,8 @@ Resolution order for a session turn:
 2. **Markdown HTML memoization** (implemented) - `MarkdownHtmlRenderer.ToHtmlFragment`
    - content-hash LRU (256 entries, 32 KiB/entry) so even a cold session avoids re-rendering the
      same Markdown fragment twice.
-3. **JS per-session DOM snapshot** (not yet implemented) - planned follow-up: move the `#messages`
-   children into a per-session `root` so a hit swaps the subtree instead of rebuilding it. The JS
-   is already split into modules so this can land without touching a monolith.
+3. **JS per-session DOM snapshot** (not yet implemented) - planned follow-up: keep a per-session
+   timeline root so a hit swaps state instead of full replay rebuild.
 
 ## Invalidation matrix (conservative: unsure => miss)
 
@@ -101,38 +101,39 @@ Resolution order for a session turn:
 `SessionTurnUiController.PreserveSessionScroll` (fed from `PreserveSessionUiState`) decides whether
 the replay command carries the session id that lets the JS restore a saved scroll position.
 
-## Chat render protocol (unchanged)
+## Chat render protocol
 
-`WebChatView` -> JS commands keep their existing shape; the switch work only adds a trailing
+`WebChatView` → React commands keep their existing shape; the switch work only adds a trailing
 `sessionId` on the first replay shard and a `replayComplete` message carrying `renderMs`:
 
 | Command / message | Notes |
 |---|---|
-| `replayEvents` | batched shards; first shard may carry `sessionId` (enables scroll restore) |
-| `appendEvents` / `prependEvents` | incremental live updates / older-page prepend |
+| `replay` / replay shards | batched; first shard may carry `sessionId` (enables scroll restore) |
+| `append` / `prepend` | incremental live updates / older-page prepend |
 | `replayComplete` | `{ renderGeneration, renderMs }`; drives `jsRender` profiling |
 | `historyAvailability` | tells the shell whether older pages exist |
 
+Source of the React reducer: `web/athlon-chat/src/features/timeline/timelineStore.ts`.
+Bundled output: `src/Athlon.Agent.App/Assets/Chat/chat-app.js` (do not hand-edit).
+
 ## Where the code lives
 
-Hot files and their focused parts (all equivalent moves; no signature or key changes):
-
-| Was | Now |
+| Area | Location |
 |---|---|
-| `ViewModels/MainShellViewModel.cs` (3500) | `.SessionSwitch.cs`, `.Sessions.cs`, `.TurnEvents.cs`, `.Workspace.cs`, `.Editor.cs`, `.Chrome.cs`, `.ComputerUse.cs` (+ pre-existing `.SessionPersistence.cs`, `.SshTransfer.cs`); main file 1111 |
-| `Services/SessionTurnUiController.cs` (2128) | `.Display.cs`, `.Streaming.cs`, `.Activity.cs`, `.TurnLifecycle.cs`, `.Plan.cs` (+ pre-existing `.Approvals.cs`, `.Compaction.cs`); main file 739 |
-| `Assets/Chat/chat-timeline.js` (2697) | `timeline-state.js`, `timeline-render.js`, `timeline-cards.js`, `timeline-protocol.js` (loaded in that order) |
-| `Themes/Controls.xaml` (90 KB) | `Controls.Buttons.xaml`, `Controls.Menus.xaml`, `Controls.Inputs.xaml`, `Controls.Sidebar.xaml` |
-| `Themes/ChatStyles.xaml` (44 KB) | `ChatStyles.Composer.xaml`, `ChatStyles.Panels.xaml` |
+| Session switch orchestration | `ViewModels/MainShellViewModel.SessionSwitch.cs` (+ related partials) |
+| Turn UI / hydrate / stream | `Services/SessionTurnUiController*.cs` |
+| WebView host + postMessage | `Controls/WebChatView*.cs` |
+| Replay serialization | `Services/Chat/ChatEventSerializer*.cs` |
+| React timeline | `web/athlon-chat/src/features/timeline/` (`timelineStore`, cards) |
+| Theme dictionaries | `Themes/Controls.*.xaml`, `Themes/ChatStyles.*.xaml` |
 
-Load/merge order is preserved everywhere, so `StaticResource`/`DynamicResource` resolution and
-`x:Key` lookup are unchanged. Splitting the timeline JS required no script reordering because the
-only top-level statements already lived at the end of the file.
+Prefer new logic in these focused modules. Do not grow `MainShellViewModel` / `SessionTurnUiController`
+main files without extracting a narrow type or interface — see [`AGENTS.md`](../AGENTS.md).
 
 ## Verification
 
 - `dotnet build src/Athlon.Agent.App/Athlon.Agent.App.csproj -c Release` - 0 errors.
-- `dotnet test tests/Athlon.Agent.Tests/Athlon.Agent.Tests.csproj -c Release` - the chat/replay,
-  controller, theme and JS-contract suites all pass.
-- XAML split checked by comparing the ordered `x:Key` / `TargetType` lists against `HEAD`
-  (identical counts and sequence).
+- `dotnet test tests/Athlon.Agent.Tests/Athlon.Agent.Tests.csproj -c Release` - chat/replay,
+  controller, theme and protocol-contract suites.
+- After React timeline changes: `npm run build` in `web/athlon-chat`, then re-run desktop smoke
+  (cold start, send, switch session).

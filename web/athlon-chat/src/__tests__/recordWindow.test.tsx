@@ -4,10 +4,10 @@ import { ipcClient } from "../protocol/ipc";
 import {
   openRecordWindow,
   RecordWindowEngine,
-} from "../components/record/RecordWindowEngine";
-import { recordWindowStore } from "../state/recordWindowStore";
-import { NavigationSidebar } from "../components/sidebar/NavigationSidebar";
-import { sidebarStore } from "../state/sidebarStore";
+} from "../features/record/RecordWindowEngine";
+import { recordWindowStore } from "../features/record/recordWindowStore";
+import { NavigationSidebar } from "../features/shell/NavigationSidebar";
+import { sidebarStore } from "../features/shell/sidebarStore";
 
 describe("Record Window engine", () => {
   beforeEach(() => {

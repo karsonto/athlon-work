@@ -1,0 +1,10 @@
+/* Split from styles/chat.css lines 4737-4745 */
+/* Capture Window */
+html[data-capture-privacy="1"] .nav-session-title,
+html[data-capture-privacy="1"] .nav-session-meta,
+html[data-capture-privacy="1"] .nav-account-sub,
+html[data-capture-privacy="1"] .nav-account-title {
+  filter: blur(5px);
+  user-select: none;
+}
+

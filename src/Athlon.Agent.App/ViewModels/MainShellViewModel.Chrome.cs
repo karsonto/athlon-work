@@ -17,7 +17,6 @@ using Athlon.Agent.Core.Sso;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.App.Services.Diagnostics;
-using Athlon.Agent.App.Services.Room;
 using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.Infrastructure;
@@ -246,46 +245,7 @@ public partial class MainShellViewModel
     }
 
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
-    private async Task OpenChatRoomAsync()
-    {
-        try
-        {
-            if (!_athlonRoomServer.IsRunning || _athlonRoomServer.ActiveRoomIds.Count == 0)
-            {
-                // Resume rooms that still exist on disk (same invite tokens). Only create a
-                // fresh room when there is nothing to restore.
-                await _athlonRoomServer.EnsureListenerAndRestoreRoomsAsync().ConfigureAwait(true);
-                if (_athlonRoomServer.ActiveRoomIds.Count == 0)
-                {
-                    // Workspace must be set manually in the Web room settings — do not inherit the shell workspace.
-                    await _athlonRoomServer.StartOrCreateRoomAsync().ConfigureAwait(true);
-                }
-            }
-
-            _roomAgentBridge.AttachToActiveRoom();
-
-            if (!_athlonRoomServer.IsLanReachable
-                && !string.IsNullOrWhiteSpace(_athlonRoomServer.BindWarning))
-            {
-                _notifier.Warning(
-                    "Shell_ChatRoom",
-                    "Shell_ChatRoomBindLoopbackOnly",
-                    _athlonRoomServer.Port.ToString(),
-                    _athlonRoomServer.BindHint);
-            }
-
-            var url = $"http://127.0.0.1:{_athlonRoomServer.Port}/";
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-        }
-        catch (Exception exception)
-        {
-            _notifier.Warning("Shell_ChatRoom", "Shell_ChatRoomStartFailed", exception.Message);
-        }
-    }
+    private Task OpenChatRoomAsync() => _roomDesktop.OpenChatRoomAsync();
 
     /// <summary>Opens an http(s) URL from chat markdown links in a right-side Browser workspace tab.</summary>
     public async Task OpenChatLinkInBrowserAsync(string url)
@@ -400,8 +360,8 @@ public partial class MainShellViewModel
     public void UpdateNavigationSidebarWidth(double width) =>
         _layout.UpdateNavigationSidebarWidth(width);
 
-    /// <summary>??WebChatView ????????UI ???????????????/summary>
-    public void AttachChatView(Controls.WebChatView chatView)
+    /// <summary>Bind the main-shell timeline surface for replay, scroll, and page events.</summary>
+    public void AttachChatView(Services.Chat.IChatTimelineSurface chatView)
     {
         if (_savedChatView is not null)
         {
@@ -443,7 +403,7 @@ public partial class MainShellViewModel
         }
     }
 
-    private void OnReviewFilesRequested(object? sender, Controls.ReviewFilesRequestedEventArgs e)
+    private void OnReviewFilesRequested(object? sender, Services.Chat.ReviewFilesRequestedEventArgs e)
     {
         var files = _activeUi.GetTurnFiles(e.EntryId);
         if (files.Count == 0)
@@ -585,7 +545,7 @@ public partial class MainShellViewModel
         }
     }
 
-    private async void OnToolDetailRequested(object? sender, Controls.ToolDetailRequestEventArgs e)
+    private async void OnToolDetailRequested(object? sender, Services.Chat.ToolDetailRequestEventArgs e)
     {
         var chatView = _savedChatView;
         if (chatView is null)

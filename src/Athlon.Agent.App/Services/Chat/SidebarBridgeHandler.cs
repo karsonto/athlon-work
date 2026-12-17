@@ -18,7 +18,7 @@ namespace Athlon.Agent.App.Services.Chat;
 public sealed class SidebarBridgeHandler : IDisposable
 {
     private readonly WebBridgeDispatcher _bridge;
-    private readonly MainShellViewModel _shell;
+    private readonly ISidebarBridgeHost _shell;
     private readonly BridgeStatePusher _pusher;
     private bool _disposed;
 
@@ -26,7 +26,7 @@ public sealed class SidebarBridgeHandler : IDisposable
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        ISidebarBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -49,9 +49,10 @@ public sealed class SidebarBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("sidebar.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("sidebar.toggleSidebar", _ =>
+        // Alias of shell.toggleNavigationSidebar — kept for older page builds.
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.ToggleSidebar, _ =>
         {
             if (_shell.ToggleNavigationSidebarCommand.CanExecute(null))
             {
@@ -62,7 +63,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.newSession", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.NewSession, _ =>
         {
             if (_shell.NewSessionCommand.CanExecute(null))
             {
@@ -73,7 +74,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.newSessionInWorkspace", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.NewSessionInWorkspace, parameters =>
         {
             var groupKey = GetString(parameters, "groupKey");
             var group = _shell.AgentRecordGroups.FirstOrDefault(g =>
@@ -87,7 +88,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.navigate", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.Navigate, parameters =>
         {
             var target = GetString(parameters, "target");
             if (!string.IsNullOrWhiteSpace(target) && _shell.NavigateCommand.CanExecute(target))
@@ -99,7 +100,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.toggleGroup", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.ToggleGroup, parameters =>
         {
             var groupKey = GetString(parameters, "groupKey");
             var group = _shell.AgentRecordGroups.FirstOrDefault(g =>
@@ -113,7 +114,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.loadSession", async parameters =>
+        bridge.Register(WebBridgeMethods.Sidebar.LoadSession, async parameters =>
         {
             var sessionId = GetString(parameters, "sessionId");
             var item = FindSessionItem(sessionId);
@@ -126,7 +127,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.stopSession", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.StopSession, parameters =>
         {
             var sessionId = GetString(parameters, "sessionId");
             var item = FindSessionItem(sessionId);
@@ -139,7 +140,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.deleteSession", async parameters =>
+        bridge.Register(WebBridgeMethods.Sidebar.DeleteSession, async parameters =>
         {
             var sessionId = GetString(parameters, "sessionId");
             var item = FindSessionItem(sessionId);
@@ -152,7 +153,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.toggleToolsNav", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.ToggleToolsNav, _ =>
         {
             if (_shell.ToggleToolsNavExpandedCommand.CanExecute(null))
             {
@@ -163,7 +164,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.openAthlonWeb", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.OpenAthlonWeb, async _ =>
         {
             if (_shell.OpenAthlonWebCommand.CanExecute(null))
             {
@@ -174,7 +175,7 @@ public sealed class SidebarBridgeHandler : IDisposable
         });
 
         // Athlon Teams = chat room (Shell_ChatRoom), not the Agent Teams config page.
-        bridge.Register("sidebar.openChatRoom", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.OpenChatRoom, async _ =>
         {
             if (_shell.OpenChatRoomCommand.CanExecute(null))
             {
@@ -184,7 +185,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.deleteTaskPlan", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.DeleteTaskPlan, async _ =>
         {
             if (_shell.ComposerHarness.DeleteTaskPlanCommand.CanExecute(null))
             {
@@ -195,7 +196,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.ssoLogout", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.SsoLogout, _ =>
         {
             if (_shell.SsoLogoutCommand.CanExecute(null))
             {
@@ -206,7 +207,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.openUpdateDialog", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.OpenUpdateDialog, _ =>
         {
             if (_shell.UpdateBanner.OpenUpdateDialogCommand.CanExecute(null))
             {
@@ -217,7 +218,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.installUpdate", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.InstallUpdate, async _ =>
         {
             if (_shell.UpdateBanner.OpenUpdateDialogCommand.CanExecute(null))
             {
@@ -232,7 +233,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.updateLater", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.UpdateLater, _ =>
         {
             if (_shell.UpdateBanner.LaterCommand.CanExecute(null))
             {
@@ -243,7 +244,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.updateSkip", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.UpdateSkip, async _ =>
         {
             if (_shell.UpdateBanner.SkipThisVersionCommand.CanExecute(null))
             {
@@ -254,7 +255,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("sidebar.updateRestart", async _ =>
+        bridge.Register(WebBridgeMethods.Sidebar.UpdateRestart, async _ =>
         {
             if (_shell.UpdateBanner.RestartNowCommand.CanExecute(null))
             {
@@ -265,7 +266,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.queueRemove", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.QueueRemove, parameters =>
         {
             var queueId = GetString(parameters, "queueId");
             var item = _shell.QueuedTurns.FirstOrDefault(q =>
@@ -279,7 +280,7 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("sidebar.queueSave", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.QueueSave, parameters =>
         {
             var queueId = GetString(parameters, "queueId");
             var text = GetString(parameters, "text") ?? string.Empty;
@@ -339,7 +340,7 @@ public sealed class SidebarBridgeHandler : IDisposable
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainShellViewModel.QueuedTurns))
+        if (e.PropertyName is nameof(ISidebarBridgeHost.QueuedTurns))
         {
             _shell.QueuedTurns.CollectionChanged -= OnCollectionChanged;
             _shell.QueuedTurns.CollectionChanged += OnCollectionChanged;

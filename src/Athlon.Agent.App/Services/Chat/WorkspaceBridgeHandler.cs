@@ -20,18 +20,17 @@ public sealed class WorkspaceBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly Func<string, Task> _postJson;
     private readonly Func<bool> _isReady;
-    private readonly MainShellViewModel _shell;
+    private readonly IWorkspaceBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
+    private readonly BridgeStatePusher _pusher;
 
-    private long _stateVersion;
-    private bool _pushScheduled;
     private bool _disposed;
 
     public WorkspaceBridgeHandler(
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        IWorkspaceBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -39,6 +38,13 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+
+        _pusher = new BridgeStatePusher(
+            "workspace",
+            _postJson,
+            _isReady,
+            BuildStateSnapshot,
+            _dispatcher);
 
         RegisterMethods(_bridge);
         SubscribeHostEvents();
@@ -51,9 +57,9 @@ public sealed class WorkspaceBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("workspace.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Workspace.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("workspace.selectTab", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.SelectTab, parameters =>
         {
             var id = GetString(parameters, "id");
             var tab = _shell.WorkspacePane.Tabs.FirstOrDefault(t =>
@@ -67,7 +73,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.closeTab", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.CloseTab, parameters =>
         {
             var id = GetString(parameters, "id");
             var tab = _shell.WorkspacePane.Tabs.FirstOrDefault(t =>
@@ -81,7 +87,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.openTab", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.OpenTab, async parameters =>
         {
             var kind = GetString(parameters, "kind")?.ToLowerInvariant();
             switch (kind)
@@ -110,7 +116,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.toggleMaximize", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.ToggleMaximize, _ =>
         {
             if (_shell.ToggleWorkspaceMaximizedCommand.CanExecute(null))
             {
@@ -121,7 +127,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.expandNode", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.ExpandNode, async parameters =>
         {
             var path = GetString(parameters, "path");
             var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
@@ -139,7 +145,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.openFile", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.OpenFile, async parameters =>
         {
             var path = GetString(parameters, "path");
             var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
@@ -151,7 +157,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.openInExplorer", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.OpenInExplorer, parameters =>
         {
             var path = GetString(parameters, "path");
             var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
@@ -163,7 +169,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.downloadNode", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.DownloadNode, async parameters =>
         {
             var path = GetString(parameters, "path");
             var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
@@ -175,7 +181,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.deleteNode", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.DeleteNode, async parameters =>
         {
             var path = GetString(parameters, "path");
             var node = FindTreeNode(_shell.Sidebar.WorkspaceTree, path);
@@ -188,7 +194,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.uploadFiles", async (parameters, additionalObjects) =>
+        bridge.Register(WebBridgeMethods.Workspace.UploadFiles, async (parameters, additionalObjects) =>
         {
             if (!_shell.CanAcceptRemoteFileDrop)
             {
@@ -248,7 +254,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true, count = paths.Count };
         });
 
-        bridge.Register("workspace.toggleSkill", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.ToggleSkill, async parameters =>
         {
             var name = GetString(parameters, "name");
             var skill = _shell.Sidebar.Skills.FirstOrDefault(s =>
@@ -262,7 +268,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.selectChangedFile", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.SelectChangedFile, parameters =>
         {
             var path = GetString(parameters, "path");
             if (_shell.WorkspacePane.ActiveTab is ChangesWorkspaceTabViewModel changes)
@@ -279,7 +285,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.configure", async _ =>
+        bridge.Register(WebBridgeMethods.Workspace.Configure, async _ =>
         {
             if (_shell.ConfigureWorkspaceCommand.CanExecute(null))
             {
@@ -290,7 +296,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.setSkillsSection", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.SetSkillsSection, parameters =>
         {
             var section = GetString(parameters, "section")?.ToLowerInvariant();
             if (section == "mcp")
@@ -309,7 +315,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.setSkillFilter", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.SetSkillFilter, parameters =>
         {
             var mode = GetString(parameters, "mode")?.ToLowerInvariant();
             switch (mode)
@@ -329,7 +335,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("workspace.activateMcp", async parameters =>
+        bridge.Register(WebBridgeMethods.Workspace.ActivateMcp, async parameters =>
         {
             var name = GetString(parameters, "name");
             var server = _shell.Sidebar.McpServers.FirstOrDefault(s =>
@@ -343,7 +349,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.navigateSkillHub", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.NavigateSkillHub, _ =>
         {
             if (_shell.Sidebar.NavigateToSkillHubCommand.CanExecute(null))
             {
@@ -353,7 +359,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("workspace.openSkillsFolder", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Workspace.OpenSkillsFolder, _ =>
         {
             if (_shell.Sidebar.OpenSkillsFolderCommand.CanExecute(null))
             {
@@ -392,27 +398,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => SchedulePushState();
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_isReady())
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_isReady())
-            {
-                return;
-            }
-
-            var snapshot = BuildStateSnapshot();
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _postJson(WebBridgeDispatcher.SerializeStatePatch("workspace", version, snapshot));
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     public object BuildStateSnapshot()
     {
@@ -629,6 +615,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.WorkspacePane.PropertyChanged -= OnSubPropertyChanged;
         _shell.WorkspacePane.DisplayedBagChanged -= OnBagChanged;

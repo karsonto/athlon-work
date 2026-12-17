@@ -1,4 +1,4 @@
-using Athlon.Agent.App.Controls;
+using Athlon.Agent.App.Services.Chat;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Streaming;

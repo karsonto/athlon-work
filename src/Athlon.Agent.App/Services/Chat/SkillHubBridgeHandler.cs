@@ -11,7 +11,7 @@ namespace Athlon.Agent.App.Services.Chat;
 public sealed class SkillHubBridgeHandler : IDisposable
 {
     private readonly WebBridgeDispatcher _bridge;
-    private readonly MainShellViewModel _shell;
+    private readonly ISkillHubBridgeHost _shell;
     private readonly BridgeStatePusher _pusher;
     private bool _disposed;
 
@@ -19,7 +19,7 @@ public sealed class SkillHubBridgeHandler : IDisposable
         WebBridgeDispatcher bridge,
         Func<string, Task> postJson,
         Func<bool> isReady,
-        MainShellViewModel shell,
+        ISkillHubBridgeHost shell,
         Dispatcher dispatcher)
     {
         _bridge = bridge;
@@ -43,16 +43,16 @@ public sealed class SkillHubBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("skillhub.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.SkillHub.GetState, _ => BuildStateSnapshot());
 
-        bridge.Register("skillhub.refresh", async _ =>
+        bridge.Register(WebBridgeMethods.SkillHub.Refresh, async _ =>
         {
             await _shell.SkillHubVm.RefreshAsync().ConfigureAwait(true);
             _pusher.Schedule();
             return new { ok = true };
         });
 
-        bridge.Register("skillhub.install", async parameters =>
+        bridge.Register(WebBridgeMethods.SkillHub.Install, async parameters =>
         {
             var id = JsonElementParams.GetString(parameters, "id");
             var mode = JsonElementParams.GetString(parameters, "mode");
@@ -67,13 +67,13 @@ public sealed class SkillHubBridgeHandler : IDisposable
         });
 
         // Kept for older clients: stay on Skill Hub and push the installed list.
-        bridge.RegisterSync("skillhub.openInstalled", _ =>
+        bridge.RegisterSync(WebBridgeMethods.SkillHub.OpenInstalled, _ =>
         {
             _pusher.Schedule();
             return new { ok = true, installedItems = _shell.SkillHubVm.BuildInstalledItems() };
         });
 
-        bridge.Register("skillhub.uninstall", async parameters =>
+        bridge.Register(WebBridgeMethods.SkillHub.Uninstall, async parameters =>
         {
             var name = JsonElementParams.GetString(parameters, "name");
             if (string.IsNullOrWhiteSpace(name))
@@ -86,7 +86,8 @@ public sealed class SkillHubBridgeHandler : IDisposable
             return result;
         });
 
-        bridge.RegisterSync("skillhub.navigateChat", _ =>
+        // Alias of shell.navigateChat — kept for older page builds.
+        bridge.RegisterSync(WebBridgeMethods.SkillHub.NavigateChat, _ =>
         {
             _shell.CurrentPage = Navigation.AppPage.Chat;
             _pusher.Schedule();

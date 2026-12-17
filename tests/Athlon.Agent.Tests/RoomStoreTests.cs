@@ -1,5 +1,5 @@
 using System.Text;
-using Athlon.Agent.App.Services.Room;
+using Athlon.Agent.Infrastructure.Room;
 using Athlon.Agent.Infrastructure;
 
 namespace Athlon.Agent.Tests;

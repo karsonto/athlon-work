@@ -4,7 +4,7 @@ import {
   formatRepeatSummary,
   isValidWindow,
   normalizeWeekdays,
-} from "../state/scheduledSendTiming";
+} from "../features/composer/scheduledSendTiming";
 
 describe("scheduledSendTiming", () => {
   it("isValidWindow requires start < end same-day", () => {

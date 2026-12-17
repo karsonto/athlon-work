@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
-import { CaptureWindowModal, openCaptureWindow } from "../components/capture/CaptureWindowModal";
-import { captureWindowStore } from "../state/captureWindowStore";
+import { CaptureWindowModal, openCaptureWindow } from "../features/capture/CaptureWindowModal";
+import { captureWindowStore } from "../features/capture/captureWindowStore";
 
 describe("Capture Window", () => {
   beforeEach(() => {

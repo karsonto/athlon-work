@@ -1,13 +1,13 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Athlon.Agent.App.Controls;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
@@ -18,19 +18,18 @@ using Microsoft.Web.WebView2.Core;
 namespace Athlon.Agent.App.Services.Chat;
 
 /// <summary>
-/// Connects the React Composer UI inside <see cref="WebChatView"/> to <see cref="MainShellViewModel"/>
-/// and <see cref="ChatPageViewModel"/> via <see cref="WebBridgeDispatcher"/>.
+/// Connects the React Composer UI to <see cref="MainShellViewModel"/> /
+/// <see cref="ChatPageViewModel"/> via <see cref="WebBridgeDispatcher"/>.
 /// C# remains the single source of truth; state patches are pushed coalesced on the UI dispatcher.
 /// </summary>
 public sealed class ComposerBridgeHandler : IDisposable
 {
-    private readonly WebChatView _view;
-    private readonly MainShellViewModel _shell;
-    private readonly Dispatcher _dispatcher;
+    private readonly IReactShellHost _view;
+    private readonly IChatTimelineSurface _timeline;
+    private readonly IComposerBridgeHost _shell;
+    private readonly BridgeStatePusher _pusher;
 
-    private long _stateVersion;
     private long _composerTextVersion;
-    private bool _pushScheduled;
     private bool _suppressTextEcho;
     private string? _ignoreSetTextExact;
     private bool _disposed;
@@ -38,11 +37,17 @@ public sealed class ComposerBridgeHandler : IDisposable
     private ContextMenu? _cachedRunOnMenu;
     private ContextMenu? _cachedToolAccessMenu;
 
-    public ComposerBridgeHandler(WebChatView view, MainShellViewModel shell)
+    public ComposerBridgeHandler(IReactShellHost view, IChatTimelineSurface timeline, IComposerBridgeHost shell)
     {
         _view = view;
+        _timeline = timeline;
         _shell = shell;
-        _dispatcher = view.Dispatcher;
+        _pusher = new BridgeStatePusher(
+            "composer",
+            json => _view.PostRawJsonAsync(json),
+            () => _view.IsShellInitialized,
+            BuildStateSnapshot,
+            view.Dispatcher);
 
         RegisterMethods(_view.Bridge);
         SubscribeHostEvents();
@@ -55,9 +60,9 @@ public sealed class ComposerBridgeHandler : IDisposable
 
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
-        bridge.RegisterSync("composer.getState", _ => BuildStateSnapshot());
+        bridge.RegisterSync(WebBridgeMethods.Composer.GetState, _ => BuildStateSnapshot());
 
-        bridge.RegisterSync("composer.setText", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.SetText, parameters =>
         {
             var text = GetString(parameters, "text") ?? string.Empty;
 
@@ -83,7 +88,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.send", async parameters =>
+        bridge.Register(WebBridgeMethods.Composer.Send, async parameters =>
         {
             var text = GetString(parameters, "text");
             _ignoreSetTextExact = text ?? _shell.ChatPage.ComposerText ?? string.Empty;
@@ -120,7 +125,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { sent = false };
         });
 
-        bridge.RegisterSync("composer.stop", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.Stop, _ =>
         {
             if (_shell.ChatPage.StopCommand.CanExecute(null))
             {
@@ -130,7 +135,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.complete", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.Complete, parameters =>
         {
             var text = GetString(parameters, "text") ?? string.Empty;
             var caret = GetInt(parameters, "caretIndex") ?? text.Length;
@@ -162,7 +167,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             };
         });
 
-        bridge.RegisterSync("composer.acceptCompletion", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.AcceptCompletion, parameters =>
         {
             var text = GetString(parameters, "text") ?? string.Empty;
             var caret = GetInt(parameters, "caretIndex") ?? text.Length;
@@ -198,13 +203,13 @@ public sealed class ComposerBridgeHandler : IDisposable
             };
         });
 
-        bridge.RegisterSync("composer.closeCompletion", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.CloseCompletion, _ =>
         {
             _shell.ChatPage.CloseAtCompletion();
             return new { ok = true };
         });
 
-        bridge.Register("composer.selectAttachments", async _ =>
+        bridge.Register(WebBridgeMethods.Composer.SelectAttachments, async _ =>
         {
             if (_shell.ChatPage.SelectAttachmentsCommand.CanExecute(null))
             {
@@ -215,7 +220,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.removeImage", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.RemoveImage, parameters =>
         {
             var index = GetInt(parameters, "index");
             var fileName = GetString(parameters, "fileName");
@@ -239,7 +244,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.removeDocument", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.RemoveDocument, parameters =>
         {
             var filePath = GetString(parameters, "filePath");
             var item = _shell.ChatPage.PendingDocumentAttachments.FirstOrDefault(x =>
@@ -253,7 +258,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.pasteImageBase64", async parameters =>
+        bridge.Register(WebBridgeMethods.Composer.PasteImageBase64, async parameters =>
         {
             var base64 = GetString(parameters, "base64");
             var mimeType = GetString(parameters, "mimeType") ?? "image/png";
@@ -281,7 +286,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { added = true };
         });
 
-        bridge.Register("composer.dropFiles", async (_, additionalObjects) =>
+        bridge.Register(WebBridgeMethods.Composer.DropFiles, async (_, additionalObjects) =>
         {
             var paths = new List<string>();
             if (additionalObjects is not null)
@@ -304,7 +309,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { addedCount = paths.Count };
         });
 
-        bridge.RegisterSync("composer.toggleKnowledge", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.ToggleKnowledge, parameters =>
         {
             var moduleId = GetString(parameters, "id");
             var item = _shell.ComposerKnowledge.Modules.FirstOrDefault(m =>
@@ -318,7 +323,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.selectMode", async parameters =>
+        bridge.Register(WebBridgeMethods.Composer.SelectMode, async parameters =>
         {
             var rawMode = GetString(parameters, "mode");
             if (!string.IsNullOrWhiteSpace(rawMode)
@@ -332,7 +337,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.setReasoningEffort", async parameters =>
+        bridge.Register(WebBridgeMethods.Composer.SetReasoningEffort, async parameters =>
         {
             var effort = GetString(parameters, "effort");
             if (string.IsNullOrWhiteSpace(effort))
@@ -351,7 +356,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.selectTeam", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.SelectTeam, parameters =>
         {
             var teamId = GetString(parameters, "teamId");
             var team = _shell.ComposerHarness.AvailableTeams.FirstOrDefault(t =>
@@ -365,7 +370,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.compactContext", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.CompactContext, _ =>
         {
             if (_shell.ContextOccupancy.CompactCommand?.CanExecute(null) == true)
             {
@@ -375,7 +380,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.clearContext", async _ =>
+        bridge.Register(WebBridgeMethods.Composer.ClearContext, async _ =>
         {
             if (_shell.ClearContextCommand.CanExecute(null))
             {
@@ -386,7 +391,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.deleteTaskPlan", async _ =>
+        bridge.Register(WebBridgeMethods.Composer.DeleteTaskPlan, async _ =>
         {
             if (_shell.ComposerHarness.DeleteTaskPlanCommand.CanExecute(null))
             {
@@ -399,7 +404,7 @@ public sealed class ComposerBridgeHandler : IDisposable
 
         // Prefer native WPF ContextMenus so nested SSH items and PackIcon headers render correctly.
         // Absolute (x,y) are CSS px relative to the WebView top-left.
-        bridge.RegisterSync("composer.openRunOnMenu", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.OpenRunOnMenu, parameters =>
         {
             var menu = _shell.BuildRunOnMenu();
             OpenNativeContextMenu(menu, parameters);
@@ -407,7 +412,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.openToolAccessMenu", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.OpenToolAccessMenu, parameters =>
         {
             var menu = _shell.BuildToolAccessMenu();
             OpenNativeContextMenu(menu, parameters);
@@ -416,13 +421,13 @@ public sealed class ComposerBridgeHandler : IDisposable
         });
 
         // Kept for tests / fallbacks; labels are extracted from Header visual trees.
-        bridge.RegisterSync("composer.getRunOnMenu", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.GetRunOnMenu, _ =>
         {
             _cachedRunOnMenu = _shell.BuildRunOnMenu();
             return new { items = SerializeContextMenu(_cachedRunOnMenu) };
         });
 
-        bridge.RegisterSync("composer.invokeRunOnItem", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.InvokeRunOnItem, parameters =>
         {
             var index = GetInt(parameters, "index") ?? -1;
             InvokeMenuItem(_cachedRunOnMenu, index);
@@ -430,13 +435,13 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.getToolAccessMenu", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.GetToolAccessMenu, _ =>
         {
             _cachedToolAccessMenu = _shell.BuildToolAccessMenu();
             return new { items = SerializeContextMenu(_cachedToolAccessMenu) };
         });
 
-        bridge.RegisterSync("composer.invokeToolAccessItem", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.InvokeToolAccessItem, parameters =>
         {
             var index = GetInt(parameters, "index") ?? -1;
             InvokeMenuItem(_cachedToolAccessMenu, index);
@@ -444,21 +449,21 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.speechStart", async _ =>
+        bridge.Register(WebBridgeMethods.Composer.SpeechStart, async _ =>
         {
             await _shell.ChatPage.StartSpeechInputAsync().ConfigureAwait(true);
             SchedulePushState();
             return new { ok = true };
         });
 
-        bridge.Register("composer.speechStop", async _ =>
+        bridge.Register(WebBridgeMethods.Composer.SpeechStop, async _ =>
         {
             await _shell.ChatPage.StopSpeechInputAsync().ConfigureAwait(true);
             SchedulePushState();
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.debugAction", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.DebugAction, parameters =>
         {
             var action = GetString(parameters, "action");
             var bar = _shell.DebugBar;
@@ -485,7 +490,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.Register("composer.planAction", async parameters =>
+        bridge.Register(WebBridgeMethods.Composer.PlanAction, async parameters =>
         {
             var action = GetString(parameters, "action");
             if (action == "build" && _shell.PlanBar.BuildCommand.CanExecute(null))
@@ -505,45 +510,33 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.questionSubmit", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.QuestionSubmit, parameters =>
         {
-            var bar = _shell.QuestionBar;
+            Dictionary<string, string[]>? selections = null;
             if (parameters.HasValue && parameters.Value.TryGetProperty("selections", out var selectionsEl)
                 && selectionsEl.ValueKind == JsonValueKind.Object)
             {
-                foreach (var item in bar.Items)
+                selections = new Dictionary<string, string[]>(StringComparer.Ordinal);
+                foreach (var prop in selectionsEl.EnumerateObject())
                 {
-                    var selectedSet = new HashSet<string>(StringComparer.Ordinal);
-                    if (selectionsEl.TryGetProperty(item.Id, out var idsEl) && idsEl.ValueKind == JsonValueKind.Array)
+                    if (prop.Value.ValueKind != JsonValueKind.Array)
                     {
-                        foreach (var idEl in idsEl.EnumerateArray())
-                        {
-                            var val = idEl.GetString();
-                            if (!string.IsNullOrEmpty(val))
-                            {
-                                selectedSet.Add(val);
-                            }
-                        }
+                        continue;
                     }
 
-                    foreach (var opt in item.Options)
-                    {
-                        opt.IsSelected = selectedSet.Contains(opt.Id);
-                    }
+                    selections[prop.Name] = prop.Value.EnumerateArray()
+                        .Select(x => x.GetString())
+                        .Where(x => !string.IsNullOrEmpty(x))
+                        .Cast<string>()
+                        .ToArray();
                 }
             }
 
-            bar.FreeText = GetString(parameters, "freeText") ?? string.Empty;
-            if (bar.SubmitCommand.CanExecute(null))
-            {
-                bar.SubmitCommand.Execute(null);
-            }
-
-            SchedulePushState();
+            ApplyQuestionSubmit(selections, GetString(parameters, "freeText"));
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.questionCancel", _ =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.QuestionCancel, _ =>
         {
             if (_shell.QuestionBar.CancelCommand.CanExecute(null))
             {
@@ -554,7 +547,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.queueRemove", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.QueueRemove, parameters =>
         {
             var queueId = GetString(parameters, "queueId");
             var item = _shell.QueuedTurns.FirstOrDefault(q =>
@@ -568,7 +561,7 @@ public sealed class ComposerBridgeHandler : IDisposable
             return new { ok = true };
         });
 
-        bridge.RegisterSync("composer.queueSave", parameters =>
+        bridge.RegisterSync(WebBridgeMethods.Composer.QueueSave, parameters =>
         {
             var queueId = GetString(parameters, "queueId");
             var text = GetString(parameters, "text") ?? string.Empty;
@@ -591,62 +584,41 @@ public sealed class ComposerBridgeHandler : IDisposable
             SchedulePushState();
             return new { ok = true };
         });
+    }
 
-        bridge.RegisterSync("shell.toggleTheme", _ =>
+    private void ApplyQuestionSubmit(
+        IReadOnlyDictionary<string, string[]>? selections,
+        string? freeText)
+    {
+        var bar = _shell.QuestionBar;
+        if (selections is not null)
         {
-            if (_shell.ToggleThemeCommand.CanExecute(null))
+            foreach (var item in bar.Items)
             {
-                _shell.ToggleThemeCommand.Execute(null);
+                var selectedSet = selections.TryGetValue(item.Id, out var ids)
+                    ? new HashSet<string>(ids, StringComparer.Ordinal)
+                    : new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var opt in item.Options)
+                {
+                    opt.IsSelected = selectedSet.Contains(opt.Id);
+                }
             }
+        }
 
-            SchedulePushState();
-            return new { ok = true };
-        });
-
-        bridge.RegisterSync("shell.toggleContextSidebar", _ =>
+        bar.FreeText = freeText ?? string.Empty;
+        if (bar.SubmitCommand.CanExecute(null))
         {
-            if (_shell.ToggleContextSidebarCommand.CanExecute(null))
-            {
-                _shell.ToggleContextSidebarCommand.Execute(null);
-            }
+            bar.SubmitCommand.Execute(null);
+        }
 
-            SchedulePushState();
-            return new { ok = true };
-        });
-
-        bridge.RegisterSync("shell.toggleNavigationSidebar", _ =>
-        {
-            if (_shell.ToggleNavigationSidebarCommand.CanExecute(null))
-            {
-                _shell.ToggleNavigationSidebarCommand.Execute(null);
-            }
-
-            SchedulePushState();
-            return new { ok = true };
-        });
-
-        bridge.RegisterSync("shell.errorDismiss", _ =>
-        {
-            _shell.ErrorBanner.Dismiss();
-            SchedulePushState();
-            return new { ok = true };
-        });
-
-        bridge.Register("shell.errorResume", async _ =>
-        {
-            if (_shell.ErrorBanner.ResumeCommand.CanExecute(null))
-            {
-                await _shell.ErrorBanner.ResumeCommand.ExecuteAsync(null).ConfigureAwait(true);
-            }
-
-            SchedulePushState();
-            return new { ok = true };
-        });
+        SchedulePushState();
     }
 
     private void SubscribeHostEvents()
     {
         _view.ShellReady += OnShellReady;
+        _timeline.PlanClarifySubmitRequested += OnPlanClarifySubmitRequested;
         _shell.PropertyChanged += OnShellPropertyChanged;
         _shell.ChatPage.PropertyChanged += OnChatPagePropertyChanged;
         _shell.ChatPage.FocusComposerRequested += OnFocusComposerRequested;
@@ -668,14 +640,17 @@ public sealed class ComposerBridgeHandler : IDisposable
         _shell.QueuedTurns.CollectionChanged += OnCollectionChanged;
     }
 
+    private void OnPlanClarifySubmitRequested(object? sender, PlanClarifySubmitEventArgs e) =>
+        ApplyQuestionSubmit(e.Answers, e.Notes);
+
     private void OnShellReady(object? sender, EventArgs e) => SchedulePushState();
 
     private void OnFocusComposerRequested(object? sender, EventArgs e) =>
-        _ = _view.PostHostEventAsync("composer.focus");
+        _ = _view.PostHostEventAsync(WebBridgeMethods.HostEvents.ComposerFocus);
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainShellViewModel.QueuedTurns))
+        if (e.PropertyName is nameof(IComposerBridgeHost.QueuedTurns))
         {
             _shell.QueuedTurns.CollectionChanged -= OnCollectionChanged;
             _shell.QueuedTurns.CollectionChanged += OnCollectionChanged;
@@ -725,27 +700,7 @@ public sealed class ComposerBridgeHandler : IDisposable
         }
     }
 
-    public void SchedulePushState()
-    {
-        if (_disposed || _pushScheduled || !_view.IsShellInitialized)
-        {
-            return;
-        }
-
-        _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            _pushScheduled = false;
-            if (_disposed || !_view.IsShellInitialized)
-            {
-                return;
-            }
-
-            var snapshot = BuildStateSnapshot();
-            var version = Interlocked.Increment(ref _stateVersion);
-            _ = _view.PostStatePatchAsync("composer", version, snapshot);
-        }));
-    }
+    public void SchedulePushState() => _pusher.Schedule();
 
     public object BuildStateSnapshot()
     {
@@ -762,12 +717,6 @@ public sealed class ComposerBridgeHandler : IDisposable
             enabled = true,
             sessionId = _shell.DisplayedSessionId ?? string.Empty,
             currentSessionTitle = _shell.CurrentSessionTitle ?? string.Empty,
-            isNavigationSidebarVisible = _shell.IsNavigationSidebarVisible,
-            isContextSidebarVisible = _shell.IsContextSidebarVisible,
-            isDarkTheme = Athlon.Agent.App.Themes.AppThemeManager.CurrentKind == Athlon.Agent.App.Themes.AppThemeKind.Dark,
-            themeToggleTooltip = _shell.ThemeToggleToolTip ?? string.Empty,
-            contextSidebarToggleTooltip = _shell.ContextSidebarToggleToolTip ?? string.Empty,
-            navigationSidebarToggleTooltip = _shell.NavigationSidebarToggleToolTip ?? string.Empty,
             localModelStatus = _shell.Sidebar.LocalModelStatus ?? string.Empty,
             modelName = _shell.Settings.Settings.Model.ModelName ?? string.Empty,
             reasoningEffort = Athlon.Agent.Infrastructure.Chat.ReasoningEffortMapper.Normalize(
@@ -776,7 +725,6 @@ public sealed class ComposerBridgeHandler : IDisposable
             logsPath = _shell.LogsPath ?? string.Empty,
             hasChatMessages = _shell.HasChatMessages,
             isLoadingSession = _shell.IsLoadingSession,
-            isWorkspaceMaximized = _shell.IsWorkspaceMaximized,
             welcomeTitle = _shell.ChatWelcomeTitle,
             welcomeDescription = _shell.ChatWelcomeDescription,
             placeholder = Strings.Get("Chat_ComposerPlaceholder"),
@@ -930,12 +878,13 @@ public sealed class ComposerBridgeHandler : IDisposable
     {
         var x = GetDouble(parameters, "x") ?? 0;
         var y = GetDouble(parameters, "y") ?? 0;
+        var target = _view.PlacementTarget;
         var screenPixels = _view.PointToScreen(new Point(x, y));
-        var fromDevice = PresentationSource.FromVisual(_view)?.CompositionTarget?.TransformFromDevice
+        var fromDevice = PresentationSource.FromVisual(target)?.CompositionTarget?.TransformFromDevice
             ?? Matrix.Identity;
         var dip = fromDevice.Transform(screenPixels);
         menu.Placement = PlacementMode.AbsolutePoint;
-        menu.PlacementTarget = _view;
+        menu.PlacementTarget = target;
         menu.HorizontalOffset = dip.X;
         menu.VerticalOffset = dip.Y;
         menu.IsOpen = true;
@@ -1060,7 +1009,9 @@ public sealed class ComposerBridgeHandler : IDisposable
         }
 
         _disposed = true;
+        _pusher.Dispose();
         _view.ShellReady -= OnShellReady;
+        _timeline.PlanClarifySubmitRequested -= OnPlanClarifySubmitRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.ChatPage.PropertyChanged -= OnChatPagePropertyChanged;
         _shell.ChatPage.FocusComposerRequested -= OnFocusComposerRequested;

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import { ActivitySparkIcon } from "../components/icons/ActivitySparkIcon";
-import { ThinkingOrbIcon } from "../components/icons/ThinkingOrbIcon";
-import { ThinkingIndicator } from "../components/ThinkingIndicator";
-import { TurnActivityCard } from "../components/TurnActivityCard";
+import { ActivitySparkIcon } from "../features/timeline/icons/ActivitySparkIcon";
+import { ThinkingOrbIcon } from "../features/timeline/icons/ThinkingOrbIcon";
+import { ThinkingIndicator } from "../features/timeline/ThinkingIndicator";
+import { TurnActivityCard } from "../features/timeline/TurnActivityCard";
 import type { TurnActivityEntry } from "../protocol/types";
 
 vi.mock("../protocol/bridge", () => ({

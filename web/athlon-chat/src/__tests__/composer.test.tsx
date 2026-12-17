@@ -6,8 +6,8 @@ import {
   composerStore,
   DEFAULT_COMPOSER_STATE,
   type ComposerStateSnapshot,
-} from "../state/composerStore";
-import { ComposerDock } from "../components/composer/ComposerDock";
+} from "../features/composer/composerStore";
+import { ComposerDock } from "../features/composer/ComposerDock";
 
 function ComposerDockFromStore() {
   const state = useSyncExternalStore(
@@ -198,7 +198,7 @@ describe("ComposerDock", () => {
   });
 
   it("renders recoverable error banner with dismiss action", async () => {
-    const { ErrorBanner } = await import("../components/ErrorBanner");
+    const { ErrorBanner } = await import("../features/composer/ErrorBanner");
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     composerStore.applyPatch(1, {
       errorBanner: {
@@ -360,7 +360,7 @@ describe("ComposerDock", () => {
   it("shows grouped Skills popup and inserts a skill chip on accept", async () => {
     vi.useFakeTimers();
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
-    const { ComposerEditor } = await import("../components/composer/ComposerEditor");
+    const { ComposerEditor } = await import("../features/composer/ComposerEditor");
     let value = "/";
     const onChange = vi.fn((next: string) => {
       value = next;

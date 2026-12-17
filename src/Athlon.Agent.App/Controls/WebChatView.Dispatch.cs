@@ -33,6 +33,11 @@ public partial class WebChatView
         string? sessionId = null,
         ChatReplaySnapshotCache? replayCache = null)
     {
+        if (!EnableTimeline)
+        {
+            return;
+        }
+
         // Snapshot immediately rather than holding the live per-session collection.
         // Concurrent hydration can otherwise mutate the collection mid-render (e.g. a
         // session switch) and produce a half-populated array (only the last user message).

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ipcClient } from "../protocol/ipc";
-import { sidebarStore } from "../state/sidebarStore";
-import { DEFAULT_COMPOSER_STATE } from "../state/composerStore";
-import { NavigationSidebar } from "../components/sidebar/NavigationSidebar";
-import { ChatHeader } from "../components/ChatHeader";
+import { sidebarStore } from "../features/shell/sidebarStore";
+import { DEFAULT_COMPOSER_STATE } from "../features/composer/composerStore";
+import { NavigationSidebar } from "../features/shell/NavigationSidebar";
+import { ChatHeader } from "../features/shell/ChatHeader";
 
 describe("NavigationSidebar", () => {
   beforeEach(() => {
@@ -185,14 +185,24 @@ describe("ChatHeader", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     render(
       <ChatHeader
-        state={{
+        composer={{
           ...DEFAULT_COMPOSER_STATE,
           enabled: true,
           hasChatMessages: true,
           currentSessionTitle: "Active Thread",
-          isNavigationSidebarVisible: false,
-          isContextSidebarVisible: true,
+        }}
+        layout={{
+          mode: "chat",
+          page: "Chat",
+          sidebarVisible: false,
+          sidebarWidth: 280,
+          workspaceVisible: true,
+          workspaceWidth: 320,
+          workspaceMaximized: false,
           isDarkTheme: true,
+          themeToggleTooltip: "Toggle theme",
+          contextSidebarToggleTooltip: "Toggle workspace panel",
+          navigationSidebarToggleTooltip: "Show sidebar",
         }}
       />
     );

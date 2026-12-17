@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useDraggableDialog } from "../hooks/useDraggableDialog";
+import { useDraggableDialog } from "../features/shell/useDraggableDialog";
 
 function Demo({ active = true }: { active?: boolean }) {
   const { dialogStyle, dragHandleProps } = useDraggableDialog(active);

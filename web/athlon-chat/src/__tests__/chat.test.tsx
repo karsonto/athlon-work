@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { TimelineStore } from "../state/timelineStore";
-import { consolidateTurnActivities } from "../App";
-import { MarkdownContent } from "../components/MarkdownContent";
-import { TurnActivityCard } from "../components/TurnActivityCard";
-import { ToolCallCard } from "../components/ToolCallCard";
-import { SubagentCard } from "../components/SubagentCard";
+import { TimelineStore } from "../features/timeline/timelineStore";
+import { consolidateTurnActivities } from "../features/timeline/App";
+import { MarkdownContent } from "../features/timeline/MarkdownContent";
+import { TurnActivityCard } from "../features/timeline/TurnActivityCard";
+import { ToolCallCard } from "../features/timeline/ToolCallCard";
+import { SubagentCard } from "../features/timeline/SubagentCard";
 import { type SubagentEntry } from "../protocol/types";
-import { PlanReadyCard } from "../components/PlanCards";
-import { FilesChangedCard } from "../components/FilesChangedCard";
+import { PlanReadyCard } from "../features/timeline/PlanCards";
+import { FilesChangedCard } from "../features/timeline/FilesChangedCard";
 import {
   type TurnActivityEntry,
   type ToolCallEntry,

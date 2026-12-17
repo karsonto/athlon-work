@@ -21,7 +21,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Athlon.Agent.App.Controls;
 
-public partial class WebChatView : UserControl
+public partial class WebChatView : UserControl, IReactShellHost, IChatTimelineSurface
 {
     private readonly ChatHtmlBuilder _htmlBuilder = new();
     private readonly WebBridgeDispatcher _bridge = new();
@@ -93,6 +93,8 @@ public partial class WebChatView : UserControl
     public event EventHandler? PlanBuildRequested;
     public event EventHandler? PlanReviseRequested;
     public event EventHandler<ReviewFilesRequestedEventArgs>? ReviewFilesRequested;
+    /// <summary>Legacy timeline clarify submit; prefer <c>composer.questionSubmit</c> RPC.</summary>
+    public event EventHandler<PlanClarifySubmitEventArgs>? PlanClarifySubmitRequested;
     public event EventHandler? ShellReady;
 
     /// <summary>
@@ -105,7 +107,15 @@ public partial class WebChatView : UserControl
 
     public string ShellViewMode { get; set; } = "shell";
 
+    /// <summary>
+    /// When false, page-message handlers and the replay pipeline stay idle. Workspace hosts set this
+    /// so they only carry bridge RPC (<see cref="IReactShellHost"/>), not <see cref="IChatTimelineSurface"/>.
+    /// </summary>
+    public bool EnableTimeline { get; set; } = true;
+
     public bool IsShellInitialized => _initialized;
+
+    UIElement IReactShellHost.PlacementTarget => this;
 
     /// <summary>
     /// Tiny size twitch forces WPF/WebView2 to re-composite after WindowStyle=None
@@ -211,8 +221,13 @@ public partial class WebChatView : UserControl
 
     private void OnAppCultureChanged(object? sender, EventArgs e)
     {
-        _needsRender = true;
         _ = ApplyI18nAsync();
+        if (!EnableTimeline)
+        {
+            return;
+        }
+
+        _needsRender = true;
         _ = RunRenderPipelineSafeAsync(StartRenderGeneration());
     }
 
@@ -269,7 +284,7 @@ public partial class WebChatView : UserControl
                 return;
             }
 
-            if (result is "\"missing\"" or "\"legacy\"" or "\"error\"")
+            if (EnableTimeline && result is "\"missing\"" or "\"legacy\"" or "\"error\"")
             {
                 _needsRender = true;
                 await RunRenderPipelineSafeAsync(StartRenderGeneration()).ConfigureAwait(true);
@@ -289,14 +304,17 @@ public partial class WebChatView : UserControl
         AppCultureManager.CultureChanged += OnAppCultureChanged;
         ApplyThemeBackground();
         _ = ApplyThemeStylesAsync();
-        _ = RunRenderPipelineSafeAsync(_renderGeneration);
+        if (EnableTimeline)
+        {
+            _ = RunRenderPipelineSafeAsync(_renderGeneration);
+        }
     }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (IsVisible)
         {
-            if (!_initialized && CanRender())
+            if (!_initialized && CanLayoutInit())
             {
                 _ = EnsureReadyAsync();
             }
@@ -310,7 +328,7 @@ public partial class WebChatView : UserControl
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_initialized && CanRender())
+        if (!_initialized && CanLayoutInit())
         {
             // Init may have deferred until the host had a non-zero size.
             _ = EnsureReadyAsync();
@@ -325,8 +343,11 @@ public partial class WebChatView : UserControl
         }
     }
 
-    private bool CanRender() =>
+    private bool CanLayoutInit() =>
         IsVisible && ActualWidth >= 1 && ActualHeight >= 1;
+
+    private bool CanRender() =>
+        EnableTimeline && CanLayoutInit();
 
     private int StartRenderGeneration()
     {
@@ -423,21 +444,4 @@ public partial class WebChatView : UserControl
         tcs.SetResult(true);
         return tcs;
     }
-
-
 }
-
-public sealed record ToolApprovalDecisionEventArgs(
-    string ToolCallId,
-    ToolApprovalDecision Decision);
-
-public sealed record SubAgentStopRequestedEventArgs(string ToolCallId);
-
-public sealed record ToolDetailRequestEventArgs(
-    string? MessageId,
-    string? ToolCallId,
-    string? RequestId);
-
-public sealed record ReviewFilesRequestedEventArgs(string EntryId, string? Path);
-
-public sealed record ReportDownloadRequest(string MessageId, string Format);

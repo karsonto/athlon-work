@@ -1,11 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, screen } from "@testing-library/react";
-import { ShellLayout, type ShellLayoutProps } from "../components/shell/ShellLayout";
+import { ShellLayout, type ShellLayoutProps } from "../features/shell/ShellLayout";
 import {
   clampSidebarWidth,
   clampWorkspaceWidth,
   layoutStore,
-} from "../state/layoutStore";
+} from "../features/shell/layoutStore";
 
 // jsdom does not implement PointerEvent; provide a minimal one so clientX/button/pointerId are kept.
 if (typeof window.PointerEvent === "undefined") {
@@ -125,8 +125,8 @@ describe("native slot reporting", () => {
   it("reports a hidden slot when the workspace is not native-hosted", async () => {
     const { ipcClient } = await import("../protocol/ipc");
     const { resetNativeSlotReporterForTests } = await import("../protocol/nativeSlot");
-    const { workspaceStore } = await import("../state/workspaceStore");
-    const { WorkspacePane } = await import("../components/workspace/WorkspacePane");
+    const { workspaceStore } = await import("../features/workspace/workspaceStore");
+    const { WorkspacePane } = await import("../features/workspace/WorkspacePane");
     resetNativeSlotReporterForTests();
     const invokeSpy = vi.spyOn(ipcClient, "invoke").mockResolvedValue({});
     workspaceStore.applyPatch(9999, {

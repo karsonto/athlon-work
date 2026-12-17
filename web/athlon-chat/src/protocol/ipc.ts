@@ -1,3 +1,7 @@
+import type { BridgeMethod } from "./methods";
+
+export type { BridgeMethod };
+
 export interface RpcResponseMessage {
   command: "rpcResponse";
   id: string;
@@ -35,7 +39,7 @@ class WebBridgeIpcClient {
   private eventListeners = new Map<string, Set<HostEventListener>>();
 
   invoke<T = unknown>(
-    method: string,
+    method: BridgeMethod | (string & {}),
     params?: Record<string, unknown>,
     timeoutMs = DEFAULT_RPC_TIMEOUT_MS
   ): Promise<T> {

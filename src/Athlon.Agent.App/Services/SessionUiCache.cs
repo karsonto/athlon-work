@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using Athlon.Agent.App.Services.Chat;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.SubAgents;
 
@@ -42,7 +43,7 @@ public sealed class SessionUiCache
         _subAgentRuns = subAgentRuns;
     }
 
-    public void AttachChatViewToAll(Controls.WebChatView? chatView)
+    public void AttachChatViewToAll(IChatTimelineSurface? chatView)
     {
         if (chatView is null)
         {

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { layoutStore } from "../state/layoutStore";
-import { skillHubStore } from "../state/skillHubStore";
-import { SkillHubPage } from "../components/skillhub/SkillHubPage";
+import { layoutStore } from "../features/shell/layoutStore";
+import { skillHubStore } from "../features/skillhub/skillHubStore";
+import { SkillHubPage } from "../features/skillhub/SkillHubPage";
 
 vi.mock("../protocol/ipc", () => ({
   ipcClient: {
@@ -63,6 +63,6 @@ describe("SkillHubPage", () => {
     expect(screen.getByText("local-skill")).toBeTruthy();
     expect(screen.getByRole("button", { name: /删除/ })).toBeTruthy();
     expect(ipcClient.invoke).toHaveBeenCalledWith("skillhub.openInstalled");
-    expect(ipcClient.invoke).not.toHaveBeenCalledWith("skillhub.navigateChat");
+    expect(ipcClient.invoke).not.toHaveBeenCalledWith("shell.navigateChat");
   });
 });

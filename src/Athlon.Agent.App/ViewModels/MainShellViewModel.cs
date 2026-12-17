@@ -18,7 +18,6 @@ using Athlon.Agent.App.Navigation;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.App.Services.Diagnostics;
-using Athlon.Agent.App.Services.Room;
 using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.Infrastructure;
@@ -36,7 +35,16 @@ using MaterialDesignThemes.Wpf;
 
 namespace Athlon.Agent.App.ViewModels;
 
-public partial class MainShellViewModel : ObservableObject, IDisposable, ISessionHost, INavigationService
+public partial class MainShellViewModel : ObservableObject, IDisposable, ISessionHost, INavigationService,
+    Services.Chat.IComposerBridgeHost,
+    Services.Chat.ISidebarBridgeHost,
+    Services.Chat.IShellLayoutBridgeHost,
+    Services.Chat.ISettingsBridgeHost,
+    Services.Chat.IWorkspaceBridgeHost,
+    Services.Chat.IEditorBridgeHost,
+    Services.Chat.IKnowledgeBridgeHost,
+    Services.Chat.ITeamsBridgeHost,
+    Services.Chat.ISkillHubBridgeHost
 {
     private readonly IFileStorageService _storage;
     private readonly IActiveWorkspaceContext _workspaceContext;
@@ -75,8 +83,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private bool _suppressTaskListRefresh;
     private readonly ILongTermMemory _longTermMemory;
     private readonly AthlonWebStaticServer _athlonWebServer;
-    private readonly AthlonRoomServer _athlonRoomServer;
-    private readonly RoomAgentBridge _roomAgentBridge;
+    private readonly RoomDesktopLauncher _roomDesktop;
 
     private AgentSession _session = AgentSession.Create("New Chat");
     private string _displayedSessionId;
@@ -90,7 +97,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private bool _disposed;
     private int _sessionLoadGeneration;
     private int _composerCaretIndex;
-    private Controls.WebChatView? _savedChatView;
+    private Services.Chat.IChatTimelineSurface? _savedChatView;
     private ConversationDisplayCursor? _olderDisplayCursor;
     private bool _olderHistoryLoadInProgress;
     private EventHandler? _onMcpConfigurationChanged;
@@ -142,8 +149,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         ILongTermMemory longTermMemory,
         AppUpdateService updateService,
         AthlonWebStaticServer athlonWebServer,
-        AthlonRoomServer athlonRoomServer,
-        RoomAgentBridge roomAgentBridge,
+        RoomDesktopLauncher roomDesktop,
         ShellErrorBannerViewModel errorBanner,
         AsyncCommandFaultWatcher commandFaultWatcher,
         IAppLogger logger)
@@ -174,8 +180,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _userQuestions = userQuestions;
         _longTermMemory = longTermMemory;
         _athlonWebServer = athlonWebServer;
-        _athlonRoomServer = athlonRoomServer;
-        _roomAgentBridge = roomAgentBridge;
+        _roomDesktop = roomDesktop;
         _skillCatalog = skillCatalog;
         _logger = logger;
         _appSettings = settings;

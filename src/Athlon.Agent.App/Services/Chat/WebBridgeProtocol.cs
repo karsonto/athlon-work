@@ -8,6 +8,8 @@ namespace Athlon.Agent.App.Services.Chat;
 /// Requests flow page -> host as <c>{ type: "rpcRequest", id, method, params }</c> and return as
 /// <c>{ command: "rpcResponse", id, ok, result?, error? }</c>.
 /// State snapshots flow host -> page as <c>{ command: "statePatch", topic, version, state }</c>.
+/// Method name constants: <see cref="WebBridgeMethods"/> (keep in sync with
+/// <c>web/athlon-chat/src/protocol/methods.ts</c>). Architecture: <c>docs/architecture.md</c>.
 /// </summary>
 public sealed class WebBridgeDispatcher
 {

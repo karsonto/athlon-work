@@ -40,12 +40,36 @@ public sealed class MermaidFenceContractTests
     }
 
     [Fact]
-    public void React_chat_bundle_includes_mermaid_lazy_renderer()
+    public void React_chat_source_includes_mermaid_lazy_renderer()
     {
-        var bundle = ReadChatAsset("chat-app.js");
+        var surface = ReadChatSourceOrBundle();
 
-        Assert.Contains("mermaid-figure", bundle, StringComparison.Ordinal);
-        Assert.Contains("mermaidBase", bundle, StringComparison.Ordinal);
+        Assert.Contains("mermaid-figure", surface, StringComparison.Ordinal);
+        Assert.Contains("mermaidBase", surface, StringComparison.Ordinal);
+    }
+
+    private static string ReadChatSourceOrBundle()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var chatSrc = Path.Combine(dir.FullName, "web", "athlon-chat", "src");
+            if (!Directory.Exists(chatSrc))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(chatSrc, "*.ts*", SearchOption.AllDirectories))
+            {
+                var text = File.ReadAllText(file);
+                if (text.Contains("mermaid-figure", StringComparison.Ordinal)
+                    || text.Contains("mermaidBase", StringComparison.Ordinal))
+                {
+                    return text;
+                }
+            }
+        }
+
+        return ReadChatAsset("chat-app.js");
     }
 
     private static string ReadChatAsset(string name)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveFileIconKind } from "../components/workspace/fileTypeIcon";
+import { resolveFileIconKind } from "../features/workspace/fileTypeIcon";
 
 describe("resolveFileIconKind", () => {
   it("maps common extensions like VS Code / Seti", () => {
