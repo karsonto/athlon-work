@@ -97,7 +97,7 @@ jobs:
               }
             }
           }
-          vpk pack -u AthlonAgent -v $version -p publish -e Athlon.Agent.App.exe --packTitle "Athlon Agent" --icon src/Athlon.Agent.App/Assets/app-icon.ico --outputDir Releases -y
+          vpk pack -u AthlonAgent -v $version -p publish -e Athlon.Agent.App.exe --packTitle "Lingshu Agent" --icon src/Athlon.Agent.App/Assets/app-icon.ico --outputDir Releases -y
           if ($LASTEXITCODE -ne 0) {
             Write-Error "Velopack pack failed."
             exit 1

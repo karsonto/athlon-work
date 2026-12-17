@@ -110,13 +110,24 @@ public static class CheckpointHistoryBuilder
     }
 
     /// <summary>
-    /// Summarizes the whole conversation with nothing kept verbatim. Used by manual compaction when
-    /// <see cref="TrySplit"/> finds nothing to replace; null while a tool call is still open.
+    /// Summarizes the whole conversation with nothing kept verbatim. Used when a session handoff
+    /// note already carries the task skeleton, and as a manual-compact fallback when
+    /// <see cref="TrySplit"/> finds nothing to replace. When
+    /// <paramref name="requirePairingBalance"/> is true (default), returns null while a tool call
+    /// is still open; handoff-backed compact passes false so an oversized active turn can still be
+    /// fully replaced by summary + note.
     /// </summary>
-    public static CheckpointSplit? SummarizeAll(IReadOnlyList<ChatMessage> conversation)
+    public static CheckpointSplit? SummarizeAll(
+        IReadOnlyList<ChatMessage> conversation,
+        bool requirePairingBalance = true)
     {
-        if (conversation.Count == 0
-            || !ConversationCutoffPlanner.IsPairingBalancedBefore(conversation, conversation.Count))
+        if (conversation.Count == 0)
+        {
+            return null;
+        }
+
+        if (requirePairingBalance
+            && !ConversationCutoffPlanner.IsPairingBalancedBefore(conversation, conversation.Count))
         {
             return null;
         }

@@ -39,7 +39,7 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   const [htmlLoadingId, setHtmlLoadingId] = useState<string | null>(null);
   const isAgent = message.kind === "agent" || message.senderId === "athlon-agent";
-  const name = message.displayName || (isAgent ? "Athlon" : "用户");
+  const name = message.displayName || (isAgent ? "Lingshu" : "用户");
   const { thoughts, tools } = splitAgentTrace(agentTrace);
 
   const avatar = isAgent ? (

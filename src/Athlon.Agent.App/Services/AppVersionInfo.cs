@@ -4,7 +4,7 @@ namespace Athlon.Agent.App.Services;
 
 internal static class AppVersionInfo
 {
-    public const string ProductName = "Athlon Agent";
+    public const string ProductName = "Lingshu Agent";
 
     public static string VersionDisplay
     {

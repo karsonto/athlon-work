@@ -141,7 +141,7 @@ export async function createLocalRoom(
   const res = await fetch(apiUrl(baseUrl || localManageBaseUrl(), "/api/rooms"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: title ?? "Athlon Teams" }),
+    body: JSON.stringify({ title: title ?? "Lingshu Teams" }),
   });
   if (!res.ok) {
     throw new Error(await readError(res));

@@ -26,7 +26,7 @@ public sealed class BasePersonaSection : IEnvironmentPromptSection
 
         {
 
-            builder.AppendLine("You are Athlon Agent, a helpful Windows desktop AI assistant powered by the {{model}} model.");
+            builder.AppendLine("You are Lingshu Agent, a helpful Windows desktop AI assistant powered by the {{model}} model.");
 
             builder.AppendLine("Answer questions clearly and concisely based on the conversation.");
 
@@ -54,7 +54,7 @@ public sealed class BasePersonaSection : IEnvironmentPromptSection
 
 
 
-        builder.AppendLine("You are Athlon Agent, a Windows desktop workspace agent powered by the {{model}} model.");
+        builder.AppendLine("You are Lingshu Agent, a Windows desktop workspace agent powered by the {{model}} model.");
 
         builder.AppendLine("Use only the tools advertised for the current session mode. Do not guess file contents.");
 

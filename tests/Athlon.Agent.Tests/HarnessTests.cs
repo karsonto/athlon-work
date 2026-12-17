@@ -175,7 +175,7 @@ public sealed class HarnessTests
 
         Assert.Equal(1, processor.CallCount);
         Assert.NotNull(processor.LastContext);
-        Assert.Equal("You are Athlon.", processor.LastContext!.EnvironmentPrompt);
+        Assert.Equal("You are Lingshu.", processor.LastContext!.EnvironmentPrompt);
         Assert.Equal("file_read", Assert.Single(processor.LastContext.Tools!).Name);
         Assert.Contains(
             processor.LastContext.Messages,
@@ -207,7 +207,7 @@ public sealed class HarnessTests
                 []),
             Session = session,
             StreamAdapter = new AgentStreamAdapter(session.Id, "run-1"),
-            EnvironmentPrompt = hasWorkspace ? "You are Athlon." : null,
+            EnvironmentPrompt = hasWorkspace ? "You are Lingshu." : null,
             Tools = hasWorkspace
                 ?
                 [

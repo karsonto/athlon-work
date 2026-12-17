@@ -1039,7 +1039,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         RoomMemorySnapshot? memory)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("You are Athlon, a teammate in a LAN team chat room — not a helpdesk bot.");
+        sb.AppendLine("You are Lingshu, a teammate in a LAN team chat room — not a helpdesk bot.");
         sb.AppendLine("Reply in the same language the latest speaker uses.");
         sb.AppendLine("Sound like a colleague in a group chat: short, direct, easy to reply to.");
         sb.AppendLine("Do not start with stock phrases like \"好问题\", \"作为一个 AI\", or \"当然可以\".");

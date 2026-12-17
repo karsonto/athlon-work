@@ -107,6 +107,23 @@ public sealed class CheckpointCompactionTests
     }
 
     [Fact]
+    public void SummarizeAll_RequirePairingBalance_RejectsOpenToolCall()
+    {
+        var messages = new List<ChatMessage>
+        {
+            ChatMessage.Create(MessageRole.User, "task"),
+            ToolCall("open")
+        };
+
+        Assert.Null(CheckpointHistoryBuilder.SummarizeAll(messages));
+        var forced = CheckpointHistoryBuilder.SummarizeAll(messages, requirePairingBalance: false);
+        Assert.NotNull(forced);
+        Assert.Empty(forced!.RetainedUsers);
+        Assert.Empty(forced.PairingTail);
+        Assert.Equal(messages.Count, forced.PrefixToSummarize.Count);
+    }
+
+    [Fact]
     public void SummaryInputFitter_DropsOldestAtPairingBoundaryAndKeepsTask()
     {
         var messages = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "original task") };

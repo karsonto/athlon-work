@@ -123,14 +123,14 @@ describe("NavigationSidebar", () => {
     );
   });
 
-  it("opens bottom ... menu with Capture Window, Settings, Athlon Teams, and Athlon Web", () => {
+  it("opens bottom ... menu with Capture Window, Settings, Lingshu Teams, and Lingshu Web", () => {
     const postMock = window.chrome!.webview!.postMessage as ReturnType<typeof vi.fn>;
     sidebarStore.applyPatch(1, {
       enabled: true,
       account: {
         isSsoUserVisible: false,
         avatarInitial: "A",
-        title: "Athlon",
+        title: "Lingshu",
         subtitle: "",
       },
     });
@@ -142,8 +142,8 @@ describe("NavigationSidebar", () => {
     expect(screen.getByRole("menuitem", { name: "Capture Window" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Record Window" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Athlon Teams" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Athlon Web" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Lingshu Teams" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Lingshu Web" })).toBeInTheDocument();
     // Knowledge / Agent Teams live in the composer … menu now.
     expect(screen.queryByRole("menuitem", { name: "Knowledge" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Agent Teams" })).not.toBeInTheDocument();
@@ -157,13 +157,13 @@ describe("NavigationSidebar", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Athlon Teams" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Lingshu Teams" }));
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({ method: "sidebar.openChatRoom" })
     );
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Athlon Web" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Lingshu Web" }));
     expect(postMock).toHaveBeenCalledWith(
       expect.objectContaining({ method: "sidebar.openAthlonWeb" })
     );

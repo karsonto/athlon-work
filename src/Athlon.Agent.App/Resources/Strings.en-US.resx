@@ -68,7 +68,7 @@
     <value>AI coding agent for your workspace.</value>
   </data>
   <data name="About_WindowTitle" xml:space="preserve">
-    <value>About Athlon Agent</value>
+    <value>About Lingshu Agent</value>
   </data>
   <data name="Chat_Code" xml:space="preserve">
     <value>Code</value>
@@ -338,7 +338,7 @@
     <value>Chat render initialization failed: {0}</value>
   </data>
   <data name="Chat_RoleAssistant" xml:space="preserve">
-    <value>Athlon</value>
+    <value>Lingshu</value>
   </data>
   <data name="Chat_RoleContext" xml:space="preserve">
     <value>Context</value>
@@ -465,7 +465,7 @@ Hold to talk</value>
     <value>Add files (drag-and-drop or Ctrl+V to paste)</value>
   </data>
   <data name="Chat_WelcomeDescription" xml:space="preserve">
-    <value>Just one idea — leave the rest to Athlon.</value>
+    <value>Just one idea — leave the rest to Lingshu.</value>
   </data>
   <data name="Chat_ModelSetupTitle" xml:space="preserve">
     <value>Model not configured</value>
@@ -477,7 +477,7 @@ Hold to talk</value>
     <value>Configure</value>
   </data>
   <data name="Chat_WelcomeTitle" xml:space="preserve">
-    <value>Athlon</value>
+    <value>Lingshu</value>
   </data>
   <data name="Chat_WelcomeTitleWithName" xml:space="preserve">
     <value>Hi, {0}</value>
@@ -531,7 +531,7 @@ Hold to talk</value>
     <value>OK</value>
   </data>
   <data name="Common_ProductName" xml:space="preserve">
-    <value>Athlon Agent</value>
+    <value>Lingshu Agent</value>
   </data>
   <data name="Common_Prompt" xml:space="preserve">
     <value>Notice</value>
@@ -1355,10 +1355,10 @@ Error: {1}</value>
     <value>License validation failed.</value>
   </data>
   <data name="License_WindowTitle" xml:space="preserve">
-    <value>Activate Athlon Agent</value>
+    <value>Activate Lingshu Agent</value>
   </data>
   <data name="License_WrongProduct" xml:space="preserve">
-    <value>This license is not valid for Athlon Agent.</value>
+    <value>This license is not valid for Lingshu Agent.</value>
   </data>
   <data name="Markdown_ContentCopied" xml:space="preserve">
     <value>Content copied to clipboard</value>
@@ -2046,7 +2046,7 @@ Save anyway?</value>
     <value>Connection failed: {0}</value>
   </data>
   <data name="Settings_TrainingDataDescription" xml:space="preserve">
-    <value>Side-channel offline collection (SFT / DPO / reward) into ~/.athlon-agent/training-data/; attempt events go to sessions/*/attempts.jsonl. Athlon Web pairwise A/B choices also write DPO. Off by default; when on, model replies and tool logic are unchanged, and write failures never break chat.</value>
+    <value>Side-channel offline collection (SFT / DPO / reward) into ~/.athlon-agent/training-data/; attempt events go to sessions/*/attempts.jsonl. Lingshu Web pairwise A/B choices also write DPO. Off by default; when on, model replies and tool logic are unchanged, and write failures never break chat.</value>
   </data>
   <data name="Settings_TrainingDataTitle" xml:space="preserve">
     <value>Training data collection</value>
@@ -2182,22 +2182,22 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
     <value>Compressing context…</value>
   </data>
   <data name="Shell_AthlonWeb" xml:space="preserve">
-    <value>Athlon Web</value>
+    <value>Lingshu Web</value>
   </data>
   <data name="Shell_AthlonWebTooltip" xml:space="preserve">
-    <value>Open Athlon Web in your browser</value>
+    <value>Open Lingshu Web in your browser</value>
   </data>
   <data name="Shell_AthlonWebStartFailed" xml:space="preserve">
-    <value>Unable to start the Athlon Web local service: {0}</value>
+    <value>Unable to start the Lingshu Web local service: {0}</value>
   </data>
   <data name="Shell_ChatRoom" xml:space="preserve">
-    <value>Athlon Teams</value>
+    <value>Lingshu Teams</value>
   </data>
   <data name="Shell_ChatRoomTooltip" xml:space="preserve">
     <value>Start the team room server and open it in the browser</value>
   </data>
   <data name="Shell_ChatRoomTitle" xml:space="preserve">
-    <value>Athlon Teams</value>
+    <value>Lingshu Teams</value>
   </data>
   <data name="Shell_ChatRoomInviteHint" xml:space="preserve">
     <value>Devices on the same LAN can join with the link below (includes invite token). Stopping the room invalidates the link.</value>
@@ -2362,7 +2362,7 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
     <value>A reply is generating or messages are queued. Exiting will stop all tasks. Exit anyway?</value>
   </data>
   <data name="Shell_ExitTitle" xml:space="preserve">
-    <value>Exit Athlon Agent</value>
+    <value>Exit Lingshu Agent</value>
   </data>
   <data name="Shell_FileKind" xml:space="preserve">
     <value>file</value>
@@ -2662,7 +2662,7 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
     <value>IMP SSO sign-in</value>
   </data>
   <data name="Startup_FailedTitle" xml:space="preserve">
-    <value>Athlon Agent failed to start</value>
+    <value>Lingshu Agent failed to start</value>
   </data>
   <data name="Tool_DefaultHeader" xml:space="preserve">
     <value>Tool call</value>

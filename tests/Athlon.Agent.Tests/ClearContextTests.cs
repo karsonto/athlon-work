@@ -70,7 +70,7 @@ public sealed class ClearContextTests
             Assert.Contains("not a path prefix", prompt, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Native tools via function calling", prompt, StringComparison.Ordinal);
             Assert.DoesNotContain("- file_read: Read a file", prompt, StringComparison.Ordinal);
-            Assert.Contains("You are Athlon Agent", prompt, StringComparison.Ordinal);
+            Assert.Contains("You are Lingshu Agent", prompt, StringComparison.Ordinal);
         }
         finally
         {

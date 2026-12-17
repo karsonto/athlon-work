@@ -14,7 +14,7 @@ public sealed class MemoryFlushTests
         {
             new ToolDefinition("file_read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
         };
-        const string environmentPrompt = "You are Athlon.";
+        const string environmentPrompt = "You are Lingshu.";
         const string curated = "User likes dark theme.";
         const string daily = "This morning: chose SQLite.";
         var (service, client, memory) = CreateSut(llmContent: "- prefer tabs over spaces", curated, daily);
@@ -105,7 +105,7 @@ public sealed class MemoryFlushTests
             ChatMessage.Create(MessageRole.Compaction, "old summary"),
             ChatMessage.Create(MessageRole.User, "<session_context>\nworkspace\n</session_context>")
         ],
-        "You are Athlon."));
+        "You are Lingshu."));
 
         Assert.False(result.Flushed);
         Assert.Null(client.LastRequest);
@@ -124,7 +124,7 @@ public sealed class MemoryFlushTests
             ChatMessage.Create(MessageRole.User, "I prefer tabs over spaces"),
             note
         ],
-        "You are Athlon."));
+        "You are Lingshu."));
 
         Assert.True(mixed.Flushed);
         Assert.DoesNotContain("finish the migration", client.LastPrompt, StringComparison.Ordinal);
@@ -135,7 +135,7 @@ public sealed class MemoryFlushTests
             ChatMessage.Create(MessageRole.User, "<session_context>\nworkspace\n</session_context>"),
             note
         ],
-        "You are Athlon."));
+        "You are Lingshu."));
 
         Assert.False(onlyNote.Flushed);
         Assert.Single(memory.Appended);
@@ -147,7 +147,7 @@ public sealed class MemoryFlushTests
             ChatMessage.Create(MessageRole.User, "I prefer tabs over spaces"),
             ChatMessage.Create(MessageRole.Assistant, "Noted.")
         ],
-        "You are Athlon.");
+        "You are Lingshu.");
 
     [Fact]
     public async Task Flush_requests_user_section_when_profile_has_never_been_written()
@@ -274,7 +274,7 @@ NO_REPLY
             ChatMessage.Create(MessageRole.Assistant, "Understood.", toolCalls: [successCall]),
             ChatMessage.Create(MessageRole.Tool, "ToolCallId: call_2\nfile type detected")
         ],
-        "You are Athlon.");
+        "You are Lingshu.");
     }
 
     private static (MemoryFlushService Service, CapturingModelClient Client, RecordingLongTermMemory Memory) CreateSut(

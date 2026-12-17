@@ -267,7 +267,7 @@ export function ComposerBar({
                 <AthlonIcon className="h-9 w-9 shrink-0 rounded-2xl shadow-sm" alt="" />
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-slate-900 dark:text-zinc-100">@agent</span>
-                  <span className="block text-xs text-slate-500 dark:text-zinc-400">Athlon 助手</span>
+                  <span className="block text-xs text-slate-500 dark:text-zinc-400">灵枢助手</span>
                 </span>
               </button>
             ) : null}

@@ -11,7 +11,7 @@ export function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
-/** Page opened from Athlon Agent's loopback static server. */
+/** Page opened from Lingshu Agent's loopback static server. */
 export function isAgentHostedPage() {
   return typeof window !== "undefined" && window.location.port === "6888";
 }

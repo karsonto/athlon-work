@@ -31,10 +31,10 @@ export function EmptyConversation({ onUseExample, ...composerProps }: EmptyConve
       <div className="relative m-auto w-full max-w-3xl px-6 py-12">
         <div className="mb-7 flex animate-fade-in flex-col items-center text-center">
           <h2 className="font-[Iowan_Old_Style,Palatino_Linotype,Palatino,Book_Antigua,Georgia,serif] text-[clamp(28px,4.2vw,40px)] font-medium tracking-[-0.02em] text-fg">
-            Athlon
+            灵枢
           </h2>
           <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-fg-muted">
-            只需一个想法，剩下的交给 Athlon。
+            只需一个想法，剩下的交给灵枢。
           </p>
         </div>
 

@@ -198,7 +198,7 @@ export function ComposerDock({
   const workspaceLabel =
     state.currentSessionTitle?.trim() ||
     state.runOnDisplayName?.trim() ||
-    "Athlon";
+    "Lingshu";
 
   const plusMenu = (
     <>

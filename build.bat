@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 echo ========================================
-echo Athlon Agent - Velopack 打包脚本
+echo Lingshu Agent - Velopack 打包脚本
 echo ========================================
 echo.
 
@@ -42,7 +42,7 @@ echo.
 echo [4/4] Velopack 打包...
 if not exist "%SCRIPT_DIR%Releases" mkdir "%SCRIPT_DIR%Releases"
 
-vpk pack -u AthlonAgent -v %VERSION% -p "%SCRIPT_DIR%publish" -e Athlon.Agent.App.exe --packTitle "Athlon Agent" --icon "%SCRIPT_DIR%src\Athlon.Agent.App\Assets\app-icon.ico" --outputDir "%SCRIPT_DIR%Releases"
+vpk pack -u AthlonAgent -v %VERSION% -p "%SCRIPT_DIR%publish" -e Athlon.Agent.App.exe --packTitle "Lingshu Agent" --icon "%SCRIPT_DIR%src\Athlon.Agent.App\Assets\app-icon.ico" --outputDir "%SCRIPT_DIR%Releases"
 if %errorlevel% neq 0 (
  echo Velopack 打包失败！
  pause

@@ -37,7 +37,7 @@ public sealed class AppThemeResourceBuilderTests
             var app = EnsureApplication();
             AppThemeManager.Apply(AppThemeKind.Dark);
 
-            var textBlock = new TextBlock { Text = "Athlon Agent" };
+            var textBlock = new TextBlock { Text = "Lingshu Agent" };
             textBlock.Measure(new Size(200, 40));
 
             Assert.IsType<SolidColorBrush>(textBlock.Foreground);

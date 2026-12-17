@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>athlon</AssemblyName>
     <RootNamespace>Athlon.Agent.Cli</RootNamespace>
-    <Description>Athlon Agent terminal client</Description>
+    <Description>Lingshu Agent terminal client</Description>
   </PropertyGroup>
 
   <ItemGroup>

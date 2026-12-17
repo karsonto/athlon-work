@@ -96,18 +96,18 @@ describe("ComposerDock", () => {
         state={makeState({
           hasChatMessages: false,
           currentSessionTitle: "",
-          welcomeTitle: "Welcome to Athlon",
+          welcomeTitle: "Welcome to Lingshu",
           welcomeDescription: "Start a conversation",
         })}
       />
     );
 
-    expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Lingshu")).toBeInTheDocument();
     expect(screen.getByText("Start a conversation")).toBeInTheDocument();
     expect(document.querySelector(".composer-dock.is-empty")).toBeTruthy();
 
     rerender(<ComposerDock state={makeState({ hasChatMessages: true })} />);
-    expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+    expect(screen.queryByText("Welcome to Lingshu")).not.toBeInTheDocument();
     expect(document.querySelector(".composer-dock.is-docked")).toBeTruthy();
   });
 
@@ -117,13 +117,13 @@ describe("ComposerDock", () => {
         state={makeState({
           hasChatMessages: false,
           currentSessionTitle: "New Chat",
-          welcomeTitle: "Welcome to Athlon",
+          welcomeTitle: "Welcome to Lingshu",
           welcomeDescription: "Start a conversation",
         })}
       />
     );
 
-    expect(screen.getByText("Welcome to Athlon")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Lingshu")).toBeInTheDocument();
     expect(document.querySelector(".composer-dock.is-empty")).toBeTruthy();
   });
 
@@ -165,13 +165,13 @@ describe("ComposerDock", () => {
         state={makeState({
           hasChatMessages: false,
           currentSessionTitle: "Prior thread",
-          welcomeTitle: "Welcome to Athlon",
+          welcomeTitle: "Welcome to Lingshu",
           welcomeDescription: "Start a conversation",
         })}
       />
     );
 
-    expect(screen.queryByText("Welcome to Athlon")).not.toBeInTheDocument();
+    expect(screen.queryByText("Welcome to Lingshu")).not.toBeInTheDocument();
     expect(document.querySelector(".composer-dock.is-docked")).toBeTruthy();
   });
 

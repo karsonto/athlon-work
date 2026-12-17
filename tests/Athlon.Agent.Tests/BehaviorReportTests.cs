@@ -166,7 +166,7 @@ public sealed class BehaviorReportTests : IDisposable
             ClientIp = "192.168.1.100",
             MacAddress = "00:1A:2B:3C:4D:5E",
             OsVersion = "Windows 10",
-            AppName = "Athlon Agent",
+            AppName = "Lingshu Agent",
             AppVersion = "1.0.0",
             ScreenResolution = "1920x1080"
         };
@@ -297,7 +297,7 @@ public sealed class BehaviorReportTests : IDisposable
             }
         };
         var capturing = new CapturingHandler();
-        var device = new ClientDeviceInfo(appName: "Athlon Agent", appVersion: "1.0.0");
+        var device = new ClientDeviceInfo(appName: "Lingshu Agent", appVersion: "1.0.0");
         var uploader = new BehaviorReportUploader(
             new HttpClient(capturing),
             settings,
@@ -398,7 +398,7 @@ public sealed class BehaviorReportTests : IDisposable
             new HttpClient(capturing),
             settings,
             store,
-            new ClientDeviceInfo(appName: "Athlon Agent", appVersion: "3.4.0"),
+            new ClientDeviceInfo(appName: "Lingshu Agent", appVersion: "3.4.0"),
             new NoOpLogger());
 
         // No pending events: a normal cycle is a no-op, a heartbeat still reaches the server.
@@ -432,7 +432,7 @@ public sealed class BehaviorReportTests : IDisposable
         var em = BehaviorEventManager.Instance;
         em.Configure(
             settings, paths, new HttpClient(capturing), new NoOpLogger(),
-            productName: "Athlon Agent", productVersion: "3.4.0", productFileVersion: "3.0.1.0");
+            productName: "Lingshu Agent", productVersion: "3.4.0", productFileVersion: "3.0.1.0");
         em.Start();
         try
         {

@@ -5,7 +5,7 @@ namespace Athlon.Agent.Infrastructure.Room;
 public static class RoomAgentIds
 {
     public const string SenderId = "athlon-agent";
-    public const string DisplayName = "Athlon";
+    public const string DisplayName = "Lingshu";
     public const string ProfileId = "room-agent";
 }
 
@@ -59,7 +59,7 @@ public sealed class RoomInfo
 
     public string Token { get; set; } = "";
 
-    public string Title { get; set; } = "Athlon Teams";
+    public string Title { get; set; } = "Lingshu Teams";
 
     /// <summary>Host workspace root where @agent runs tools for this room.</summary>
     public string? WorkspaceRoot { get; set; }

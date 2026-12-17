@@ -81,12 +81,12 @@ public sealed class AthlonWebStaticServer : IAsyncDisposable
 
             if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
             {
-                return BaseUrl ?? throw new InvalidOperationException("Athlon Web server failed to start.");
+                return BaseUrl ?? throw new InvalidOperationException("Lingshu Web server failed to start.");
             }
 
             if (!Directory.Exists(_contentRoot))
             {
-                throw new DirectoryNotFoundException($"Athlon Web assets directory not found: {_contentRoot}");
+                throw new DirectoryNotFoundException($"Lingshu Web assets directory not found: {_contentRoot}");
             }
 
             var bound = BindListener(_port);
@@ -196,7 +196,7 @@ public sealed class AthlonWebStaticServer : IAsyncDisposable
         }
 
         throw new InvalidOperationException(
-            $"Unable to bind Athlon Web listener on loopback port {bindPort}.",
+            $"Unable to bind Lingshu Web listener on loopback port {bindPort}.",
             last);
     }
 

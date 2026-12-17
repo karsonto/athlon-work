@@ -605,7 +605,7 @@ export function SettingsPage() {
         return (
           <div className="settings-about-panel">
             <p className="settings-about-desc">
-              {t("settingsUpdatesHint", "检查 Athlon Agent 更新，并在有新版本时安装。")}
+              {t("settingsUpdatesHint", "检查灵枢更新，并在有新版本时安装。")}
             </p>
             <button
               type="button"
@@ -636,7 +636,7 @@ export function SettingsPage() {
                 height={56}
               />
               <div>
-                <h3>{about.productName || "Athlon Agent"}</h3>
+                <h3>{about.productName || "Lingshu Agent"}</h3>
                 <p>Version {about.version || "—"}</p>
               </div>
             </div>

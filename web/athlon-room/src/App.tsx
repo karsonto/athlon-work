@@ -252,7 +252,7 @@ export default function App() {
     notifiedMentionIds.current.add(msg.id);
 
     const tab = roomsRef.current.find((r) => roomKey(r) === key);
-    const roomTitle = tab?.title || "Athlon Teams";
+    const roomTitle = tab?.title || "Lingshu Teams";
     const fromName = msg.displayName?.trim() || "队友";
     const body = previewMentionBody(msg.text);
     const toastId = msg.id;
@@ -485,7 +485,7 @@ export default function App() {
       const seeded: RoomTab[] = [];
       const fromUrl = parseRoomFromLocation();
       if (fromUrl) {
-        let title = "Athlon Teams";
+        let title = "Lingshu Teams";
         try {
           const meta = await fetchRoom(fromUrl.baseUrl, fromUrl.roomId, fromUrl.token);
           title = meta.title || title;
@@ -699,7 +699,7 @@ export default function App() {
       upsertTab(
         {
           id: parsed.roomId,
-          title: meta.title || "Athlon Teams",
+          title: meta.title || "Lingshu Teams",
           baseUrl,
           token: parsed.token,
           role,
@@ -1025,7 +1025,7 @@ export default function App() {
             <AthlonIcon className="h-12 w-12 rounded-2xl shadow-sm shadow-sky-100" />
           </div>
           <h1 className="text-center text-lg font-semibold text-slate-900 dark:text-zinc-100">
-            Athlon Teams
+            Lingshu Teams
           </h1>
           <p className="mt-1 text-center text-sm text-slate-500 dark:text-zinc-400">
             输入昵称后进入多房间会话

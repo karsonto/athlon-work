@@ -933,7 +933,7 @@ export default function App() {
   };
 
   const hasApiKey = Boolean(settings.apiKey.trim());
-  const modelLabel = hasApiKey || !isAgentHostedPage() ? settings.model : "Athlon Agent";
+  const modelLabel = hasApiKey || !isAgentHostedPage() ? settings.model : "Lingshu Agent";
   const apiStatus = hasApiKey ? "API 已配置" : isAgentHostedPage() ? "使用 Agent 模型" : "未配置 API Key";
   const apiReady = hasApiKey || isAgentHostedPage();
 
@@ -1094,7 +1094,7 @@ export default function App() {
             <span className={LABEL_CLASS}>API Key</span>
             <input
               type="password"
-              placeholder="留空则使用 Athlon Agent 的模型"
+              placeholder="留空则使用 灵枢的模型"
               className={INPUT_CLASS}
               value={draftSettings.apiKey}
               onChange={(event) =>
@@ -1102,7 +1102,7 @@ export default function App() {
               }
             />
             <p className="mt-1.5 text-xs text-fg-subtle">
-              填写后会以 Bearer 方式发到上面的 API 地址。留空时，从 Athlon Agent 打开的页面会使用 Agent 已配置的模型，不再单独填写密钥。
+              填写后会以 Bearer 方式发到上面的 API 地址。留空时，从灵枢打开的页面会使用 Agent 已配置的模型，不再单独填写密钥。
             </p>
           </label>
 

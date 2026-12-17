@@ -141,11 +141,70 @@ public sealed class ContextMemoryTests
         Assert.True(SessionHandoffNote.IsHandoffMessage(result.Session.Messages[summaryIndex + 1]));
         Assert.Contains("finish the migration", result.Session.Messages[summaryIndex + 1].Content, StringComparison.Ordinal);
         Assert.Contains("[session-handoff]", result.Session.Messages[summaryIndex].Content, StringComparison.Ordinal);
+        // Handoff present → SummarizeAll: no verbatim user/tail after the note.
+        Assert.Equal(summaryIndex + 2, result.Session.Messages.Count);
         var summaryPrompt = string.Join(
             "\n",
             model.LastRequest!.Messages.Select(message => message.Content as string ?? string.Empty));
         Assert.Contains(ConversationCompactionDefaults.HandoffPreservedSummaryOverride, summaryPrompt, StringComparison.Ordinal);
         Assert.DoesNotContain("finish the migration", summaryPrompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Compaction_with_handoff_summarizes_entire_active_turn_tail()
+    {
+        using var temp = new TempDirectoryScope("athlon-handoff-summarize-all");
+        var paths = new ArchivePathProvider(temp.Root);
+        paths.EnsureCreated();
+        var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
+
+        var messages = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "original task") };
+        for (var i = 0; i < 8; i++)
+        {
+            messages.Add(ChatMessage.Create(
+                MessageRole.Assistant,
+                string.Empty,
+                toolCalls: [new AgentToolCall($"t{i}", "file_read", new Dictionary<string, string> { ["path"] = $"f{i}.txt" })]));
+            messages.Add(ChatMessage.Create(MessageRole.Tool, $"ToolCallId: t{i}\n" + new string('x', 4_000)));
+        }
+
+        var session = AgentSession.Create("handoff-summarize-all").WithMessages(messages);
+        Assert.True((await storage.TryAppendHandoffNoteAsync(session.Id, "Goal: finish.\nNext: verify.")).Written);
+
+        var settings = new AppSettings
+        {
+            ContextCompaction = new ContextCompactionSettings
+            {
+                TriggerMessages = 2,
+                KeepMessages = 20,
+                RetainRecentUserMaxTokens = 20_000,
+                RetainActiveTurnTailMaxTokens = 6_000,
+                SummaryMaxTokens = 256,
+                MaxConversationCharsForSummary = 200_000
+            }
+        };
+        var result = await new ConversationCompactor(
+            settings,
+            new SummaryModelClient(),
+            storage,
+            new SessionUsageAccumulator(),
+            new NoOpLogger()).CompactIfNeededAsync(
+            session,
+            new CompactionExecutionRequest(
+                CompactionKind.ConversationCompact,
+                Force: true,
+                EmitAudit: true,
+                Strategy: CompactionStrategy.ForceCompact));
+
+        Assert.True(result.Compacted);
+        Assert.DoesNotContain(result.Session.Messages, m => m.Role == MessageRole.Tool);
+        Assert.DoesNotContain(
+            result.Session.Messages,
+            m => m.Role == MessageRole.User && !SessionHandoffNote.IsHandoffMessage(m));
+        var handoff = Assert.Single(result.Session.Messages, SessionHandoffNote.IsHandoffMessage);
+        var summaryIndex = result.Session.Messages.ToList().FindIndex(SummaryMessageBuilder.IsSummaryMessage);
+        Assert.True(summaryIndex >= 0);
+        Assert.Equal(summaryIndex + 1, result.Session.Messages.ToList().IndexOf(handoff));
     }
 
     [Fact]

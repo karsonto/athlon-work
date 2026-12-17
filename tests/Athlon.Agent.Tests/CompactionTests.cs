@@ -1470,7 +1470,7 @@ public sealed class CompactionTests
                     ChatMessage.Create(MessageRole.User, "continue"),
                     ChatMessage.Create(MessageRole.Assistant, "ok")
                 ]);
-            const string environmentPrompt = "You are Athlon.";
+            const string environmentPrompt = "You are Lingshu.";
             var runtime = new CompactionRuntimeContext(
                 new ContextBudgetSnapshot(100_000, 1_000, 1_000, 90_000, 50_000, 0.5),
                 environmentPrompt,
@@ -1612,7 +1612,7 @@ public sealed class CompactionTests
                 ]);
             var runtime = new CompactionRuntimeContext(
                 new ContextBudgetSnapshot(100_000, 1_000, 1_000, 90_000, 50_000, 0.5),
-                "You are Athlon.",
+                "You are Lingshu.",
                 tools);
 
             var first = await new ConversationCompactor(

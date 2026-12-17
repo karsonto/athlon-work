@@ -20,7 +20,7 @@ export function AppHeader({ isFullscreen, isDarkMode, onToggleTheme, onToggleFul
       <div className="flex items-center gap-2.5">
         <AthlonIcon className="h-8 w-8 rounded-xl" />
         <div className="flex items-baseline gap-2">
-          <h1 className="text-[15px] font-semibold tracking-tight text-fg">CodeAthlon</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight text-fg">Lingshu</h1>
           <span className="hidden text-xs text-fg-subtle sm:inline">AI 编程助手</span>
         </div>
       </div>

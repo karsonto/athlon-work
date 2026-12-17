@@ -8,7 +8,7 @@ internal static class ImpSsoAuthPageHtml
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Athlon Agent · SSO 登录</title>
+          <title>灵枢 · SSO 登录</title>
           <style>
             :root {
               --bg: #F1F5F9;
@@ -190,7 +190,7 @@ internal static class ImpSsoAuthPageHtml
                 <path fill="#0369a1" opacity="0.9" d="M183 212c0-16 13-29 29-29h88c16 0 29 13 29 29v74c0 16-13 29-29 29h-88c-16 0-29-13-29-29v-74Zm52 38a15 15 0 1 0-30 0 15 15 0 0 0 30 0Zm72 0a15 15 0 1 0-30 0 15 15 0 0 0 30 0Zm-74 40c-7 0-12 5-12 12s5 12 12 12h46c7 0 12-5 12-12s-5-12-12-12h-46Z"/>
               </svg>
             </div>
-            <div class="brand">Athlon Agent</div>
+            <div class="brand">灵枢</div>
             <div class="tagline">AI coding agent for your workspace.</div>
 
             <div class="divider"></div>
@@ -222,7 +222,7 @@ internal static class ImpSsoAuthPageHtml
               <div id="error-message" class="state-desc">验证未通过，请返回应用重新登录。</div>
             </div>
 
-            <div class="footer">Powered by Athlon Agent · IMP SSO</div>
+            <div class="footer">Powered by 灵枢 · IMP SSO</div>
           </div>
 
           <script>

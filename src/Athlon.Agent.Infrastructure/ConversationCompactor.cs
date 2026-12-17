@@ -105,12 +105,21 @@ public sealed partial class ConversationCompactor(
                 keepBudget: retainBudget);
             return new ConversationCompactResult(session, false);
         }
+        // Handoff note already carries the task skeleton (goal / decisions / next step). When it
+        // is present, replace the whole conversation with summary + note — do not keep a
+        // pairing-safe active-turn tail that can dwarf the retain budget.
+        var handoffMessage = await LoadHandoffMessageAsync(session.Id, cancellationToken).ConfigureAwait(false);
+
         // Checkpoint plans retain recent user turns by token budget. A direct compact with no
         // plan still uses the legacy KeepMessages cutoff so the tail is a message count, not an
         // extra retained user plus that tail. Forced and manual compacts keep TrySplit so a
         // thread shorter than KeepMessages can still shed a prefix.
         CheckpointHistoryBuilder.CheckpointSplit? split;
-        if (request.Plan is null && !request.Force && !isManualCompact)
+        if (handoffMessage is not null)
+        {
+            split = CheckpointHistoryBuilder.SummarizeAll(conversation, requirePairingBalance: false);
+        }
+        else if (request.Plan is null && !request.Force && !isManualCompact)
         {
             split = SplitByLegacyKeepMessages(conversation, estimatedTokens, cfg);
         }
@@ -140,8 +149,6 @@ public sealed partial class ConversationCompactor(
             return new ConversationCompactResult(session, false);
         }
 
-        var handoffMessage = await LoadHandoffMessageAsync(session.Id, cancellationToken).ConfigureAwait(false);
-
         // Forced, manual and provider-overflow compacts always try; a proactive one is skipped
         // when it cannot bring utilization under the trigger, or it would repeat every round.
         if (!request.Force
@@ -166,37 +173,42 @@ public sealed partial class ConversationCompactor(
                 return new ConversationCompactResult(session, false);
             }
 
-            var projected = ProjectUtilizationAfter(split, handoffMessage, runtimeBudget, cfg, multiplier);
-            if (projected >= cfg.DynamicCompaction.TargetUtilization)
+            // Handoff-backed SummarizeAll already dropped the verbatim tail — do not re-widen
+            // via Overflow retain budgets when the projection is still high.
+            if (handoffMessage is null)
             {
-                var tighterRetainBudget = CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
-                    cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget);
-                var tighter = SplitByRetainBudgets(
-                    conversation,
-                    cfg,
-                    tighterRetainBudget,
-                    CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(
-                        cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget));
-                var tighterProjected = tighter is null || OnlyReplacesCheckpoints(tighter)
-                    ? double.MaxValue
-                    : ProjectUtilizationAfter(tighter, handoffMessage, runtimeBudget, cfg, multiplier);
-                if (tighterProjected >= cfg.DynamicCompaction.TargetUtilization)
+                var projected = ProjectUtilizationAfter(split, handoffMessage, runtimeBudget, cfg, multiplier);
+                if (projected >= cfg.DynamicCompaction.TargetUtilization)
                 {
-                    CompactionDecisionLog.Write(
-                        _logger,
-                        _runtimeDiagnosticEventSink,
-                        session.Id,
-                        outcome: "skipped",
-                        reason: "compaction_ineffective",
-                        pressure: pressure,
-                        tokensBefore: estimatedTokens,
-                        projectedAfter: (int)(Math.Min(projected, tighterProjected) * runtimeBudget.UsablePromptWindow),
-                        keepBudget: retainBudget);
-                    return new ConversationCompactResult(session, false);
-                }
+                    var tighterRetainBudget = CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
+                        cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget);
+                    var tighter = SplitByRetainBudgets(
+                        conversation,
+                        cfg,
+                        tighterRetainBudget,
+                        CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(
+                            cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget));
+                    var tighterProjected = tighter is null || OnlyReplacesCheckpoints(tighter)
+                        ? double.MaxValue
+                        : ProjectUtilizationAfter(tighter, handoffMessage, runtimeBudget, cfg, multiplier);
+                    if (tighterProjected >= cfg.DynamicCompaction.TargetUtilization)
+                    {
+                        CompactionDecisionLog.Write(
+                            _logger,
+                            _runtimeDiagnosticEventSink,
+                            session.Id,
+                            outcome: "skipped",
+                            reason: "compaction_ineffective",
+                            pressure: pressure,
+                            tokensBefore: estimatedTokens,
+                            projectedAfter: (int)(Math.Min(projected, tighterProjected) * runtimeBudget.UsablePromptWindow),
+                            keepBudget: retainBudget);
+                        return new ConversationCompactResult(session, false);
+                    }
 
-                split = tighter!;
-                retainBudget = tighterRetainBudget;
+                    split = tighter!;
+                    retainBudget = tighterRetainBudget;
+                }
             }
         }
 

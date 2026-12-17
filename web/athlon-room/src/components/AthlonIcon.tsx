@@ -3,7 +3,7 @@ interface AthlonIconProps {
   alt?: string;
 }
 
-export function AthlonIcon({ className = "h-10 w-10", alt = "Athlon" }: AthlonIconProps) {
+export function AthlonIcon({ className = "h-10 w-10", alt = "Lingshu" }: AthlonIconProps) {
   return (
     <img
       src="/athlon-icon.svg"

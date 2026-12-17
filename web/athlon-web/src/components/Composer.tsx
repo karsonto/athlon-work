@@ -242,7 +242,7 @@ export function Composer({
               onSend();
             }
           }}
-          placeholder="给 Athlon 发消息，Enter 发送，Shift + Enter 换行"
+          placeholder="给灵枢发消息，Enter 发送，Shift + Enter 换行"
           className="block w-full resize-none bg-transparent px-2 py-1 text-[15px] leading-7 text-fg outline-none placeholder:text-fg-subtle"
         />
 

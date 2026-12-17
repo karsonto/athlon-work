@@ -26,7 +26,7 @@ public sealed class RoomPhase2Tests
     {
         var ids = RoomMentionResolver.Resolve(
             "@Athlon 帮忙",
-            [(RoomAgentIds.SenderId, "Athlon"), ("h1", "Alice")]);
+            [(RoomAgentIds.SenderId, "Lingshu"), ("h1", "Alice")]);
         Assert.Empty(ids);
     }
 

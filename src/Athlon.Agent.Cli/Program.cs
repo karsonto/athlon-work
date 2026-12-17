@@ -14,14 +14,14 @@ public static class Program
         var endpoint = CliEndpointFile.TryGetLive(CliPaths.DefaultRootPath);
         if (endpoint is null)
         {
-            Console.Error.WriteLine("Athlon Agent is not running. 请先打开 Athlon Agent。");
+            Console.Error.WriteLine("Lingshu Agent is not running. 请先打开灵枢。");
             return 1;
         }
 
         using var client = new CliAgentClient(endpoint, options.Yes);
         if (!await client.HealthAsync().ConfigureAwait(false))
         {
-            Console.Error.WriteLine("Athlon Agent is not running. 请先打开 Athlon Agent。");
+            Console.Error.WriteLine("Lingshu Agent is not running. 请先打开灵枢。");
             return 1;
         }
 

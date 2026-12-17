@@ -88,7 +88,7 @@ internal sealed class CliRepl(CliAgentClient client, string cwd, string? session
     private void PrintBanner()
     {
         var shortId = string.IsNullOrWhiteSpace(_sessionId) ? "new" : _sessionId[..Math.Min(8, _sessionId.Length)];
-        Console.WriteLine($"Athlon CLI  ·  session {shortId}  ·  {cwd}");
+        Console.WriteLine($"Lingshu CLI  ·  session {shortId}  ·  {cwd}");
         Console.WriteLine("(/exit 退出  ·  /new 新对话  ·  Ctrl+C 停止本轮  ·  Ctrl+D 退出)");
         Console.WriteLine();
     }

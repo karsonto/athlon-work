@@ -136,7 +136,7 @@ public sealed class RoomAgentProfileStore
             Name = "Room Agent",
             Description = "LAN team room agent",
             AgentMd =
-                "You are Athlon in a shared LAN team room. Reply concisely like a teammate. "
+                "You are Lingshu in a shared LAN team room. Reply concisely like a teammate. "
                 + "When the user asks you to create or edit a file and share it with the room, "
                 + "edit it in the workspace then call room_share_file with the file path.",
             ToolAllowList = CatalogTools.Where(t => t != ToolNames.RoomShareFile).Take(5).Append(ToolNames.RoomShareFile).ToList(),

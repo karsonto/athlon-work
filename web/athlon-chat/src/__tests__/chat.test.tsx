@@ -218,7 +218,7 @@ describe("MarkdownContent", () => {
     const md = [
       "## 标题",
       "",
-      "这是 **Athlon Agent**，参考 [文档](https://example.com)。",
+      "这是 **Lingshu Agent**，参考 [文档](https://example.com)。",
       "",
       "| Col1 | Col2 |",
       "| --- | --- |",
@@ -232,7 +232,7 @@ describe("MarkdownContent", () => {
     render(<MarkdownContent content={md} streaming={true} />);
 
     expect(screen.getByRole("heading", { level: 2, name: "标题" })).toBeInTheDocument();
-    expect(screen.getByText("Athlon Agent").tagName).toBe("STRONG");
+    expect(screen.getByText("Lingshu Agent").tagName).toBe("STRONG");
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByText("ts")).toBeInTheDocument();
 

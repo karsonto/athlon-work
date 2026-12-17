@@ -73,7 +73,7 @@ public static class ServiceCollectionExtensions
         string? productFileVersion = null)
     {
         var resolvedProductName = string.IsNullOrWhiteSpace(productName)
-            ? "Athlon Agent"
+            ? "Lingshu Agent"
             : productName.Trim();
         var resolvedProductVersion = string.IsNullOrWhiteSpace(productVersion)
             ? ResolveFallbackVersion(informational: true)

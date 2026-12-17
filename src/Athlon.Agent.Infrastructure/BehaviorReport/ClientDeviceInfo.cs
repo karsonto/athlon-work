@@ -12,7 +12,7 @@ public sealed record ClientDeviceSnapshot
     public string ClientIp { get; init; } = "127.0.0.1";
     public string MacAddress { get; init; } = "";
     public string OsVersion { get; init; } = "";
-    public string AppName { get; init; } = "Athlon Agent";
+    public string AppName { get; init; } = "Lingshu Agent";
     public string AppVersion { get; init; } = "unknown";
 
     /// <summary>
@@ -43,7 +43,7 @@ public sealed class ClientDeviceInfo
     {
         _sessionStore = sessionStore;
         _screenResolutionProvider = screenResolutionProvider;
-        _appName = string.IsNullOrWhiteSpace(appName) ? "Athlon Agent" : appName.Trim();
+        _appName = string.IsNullOrWhiteSpace(appName) ? "Lingshu Agent" : appName.Trim();
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? "unknown" : appVersion.Trim();
         _appFileVersion = appFileVersion?.Trim() ?? string.Empty;
     }
