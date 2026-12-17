@@ -58,14 +58,33 @@ public sealed class MermaidFenceContractTests
                 continue;
             }
 
+            // Prefer the renderer that owns the figure markup; bridge.ts only declares mermaidBase
+            // and would otherwise win on Windows path order.
+            string? mermaidBaseOnly = null;
             foreach (var file in Directory.EnumerateFiles(chatSrc, "*.ts*", SearchOption.AllDirectories))
             {
                 var text = File.ReadAllText(file);
-                if (text.Contains("mermaid-figure", StringComparison.Ordinal)
-                    || text.Contains("mermaidBase", StringComparison.Ordinal))
+                var hasFigure = text.Contains("mermaid-figure", StringComparison.Ordinal);
+                var hasBase = text.Contains("mermaidBase", StringComparison.Ordinal);
+                if (hasFigure && hasBase)
                 {
                     return text;
                 }
+
+                if (hasFigure)
+                {
+                    return text;
+                }
+
+                if (hasBase)
+                {
+                    mermaidBaseOnly ??= text;
+                }
+            }
+
+            if (mermaidBaseOnly is not null)
+            {
+                return mermaidBaseOnly;
             }
         }
 

@@ -90,8 +90,8 @@ public sealed class ToolSurfaceConsistencyTests
                 Assert.Contains(name, registered);
             }
 
-            // room_share_file is App-layer only (explicit exception).
-            Assert.DoesNotContain(ToolNames.RoomShareFile, registered);
+            // room_share_file lives in Infrastructure (RoomShareFileTool) for room @agent turns.
+            Assert.Contains(ToolNames.RoomShareFile, registered);
         }
         finally
         {
