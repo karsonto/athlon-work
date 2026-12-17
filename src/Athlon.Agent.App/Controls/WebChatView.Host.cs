@@ -70,6 +70,8 @@ public partial class WebChatView
             ChatWebView.CoreWebView2.Settings.IsScriptEnabled = true;
             ChatWebView.CoreWebView2.Settings.IsWebMessageEnabled = true;
             ChatWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            // Shell is an app surface, not a browser page — F5 / Ctrl+R would wipe React state.
+            ChatWebView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
             ChatWebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             ChatWebView.CoreWebView2.NavigationStarting += OnNavigationStarting;
             ChatWebView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
