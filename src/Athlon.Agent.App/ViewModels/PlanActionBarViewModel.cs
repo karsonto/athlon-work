@@ -161,10 +161,17 @@ public sealed partial class PlanActionBarViewModel : ObservableObject
             _ = HydrateActiveRunAsync(sessionId);
         }
         ApplyComposerHint(run);
-        // Composer no longer hosts Build — only the timeline plan card does.
-        IsVisible = false;
+        // Build stays on the timeline card. The composer bar only appears while revising so
+        // Cancel Revise (and Escape) remain reachable.
+        IsVisible = IsRevising;
         ShowBuild = run is not null && run.Phase == PlanPhase.AwaitConfirm;
-        if (!ShowBuild)
+        if (IsRevising)
+        {
+            PhaseLabel = _loc["Plan_ReviseComposerHint"];
+            Summary = string.Empty;
+            TodosSummary = string.Empty;
+        }
+        else if (!ShowBuild)
         {
             PhaseLabel = string.Empty;
             Summary = string.Empty;
@@ -242,7 +249,26 @@ public sealed partial class PlanActionBarViewModel : ObservableObject
     /// user can type the change; sending it routes through the existing Revise continuation
     /// (see <c>ChatPageViewModel</c>'s AwaitConfirm handling), which is why no turn starts here.
     /// </summary>
-    public bool IsRevising { get; private set; }
+    public bool IsRevising
+    {
+        get;
+        private set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            OnPropertyChanged();
+            // Keep the cancel-revise bar in sync without waiting for the next RefreshFromActiveRun.
+            IsVisible = value;
+            if (value)
+            {
+                PhaseLabel = _loc["Plan_ReviseComposerHint"];
+            }
+        }
+    }
 
     /// <summary>
     /// Enters revision mode for the displayed session's plan: focuses the composer and shows the
@@ -367,15 +393,21 @@ public sealed partial class PlanActionBarViewModel : ObservableObject
     {
         // AwaitConfirm: show/update the plan-ready card (Build enabled).
         // Done: refresh the same card with Build disabled after the user builds.
-        if (run is null
-            || run.Phase is not (PlanPhase.AwaitConfirm or PlanPhase.Done))
+        // Draft / AwaitClarify with existing content: keep the card visible (actions locked)
+        // so a revision turn does not make the plan disappear.
+        if (run is null || !ShouldShowPlanCard(run))
         {
             return;
         }
 
         var dispatcher = Application.Current?.Dispatcher;
         var built = run.Phase == PlanPhase.Done;
-        var key = (built ? "built:" : "ready:") + run.Id + ":" + run.UpdatedAt.ToUnixTimeMilliseconds();
+        var key = (built ? "built:" : "ready:")
+            + run.Id
+            + ":"
+            + run.Phase
+            + ":"
+            + run.UpdatedAt.ToUnixTimeMilliseconds();
         if (string.Equals(key, _lastTimelineKey, StringComparison.Ordinal))
         {
             return;
@@ -390,4 +422,9 @@ public sealed partial class PlanActionBarViewModel : ObservableObject
 
         _onPlanTimeline?.Invoke(run);
     }
+
+    internal static bool ShouldShowPlanCard(PlanRun run) =>
+        run.Phase is PlanPhase.AwaitConfirm or PlanPhase.Done
+        || (run.HasPlanContent
+            && run.Phase is PlanPhase.Draft or PlanPhase.AwaitClarify);
 }

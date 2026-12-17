@@ -128,6 +128,12 @@ public sealed class PlanSurfaceCoordinator
     public bool CancelPlanRevise() => _getPlanBar!().CancelReviseMode();
 
     /// <summary>
+    /// Stops plan auto-continuation for <paramref name="sessionId"/>. Safe when auto-continue is
+    /// disabled; still marks the tracker so a later re-enable cannot resume after Stop.
+    /// </summary>
+    public void StopPlanContinuation(string sessionId) => _planContinuationTracker.Stop(sessionId);
+
+    /// <summary>
     /// Re-emits the plan card for the displayed session. A plan card is not backed by the
     /// transcript, so the timeline cannot restore it on its own; this is the single refresh path
     /// that keeps it pinned to the run's <see cref="TimelineOrderPolicy.Plan"/> slot.
@@ -136,7 +142,9 @@ public sealed class PlanSurfaceCoordinator
     {
         var run = _getPlanBar!().GetActiveRun();
         var activeUi = _getActiveUi!();
-        if (run is { Phase: PlanPhase.AwaitConfirm or PlanPhase.Done })
+        // Keep the card during revise/clarify of an existing plan; only clear when there is
+        // nothing left to show (explore with no publish yet, or after Build consumed the run).
+        if (run is not null && PlanActionBarViewModel.ShouldShowPlanCard(run))
         {
             activeUi.ShowPlanReady(run);
         }

@@ -752,6 +752,7 @@ export function ComposerDock({
               valueVersion={state.composerTextVersion}
               placeholder={state.placeholder || "Ask anything — @ for files, / for commands"}
               isEmptyLayout={isEmpty}
+              isPlanRevising={Boolean(state.planBar.isRevising)}
               onChange={(text) => composerStore.setLocalText(text)}
               onSubmit={handleSubmit}
               onFilesDrop={handleDropFiles}

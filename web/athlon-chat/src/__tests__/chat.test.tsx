@@ -569,13 +569,33 @@ describe("ToolCallCard & PlanReadyCard", () => {
       runId: "r1",
       title: "Refactor Plan",
       markdown: "- Step 1",
+      canAct: true,
+      todos: [{ id: "t1", content: "Wire composer" }],
     };
     render(<PlanReadyCard entry={entry} themeVersion={0} />);
+    expect(screen.getByText("Wire composer")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Build" }));
     expect(window.chrome?.webview?.postMessage).toHaveBeenCalledWith({
       type: "planBuild",
       runId: "r1",
     });
+  });
+
+  it("hides Build/Revise when built", () => {
+    const entry: PlanReadyEntry = {
+      kind: "planReady",
+      key: "plan:r2",
+      seq: 3,
+      runId: "r2",
+      title: "Done Plan",
+      markdown: "- Done",
+      built: true,
+      canAct: false,
+    };
+    render(<PlanReadyCard entry={entry} themeVersion={0} />);
+    expect(screen.getByText("Built")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Build" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revise" })).toBeNull();
   });
 
   it("posts reviewFiles with entryId for Review and file rows", () => {

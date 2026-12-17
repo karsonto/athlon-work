@@ -932,6 +932,9 @@
   <data name="Plan_TodosHeading" xml:space="preserve">
     <value>待办</value>
   </data>
+  <data name="Plan_BuiltBadge" xml:space="preserve">
+    <value>已构建</value>
+  </data>
   <data name="Plan_OpenInEditor" xml:space="preserve">
     <value>在编辑器打开</value>
   </data>

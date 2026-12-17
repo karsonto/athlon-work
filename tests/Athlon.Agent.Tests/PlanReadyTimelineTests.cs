@@ -112,8 +112,48 @@ public sealed class PlanReadyTimelineTests
         Assert.Equal(TimelineOrderPolicy.Plan(2), root.GetProperty("seq").GetInt64());
         Assert.Equal("# Ship it", root.GetProperty("markdown").GetString());
         Assert.False(root.GetProperty("built").GetBoolean());
+        Assert.True(root.GetProperty("canAct").GetBoolean());
+        Assert.Equal(JsonValueKind.Array, root.GetProperty("todos").ValueKind);
         // The plan is memory-only, so no on-disk path is advertised to the UI.
         Assert.False(root.TryGetProperty("planPath", out _));
+    }
+
+    [Fact]
+    public void SerializePlanReady_LocksActions_OutsideAwaitConfirm()
+    {
+        var run = BuildRun();
+        run.Phase = PlanPhase.Draft;
+        run.Status = PlanRunStatuses.Draft;
+        run.IsRevisionTurn = true;
+
+        var json = ChatEventSerializer.SerializePlanReady(run, TimelineOrderPolicy.Plan(2));
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+
+        Assert.False(root.GetProperty("built").GetBoolean());
+        Assert.False(root.GetProperty("canAct").GetBoolean());
+    }
+
+    [Fact]
+    public void SerializePlanReady_IncludesTodos_AndBuiltWhenDone()
+    {
+        var run = BuildRun();
+        run.Todos =
+        [
+            new PlanTodoItem { Id = "step-1", Content = "Wire the UI" },
+            new PlanTodoItem { Id = "step-2", Content = "Add tests" }
+        ];
+        run.Phase = PlanPhase.Done;
+        run.Status = PlanRunStatuses.Approved;
+
+        var json = ChatEventSerializer.SerializePlanReady(run);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+
+        Assert.True(root.GetProperty("built").GetBoolean());
+        Assert.False(root.GetProperty("canAct").GetBoolean());
+        Assert.Equal(2, root.GetProperty("todos").GetArrayLength());
+        Assert.Equal("Wire the UI", root.GetProperty("todos")[0].GetProperty("content").GetString());
     }
 
     [Fact]

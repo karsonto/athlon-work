@@ -199,6 +199,8 @@ public sealed class ChatHtmlBuilder
             ["clarifyAnswerNotes"] = Strings.Get("Chat_ClarifyAnswerNotes"),
             ["clarifyAnswerUnanswered"] = Strings.Get("Chat_ClarifyAnswerUnanswered"),
             ["planReadyTitle"] = Strings.Get("Plan_ReadyCardTitle"),
+            ["planTodosHeading"] = Strings.Get("Plan_TodosHeading"),
+            ["planBuilt"] = Strings.Get("Plan_BuiltBadge"),
             ["planBuild"] = Strings.Get("Harness_PlanBuild"),
             ["planRevise"] = Strings.Get("Harness_PlanRevise"),
             ["teamsTraceOpen"] = Strings.Get("Teams_TraceBubbleLabel"),

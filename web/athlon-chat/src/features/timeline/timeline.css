@@ -1286,6 +1286,58 @@
   flex-direction: column;
   gap: 12px;
 }
+.plan-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.plan-card-header .plan-card-title {
+  flex: 1;
+  min-width: 0;
+}
+.plan-built-badge {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-success);
+  background: var(--c-success-soft);
+}
+.plan-ready-overview {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--c-muted);
+}
+.plan-todos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.plan-todos-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.plan-todos-list {
+  margin: 0;
+  padding: 0 0 0 1.1em;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-todo-item {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--assistant-text);
+}
+.plan-ready-card.is-locked .plan-card-actions {
+  display: none;
+}
 .plan-card-title {
   font-size: 14px;
   font-weight: 600;

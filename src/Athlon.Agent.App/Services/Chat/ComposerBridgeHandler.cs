@@ -832,13 +832,14 @@ public sealed class ComposerBridgeHandler : IDisposable
             },
             planBar = new
             {
-                visible = planBar.IsVisible,
+                // Visible only while revising — hosts Cancel Revise; Build stays on the timeline card.
+                visible = planBar.IsVisible || planBar.IsRevising,
                 title = planBar.PhaseLabel,
                 statusText = string.IsNullOrWhiteSpace(planBar.TodosSummary)
                     ? planBar.Summary
                     : $"{planBar.Summary} ({planBar.TodosSummary})",
-                canBuild = planBar.ShowBuild,
-                canRevise = true,
+                canBuild = false,
+                canRevise = false,
                 isRevising = planBar.IsRevising
             },
             questionBar = new

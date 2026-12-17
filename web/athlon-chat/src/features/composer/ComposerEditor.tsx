@@ -34,6 +34,8 @@ export interface ComposerEditorProps {
   placeholder: string;
   isEmptyLayout: boolean;
   disabled?: boolean;
+  /** When true, Escape cancels plan revise mode via composer.planAction. */
+  isPlanRevising?: boolean;
   onChange: (text: string) => void;
   onSubmit: (text: string) => void;
   onFilesDrop: (files: File[]) => void;
@@ -123,6 +125,7 @@ export function ComposerEditor({
   placeholder,
   isEmptyLayout,
   disabled,
+  isPlanRevising = false,
   onChange,
   onSubmit,
   onFilesDrop,
@@ -380,6 +383,12 @@ export function ComposerEditor({
         void ipcClient.invoke("composer.closeCompletion").catch(() => {});
         return;
       }
+    }
+
+    if (e.key === "Escape" && isPlanRevising) {
+      e.preventDefault();
+      void ipcClient.invoke("composer.planAction", { action: "cancelRevise" }).catch(() => {});
+      return;
     }
 
     if (e.key === "Enter" && !e.shiftKey) {

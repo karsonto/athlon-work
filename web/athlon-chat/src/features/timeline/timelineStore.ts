@@ -765,6 +765,16 @@ class TimelineStore {
           title: event.title || "",
           markdown: resolveEventMarkdown(event),
           filePath: event.filePath,
+          overview: event.overview || undefined,
+          todos: Array.isArray(event.todos)
+            ? event.todos
+                .filter((t): t is { id: string; content: string } =>
+                  Boolean(t && typeof t.id === "string" && typeof t.content === "string")
+                )
+                .map((t) => ({ id: t.id, content: t.content }))
+            : undefined,
+          built: Boolean(event.built),
+          canAct: event.canAct !== false && !event.built,
         };
         this.entriesMap.set(key, entry);
         this.markDirty(true);

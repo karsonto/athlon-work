@@ -106,6 +106,9 @@ export interface AguiEvent {
   runId?: string;
   overview?: string;
   filePath?: string;
+  todos?: PlanTodoItem[];
+  built?: boolean;
+  canAct?: boolean;
 }
 
 export interface HostWebMessageCommand {
@@ -230,6 +233,11 @@ export interface PlanClarifyEntry {
   notes?: string;
 }
 
+export interface PlanTodoItem {
+  id: string;
+  content: string;
+}
+
 export interface PlanReadyEntry {
   kind: "planReady";
   key: string;
@@ -238,6 +246,12 @@ export interface PlanReadyEntry {
   title: string;
   markdown: string;
   filePath?: string;
+  overview?: string;
+  todos?: PlanTodoItem[];
+  /** True after Build consumed the plan (actions should be hidden). */
+  built?: boolean;
+  /** True only while the run is awaiting Build/Revise confirmation. */
+  canAct?: boolean;
 }
 
 export interface OverflowNoticeEntry {

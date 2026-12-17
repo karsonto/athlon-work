@@ -134,33 +134,58 @@ export const PlanReadyCard = memo(function PlanReadyCard({
   entry: PlanReadyEntry;
   themeVersion: number;
 }) {
+  const todos = entry.todos?.filter((t) => t.content.trim().length > 0) ?? [];
+  const canAct = Boolean(entry.canAct) && !entry.built;
+
   return (
     <div className="message-row assistant plan-row">
-      <div className="plan-ready-card" data-run-id={entry.runId}>
-        <div className="plan-card-title">
-          {entry.title || t("planReadyTitle", "Plan Ready")}
+      <div
+        className={`plan-ready-card${entry.built ? " is-built" : ""}${canAct ? "" : " is-locked"}`}
+        data-run-id={entry.runId}
+      >
+        <div className="plan-card-header">
+          <div className="plan-card-title">
+            {entry.title || t("planReadyTitle", "Plan Ready")}
+          </div>
+          {entry.built ? (
+            <span className="plan-built-badge">{t("planBuilt", "Built")}</span>
+          ) : null}
         </div>
         <MarkdownContent
           content={entry.markdown}
           themeVersion={themeVersion}
           className="plan-ready-body"
         />
-        <div className="plan-card-actions">
-          <button
-            type="button"
-            className="plan-btn secondary"
-            onClick={() => postToHost({ type: "planRevise", runId: entry.runId })}
-          >
-            {t("planRevise", "Revise")}
-          </button>
-          <button
-            type="button"
-            className="plan-btn primary"
-            onClick={() => postToHost({ type: "planBuild", runId: entry.runId })}
-          >
-            {t("planBuild", "Build")}
-          </button>
-        </div>
+        {todos.length > 0 ? (
+          <div className="plan-todos">
+            <div className="plan-todos-heading">{t("planTodosHeading", "Todos")}</div>
+            <ul className="plan-todos-list">
+              {todos.map((todo) => (
+                <li key={todo.id || todo.content} className="plan-todo-item">
+                  {todo.content}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {canAct ? (
+          <div className="plan-card-actions">
+            <button
+              type="button"
+              className="plan-btn secondary"
+              onClick={() => postToHost({ type: "planRevise", runId: entry.runId })}
+            >
+              {t("planRevise", "Revise")}
+            </button>
+            <button
+              type="button"
+              className="plan-btn primary"
+              onClick={() => postToHost({ type: "planBuild", runId: entry.runId })}
+            >
+              {t("planBuild", "Build")}
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

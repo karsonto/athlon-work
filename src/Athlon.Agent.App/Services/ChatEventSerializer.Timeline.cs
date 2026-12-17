@@ -308,7 +308,9 @@ internal static partial class ChatEventSerializer
             html = MarkdownHtmlRenderer.ToHtmlFragment(run.PlanMarkdown),
             todos = run.Todos.Select(t => new { id = t.Id, content = t.Content }).ToList(),
             built = run.Phase == PlanPhase.Done
-                || string.Equals(run.Status, PlanRunStatuses.Approved, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(run.Status, PlanRunStatuses.Approved, StringComparison.OrdinalIgnoreCase),
+            // Build/Revise only while waiting for confirmation; keep the card during revise/clarify.
+            canAct = run.Phase == PlanPhase.AwaitConfirm
         });
 
     /// <summary>

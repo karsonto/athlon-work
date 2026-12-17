@@ -40,6 +40,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
     private Func<bool>? _tryCancelCompaction;
     private Func<bool>? _tryCancelTeamRun;
     private Func<bool>? _isTeamBusy;
+    private Action<string>? _stopPlanContinuation;
     private Func<ComposerSlashCommandContext>? _createSlashCommandContext;
     private Func<Task>? _ensureSessionReady;
     private Func<string, Task<bool>>? _trySubmitTeamsGoalAsync;
@@ -93,7 +94,8 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         Func<Task> ensureSessionReady,
         Func<string, Task<bool>>? trySubmitTeamsGoalAsync = null,
         Func<bool>? tryCancelTeamRun = null,
-        Func<bool>? isTeamBusy = null)
+        Func<bool>? isTeamBusy = null,
+        Action<string>? stopPlanContinuation = null)
     {
         _getDisplayedSessionId = getDisplayedSessionId;
         _getSession = getSession;
@@ -107,6 +109,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         _tryCancelCompaction = tryCancelCompaction;
         _tryCancelTeamRun = tryCancelTeamRun;
         _isTeamBusy = isTeamBusy;
+        _stopPlanContinuation = stopPlanContinuation;
         _createSlashCommandContext = createSlashCommandContext;
         _ensureSessionReady = ensureSessionReady;
         _trySubmitTeamsGoalAsync = trySubmitTeamsGoalAsync;
@@ -468,6 +471,9 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         }
 
         var sessionId = _getDisplayedSessionId!();
+        // Stop auto-continuation as well as the in-flight turn; otherwise TurnCompleted can
+        // schedule another plan round after the user pressed Stop.
+        _stopPlanContinuation?.Invoke(sessionId);
         _sessionTurns.TurnHost.Cancel(sessionId);
         _sessionTurns.QueuedTurnPresenter.Clear(sessionId);
         UpdateDisplayedBusyState();

@@ -519,20 +519,31 @@ describe("ComposerDock", () => {
       <ComposerDock
         state={makeState({
           selectedMode: "Plan",
-          planBar: { visible: true, title: "Plan ready", canBuild: true, canRevise: true },
+          planBar: {
+            visible: true,
+            title: "Describe the revision in the composer, then send",
+            isRevising: true,
+          },
           knowledgeCollections: [{ id: "k1", name: "Docs", selected: true }],
           queuedTurns: [{ queueId: "q1", text: "next prompt", imageCount: 0, images: [] }],
         })}
       />
     );
 
-    expect(screen.getByText("Plan ready")).toBeInTheDocument();
+    expect(
+      screen.getByText("Describe the revision in the composer, then send")
+    ).toBeInTheDocument();
     expect(screen.getByText("Docs")).toBeInTheDocument();
     expect(screen.getByText("next prompt")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Build" }));
+    // Build lives on the timeline plan card; the composer bar only hosts Cancel Revise.
+    expect(screen.queryByRole("button", { name: "Build" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Revise" }));
     expect(postMock).toHaveBeenCalledWith(
-      expect.objectContaining({ method: "composer.planAction", params: { action: "build" } })
+      expect.objectContaining({
+        method: "composer.planAction",
+        params: { action: "cancelRevise" },
+      })
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Plan/i }));
