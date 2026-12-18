@@ -92,7 +92,7 @@ public sealed class CuaTool(
             "findApps" => await FindAppsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getApp" => await GetAppAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "listWindows" => await ListWindowsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "getWindow" => GetWindow(parameters, session),
+            "getWindow" => await GetWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "activate" => await ActivateWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
@@ -286,9 +286,12 @@ public sealed class CuaTool(
         }));
     }
 
-    private static ToolResult GetWindow(JsonElement? parameters, CuaSessionHandles session)
+    private async Task<ToolResult> GetWindowAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
     {
-        var window = ResolveWindow(parameters, session);
+        var window = await ResolveWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false);
         if (window is null)
         {
             return ToolResult.Failure("Computer Use failed", MissingParameter("window"));
@@ -296,7 +299,14 @@ public sealed class CuaTool(
 
         return ToolResult.Success(
             "Window",
-            JsonSerializer.Serialize(new { windowId = window.Id, title = window.Title, processName = window.ProcessName }));
+            JsonSerializer.Serialize(new
+            {
+                windowId = window.Id,
+                title = window.Title,
+                processName = window.ProcessName,
+                hwnd = window.Hwnd,
+                processId = window.ProcessId
+            }));
     }
 
     private static CuaAppHandle? ResolveApp(JsonElement? parameters, CuaSessionHandles session)
@@ -327,6 +337,35 @@ public sealed class CuaTool(
 
         return ResolveApp(parameters, session) is { } app ? session.GetOrAddWindow(app) : null;
     }
+
+    /// <summary>
+    /// Resolves the window a call targets: a session window id, an app handle/selector, or a raw
+    /// hwnd. The hwnd path has to ask the helper for titles — a handle alone cannot name a window,
+    /// and an unnamed window cannot become an observation target.
+    /// </summary>
+    private async Task<CuaWindowHandle?> ResolveWindowAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (ResolveWindow(parameters, session) is { } resolved)
+        {
+            return resolved;
+        }
+
+        if (ParamHwnd(parameters) is not { } hwnd)
+        {
+            return null;
+        }
+
+        return FindWindowByHwnd(session, hwnd)
+            ?? (await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false)
+                ? FindWindowByHwnd(session, hwnd)
+                : null);
+    }
+
+    private static CuaWindowHandle? FindWindowByHwnd(CuaSessionHandles session, long hwnd) =>
+        session.Windows.FirstOrDefault(window => window.Hwnd == hwnd);
 
     // --- observation ------------------------------------------------------------------------
 
@@ -446,13 +485,46 @@ public sealed class CuaTool(
         }
     }
 
+    /// <summary>
+    /// Reads one helper payload property regardless of casing.
+    ///
+    /// The helper writes camelCase, but a helper binary that outlived a host update still writes
+    /// PascalCase, and quietly folding that into "0" is what emptied the window handle table once
+    /// already. Case-insensitive here means an older helper degrades to working, not to nothing.
+    /// </summary>
+    private static bool TryReadProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            value = default;
+            return false;
+        }
+
+        if (element.TryGetProperty(name, out value))
+        {
+            return true;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
     private static string? ReadString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        TryReadProperty(element, name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
 
     private static long ReadInt64(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value)
+        TryReadProperty(element, name, out var value)
         && value.ValueKind == JsonValueKind.Number
         && value.TryGetInt64(out var parsed)
             ? parsed
@@ -494,9 +566,57 @@ public sealed class CuaTool(
         var outcome = await helper
             .CallAsync("activateWindow", new { hwnd }, TimeSpan.FromSeconds(10), cancellationToken)
             .ConfigureAwait(false);
-        return outcome.Success
-            ? ToolResult.Success("Window activated", outcome.PayloadJson)
-            : ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+        if (!outcome.Success)
+        {
+            return ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+        }
+
+        // The helper answers with the window that actually ended up in front, not with the request.
+        // Echoing success for a refused activation is how a run ends up aiming clicks at a window
+        // that never came forward — the model has no way to tell the two apart.
+        if (!ReadActivation(outcome.PayloadJson, out var foregroundTitle))
+        {
+            return ToolResult.Failure(
+                "Computer Use failed",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.activate_refused",
+                    message = string.IsNullOrWhiteSpace(foregroundTitle)
+                        ? "Windows refused to bring that window to the foreground."
+                        : $"Windows kept '{foregroundTitle}' in the foreground.",
+                    hint = "Retry activate, or click the target window directly using coordinates from a fresh getState.",
+                    hwnd
+                }));
+        }
+
+        return ToolResult.Success("Window activated", outcome.PayloadJson);
+    }
+
+    private static bool ReadActivation(string payloadJson, out string? foregroundTitle)
+    {
+        foregroundTitle = null;
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (root.TryGetProperty("foreground", out var foreground)
+                && foreground.ValueKind == JsonValueKind.Object)
+            {
+                foregroundTitle = ReadString(foreground, "title");
+            }
+
+            return root.TryGetProperty("activated", out var activated)
+                && activated.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Translates a session window handle into its native handle; 0 when it has none yet.</summary>
@@ -548,16 +668,25 @@ public sealed class CuaTool(
         bool includeTree,
         CancellationToken cancellationToken)
     {
-        var app = ResolveApp(parameters, session);
-        var window = app is null ? null : session.GetOrAddWindow(app);
+        var window = await ResolveWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false);
+        var app = window is not null ? session.FindApp(window.AppId) : ResolveApp(parameters, session);
+
+        // Resolving to a window is what makes this a *targeted* observation: the capture crops to
+        // it and the pointer freshness gates stop demanding that the observed foreground never
+        // moves — which is exactly what a request that targets nothing cannot promise.
+        var title = string.IsNullOrWhiteSpace(window?.Title) ? app?.Title : window!.Title;
+        var processName = !string.IsNullOrWhiteSpace(window?.ProcessName)
+            ? window!.ProcessName
+            : app?.ProcessName;
+
         var observation = await host.ObserveAsync(
             new ComputerUseObserveRequest(
                 includeTree,
                 ParamInt(parameters, "maxDepth") ?? ComputerUse.DefaultMaxTreeDepth,
                 ParamInt(parameters, "maxElements") ?? ComputerUse.DefaultMaxNodes,
                 app?.MonitorIndex,
-                app?.Title,
-                string.IsNullOrWhiteSpace(app?.ProcessName) ? null : app!.ProcessName),
+                title,
+                string.IsNullOrWhiteSpace(processName) ? null : processName),
             cancellationToken).ConfigureAwait(false);
 
         var snapshot = session.SetSnapshot(
@@ -1027,6 +1156,43 @@ public sealed class CuaTool(
         };
     }
 
+    /// <summary>
+    /// Reads a native window handle from <c>hwnd</c>, or from <c>window</c> when the caller passed the
+    /// object form <c>{ "hwnd": 123 }</c> instead of a session window id.
+    ///
+    /// Accepting the raw handle matters: a caller that only has <c>listWindows</c> output in hand
+    /// should be able to observe and activate that window without first minting a session handle.
+    /// </summary>
+    private static long? ParamHwnd(JsonElement? parameters)
+    {
+        if (parameters is not { ValueKind: JsonValueKind.Object } element)
+        {
+            return null;
+        }
+
+        if (ReadHwnd(element, "hwnd") is { } direct)
+        {
+            return direct;
+        }
+
+        return element.TryGetProperty("window", out var window) ? ReadHwnd(window, "hwnd") : null;
+    }
+
+    private static long? ReadHwnd(JsonElement element, string name)
+    {
+        if (!TryReadProperty(element, name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out var number) && number != 0 => number,
+            JsonValueKind.String when long.TryParse(value.GetString(), out var parsed) && parsed != 0 => parsed,
+            _ => null
+        };
+    }
+
     private static List<string> ParamStringArray(JsonElement? parameters, string name)
     {
         var result = new List<string>();
@@ -1125,8 +1291,11 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           activate({ window? | hwnd? })                      -> brings that window to the foreground
 
         Observation
-          getState({ app?, window?, maxDepth?, maxElements? }) -> { snapshotId, ui_tree, desktop, image }
-          screenshot({ app?, window? })                        -> { snapshotId, image } + screenshot attachment
+          getState({ app?, window?, hwnd?, maxDepth?, maxElements? })
+                                                             -> { snapshotId, ui_tree, desktop, image }
+          screenshot({ app?, window?, hwnd? })                 -> { snapshotId, image } + screenshot attachment
+            Passing any of app/window/hwnd targets the capture at that window. Targets accept a
+            session handle (appHandle / windowId) or the raw hwnd from listWindows.
 
         Accessibility actions (elementId from the latest getState)
           invoke({ snapshot?, elementId })
@@ -1154,6 +1323,8 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
           - Prefer elementId over pixels when the target exists in the tree.
           - Use runCode when a task needs several steps in a row; it saves a round trip each.
+          - After activate, observe again: the observation made before it is stale by definition.
+          - Click into a window that is not in front only after activate reports activated=true.
           - Not available in this build: show, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
         """;
 }

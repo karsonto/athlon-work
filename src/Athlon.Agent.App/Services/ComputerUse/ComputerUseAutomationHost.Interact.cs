@@ -151,7 +151,9 @@ public sealed partial class ComputerUseAutomationHost
                     _latestFrame = null;
                     throw new ComputerUseException(
                         "stale_frame",
-                        "The foreground window changed since observation.");
+                        $"The foreground window changed since observation (observed "
+                        + $"'{DescribeWindow(frame.ForegroundProcessName, frame.ForegroundWindowHandle)}', now "
+                        + $"'{DescribeWindow(currentForeground.ProcessName, currentForeground.Handle)}').");
                 }
 
                 var x = 0;
@@ -564,6 +566,17 @@ public sealed partial class ComputerUseAutomationHost
                 request.Text),
             cancellationToken).ConfigureAwait(false);
         return outcome.Applied;
+    }
+
+    /// <summary>
+    /// Names the window a freshness failure is about: the process when the backend could read one,
+    /// the handle otherwise. A bare "the foreground window changed" told the model nothing it could
+    /// act on, so it retried the same click instead of re-observing.
+    /// </summary>
+    private static string DescribeWindow(string? processName, nint handle)
+    {
+        var id = $"0x{(long)handle:X}";
+        return string.IsNullOrWhiteSpace(processName) ? id : $"{processName} ({id})";
     }
 
     private static void EnsureImagePointInFrame(

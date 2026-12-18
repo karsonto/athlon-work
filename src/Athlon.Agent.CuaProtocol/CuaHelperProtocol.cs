@@ -96,9 +96,20 @@ public sealed record CuaHelperInbound(
 /// </summary>
 public static class CuaHelperProtocol
 {
+    /// <summary>
+    /// Payloads are handed to the model verbatim and parsed by the host, so both ends must agree on
+    /// one casing.
+    ///
+    /// Records such as <c>WindowsDesktop.WindowInfo</c> used to cross the wire as
+    /// <c>Hwnd</c>/<c>Title</c>/<c>ProcessName</c> while the host read <c>hwnd</c>/<c>title</c>. Every
+    /// window was therefore dropped on arrival, the session's handle table stayed empty, and
+    /// <c>getApp</c>/<c>findApps</c> answered "no visible window matches" for windows <c>listWindows</c>
+    /// had just reported.
+    /// </summary>
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
     public static string Call(string id, string method, object? parameters = null) =>

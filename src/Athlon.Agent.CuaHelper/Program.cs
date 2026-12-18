@@ -126,7 +126,10 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                     && hwndElement.TryGetInt64(out var parsedHwnd)
                         ? parsedHwnd
                         : 0;
-                Send(CuaHelperProtocol.Result(callId, new { activated = WindowsDesktop.ActivateWindow(hwnd) }));
+                // Report the foreground window that actually won, not the one we asked for. The host
+                // turns this into a failure when Windows refused, so the model stops acting on a
+                // window that is still behind.
+                Send(CuaHelperProtocol.Result(callId, WindowsDesktop.ActivateWindow(hwnd)));
                 break;
 
             case CuaHelperMethods.CaptureUiTree:

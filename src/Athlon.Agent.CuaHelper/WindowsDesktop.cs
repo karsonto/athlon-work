@@ -26,6 +26,13 @@ internal static class WindowsDesktop
         bool IsVisible);
 
     /// <summary>
+    /// Outcome of an activation attempt. <paramref name="ForegroundTitle"/> is the window that really
+    /// holds the foreground afterwards, so the host can tell the model the truth instead of echoing
+    /// back the request.
+    /// </summary>
+    public sealed record ActivationResult(bool Activated, long ForegroundHwnd, string ForegroundTitle);
+
+    /// <summary>
     /// Enumerates top-level windows.
     ///
     /// <paramref name="includeMinimized"/> also returns windows that are hidden or minimized to the
@@ -88,13 +95,21 @@ internal static class WindowsDesktop
         return results;
     }
 
-    /// <summary>Brings a window to the foreground. Returns false when Windows refuses the request.</summary>
-    public static bool ActivateWindow(long hwnd)
+    /// <summary>
+    /// Brings a window to the foreground and reports what actually ended up in front.
+    ///
+    /// <c>SetForegroundWindow</c> only honours the process that already owns the foreground; the
+    /// helper is a separate process, so a plain call usually "succeeds" by returning false while the
+    /// old window keeps focus — which is how a run ends up clicking into the agent's own chat. The
+    /// fallback borrows the foreground thread's input queue (what Alt+Tab does internally), then
+    /// verifies. Callers must treat a false <c>Activated</c> as a failed step, not as a warning.
+    /// </summary>
+    public static ActivationResult ActivateWindow(long hwnd)
     {
         var handle = new IntPtr(hwnd);
         if (handle == IntPtr.Zero || !IsWindow(handle))
         {
-            return false;
+            return Report(handle);
         }
 
         if (IsIconic(handle))
@@ -102,15 +117,64 @@ internal static class WindowsDesktop
             ShowWindow(handle, SwRestore);
         }
 
-        if (SetForegroundWindow(handle))
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            return true;
+            if (GetForegroundWindow() == handle)
+            {
+                return Report(handle);
+            }
+
+            SetForegroundWindow(handle);
+            if (GetForegroundWindow() == handle)
+            {
+                return Report(handle);
+            }
+
+            ForceForegroundWithAttachedInput(handle);
+            if (GetForegroundWindow() == handle)
+            {
+                return Report(handle);
+            }
+
+            // Some windows refuse until their message loop has pumped a frame after the restore.
+            Thread.Sleep(60);
         }
 
-        // Windows only honours SetForegroundWindow for the foreground process; the helper is a
-        // separate process, so fall back to a synthetic focus that still raises the window.
-        SendMessageTimeout(handle, 0x0007 /* WM_SETFOCUS */, IntPtr.Zero, IntPtr.Zero, 0, 200, out _);
-        return GetForegroundWindow() == handle;
+        return Report(handle);
+    }
+
+    private static void ForceForegroundWithAttachedInput(IntPtr handle)
+    {
+        var foreground = GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero
+            ? 0
+            : GetWindowThreadProcessId(foreground, out _);
+        var currentThread = GetCurrentThreadId();
+        var attached = foregroundThread != 0
+            && foregroundThread != currentThread
+            && AttachThreadInput(currentThread, foregroundThread, true);
+        try
+        {
+            BringWindowToTop(handle);
+            SetForegroundWindow(handle);
+            SetActiveWindow(handle);
+        }
+        finally
+        {
+            if (attached)
+            {
+                AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
+    }
+
+    private static ActivationResult Report(IntPtr handle)
+    {
+        var foreground = GetForegroundWindow();
+        return new ActivationResult(
+            foreground != IntPtr.Zero && foreground == handle,
+            foreground.ToInt64(),
+            foreground == IntPtr.Zero ? string.Empty : ReadTitle(foreground));
     }
 
     private static string ReadTitle(IntPtr hwnd)
@@ -196,13 +260,15 @@ internal static class WindowsDesktop
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SendMessageTimeout(
-        IntPtr hwnd,
-        uint message,
-        IntPtr wParam,
-        IntPtr lParam,
-        uint flags,
-        uint timeout,
-        out IntPtr result);
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachFlag);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetActiveWindow(IntPtr hwnd);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 }
