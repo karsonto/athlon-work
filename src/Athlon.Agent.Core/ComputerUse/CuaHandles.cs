@@ -20,7 +20,9 @@ public sealed record CuaWindowHandle(
     string AppId,
     string Title,
     string ProcessName,
-    int? MonitorIndex);
+    int? MonitorIndex,
+    long Hwnd = 0,
+    int ProcessId = 0);
 
 /// <summary>
 /// Observation snapshot for one app/window, mirroring dsh's <c>snapshotId</c>. Element ids from the
@@ -76,10 +78,15 @@ public sealed class CuaSessionHandles
 
     public CuaAppHandle? FindApp(string id) => _apps.GetValueOrDefault(id);
 
-    public CuaWindowHandle GetOrAddWindow(CuaAppHandle app)
+    public CuaWindowHandle GetOrAddWindow(CuaAppHandle app, long hwnd = 0, int processId = 0)
     {
         foreach (var existing in _windows.Values)
         {
+            if (hwnd != 0 && existing.Hwnd == hwnd)
+            {
+                return existing;
+            }
+
             if (string.Equals(existing.AppId, app.Id, StringComparison.Ordinal)
                 && string.Equals(existing.Title, app.Title, StringComparison.OrdinalIgnoreCase))
             {
@@ -87,7 +94,14 @@ public sealed class CuaSessionHandles
             }
         }
 
-        var handle = new CuaWindowHandle(NewId("win"), app.Id, app.Title, app.ProcessName, app.MonitorIndex);
+        var handle = new CuaWindowHandle(
+            NewId("win"),
+            app.Id,
+            app.Title,
+            app.ProcessName,
+            app.MonitorIndex,
+            hwnd,
+            processId);
         _windows[handle.Id] = handle;
         return handle;
     }

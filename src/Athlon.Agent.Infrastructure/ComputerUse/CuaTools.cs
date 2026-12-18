@@ -282,6 +282,7 @@ public sealed class CuaTool(
                     .ConfigureAwait(false);
                 if (outcome.Success)
                 {
+                    RegisterHelperWindows(outcome.PayloadJson, session);
                     return ToolResult.Success("Windows", outcome.PayloadJson);
                 }
             }
@@ -298,6 +299,59 @@ public sealed class CuaTool(
     /// Brings one window to the foreground. The hwnd comes from <c>listWindows</c>; handle ids stay
     /// session-local, so an identifier alone cannot reach the helper.
     /// </summary>
+    /// <summary>
+    /// Records the windows the helper reported so later calls can name them by handle. The handles
+    /// carry the real hwnd, which is what window-targeted work and activation need.
+    /// </summary>
+    private static void RegisterHelperWindows(string payloadJson, CuaSessionHandles session)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            if (!document.RootElement.TryGetProperty("windows", out var windows)
+                || windows.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+
+            foreach (var window in windows.EnumerateArray())
+            {
+                if (window.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var hwnd = ReadInt64(window, "hwnd");
+                if (hwnd == 0)
+                {
+                    continue;
+                }
+
+                var app = session.GetOrAddApp(
+                    ReadString(window, "title") ?? string.Empty,
+                    ReadString(window, "processName") ?? string.Empty,
+                    monitorIndex: null);
+                session.GetOrAddWindow(app, hwnd, (int)ReadInt64(window, "processId"));
+            }
+        }
+        catch (JsonException)
+        {
+            // A malformed helper payload must not fail the call; the raw payload is still returned.
+        }
+    }
+
+    private static string? ReadString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static long ReadInt64(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out var parsed)
+            ? parsed
+            : 0;
+
     private async Task<ToolResult> ActivateWindowAsync(
         JsonElement? parameters,
         CancellationToken cancellationToken)
