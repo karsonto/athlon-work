@@ -276,30 +276,43 @@ public sealed partial class ComputerUseAutomationHost
 
                 ct.ThrowIfCancellationRequested();
                 var inputStarted = ComputerUseTiming.Stamp();
-                if (useElementForTyping)
+                try
                 {
+                    if (useElementForTyping)
+                    {
+                        await inputService.ExecuteAsync(
+                            "click",
+                            x,
+                            y,
+                            null,
+                            null,
+                            null,
+                            null,
+                            0,
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+
                     await inputService.ExecuteAsync(
-                        "click",
+                        request.Action,
                         x,
                         y,
-                        null,
-                        null,
-                        null,
-                        null,
-                        0,
+                        endX,
+                        endY,
+                        request.Text,
+                        request.Key,
+                        request.ScrollDelta,
                         CancellationToken.None).ConfigureAwait(false);
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The frame was already burned and the desktop may be half-applied, so the caller
+                    // must re-observe instead of retrying against the frame it thought was current.
+                    throw new ComputerUseException(
+                        "cua.input_not_delivered",
+                        $"Input was not delivered: {ex.Message}",
+                        "The observation is void. Call cua with method=getState, then act on the new snapshot.");
+                }
 
-                await inputService.ExecuteAsync(
-                    request.Action,
-                    x,
-                    y,
-                    endX,
-                    endY,
-                    request.Text,
-                    request.Key,
-                    request.ScrollDelta,
-                    CancellationToken.None).ConfigureAwait(false);
                 phaseTimings.InputMs = ComputerUseTiming.ElapsedMs(inputStarted);
                 return await SettleAndCaptureAsync().ConfigureAwait(false);
 

@@ -25,7 +25,14 @@ internal static class WindowsDesktop
         bool IsForeground,
         bool IsVisible);
 
-    public static IReadOnlyList<WindowInfo> ListWindows(bool foregroundOnly)
+    /// <summary>
+    /// Enumerates top-level windows.
+    ///
+    /// <paramref name="includeMinimized"/> also returns windows that are hidden or minimized to the
+    /// tray. That matters because the client a user asks to "open" is often already running in
+    /// exactly that state, and filtering it out made it unreachable —— activation needs its hwnd.
+    /// </summary>
+    public static IReadOnlyList<WindowInfo> ListWindows(bool foregroundOnly, bool includeMinimized = false)
     {
         var foreground = GetForegroundWindow();
         var results = new List<WindowInfo>();
@@ -38,7 +45,8 @@ internal static class WindowsDesktop
             }
 
             var isVisible = IsWindowVisible(hwnd);
-            if (!isVisible)
+            var isMinimized = IsIconic(hwnd) || !isVisible;
+            if (isMinimized && !includeMinimized)
             {
                 return true;
             }

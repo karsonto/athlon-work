@@ -260,7 +260,11 @@ public sealed class ComputerUseWave1OptimizationTests
         using var document = JsonDocument.Parse(json);
         Assert.Equal("stale_frame", document.RootElement.GetProperty("code").GetString());
         Assert.Equal("Frame expired.", document.RootElement.GetProperty("message").GetString());
-        Assert.Equal("call computer_observe", document.RootElement.GetProperty("hint").GetString());
+        // The default hint names the tool that actually exists since P1 folded the three legacy
+        // computer-use tools into `cua`; "call computer_observe" pointed at a removed entry point.
+        Assert.Equal(
+            "Call cua with method=getState to observe the desktop again.",
+            document.RootElement.GetProperty("hint").GetString());
     }
 
     [Fact]

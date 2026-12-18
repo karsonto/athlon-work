@@ -19,6 +19,10 @@ var operationSequence = 0;
 var shutdown = false;
 var uiAutomation = new UiAutomationTree();
 
+// Calls run detached from the read loop, so their handles are tracked here to drain on exit.
+var inFlightGate = new object();
+var inFlight = new List<Task>();
+
 void Send(string line)
 {
     lock (writeGate)
@@ -64,6 +68,25 @@ while (!shutdown && Console.In.ReadLine() is { } line)
         continue;
     }
 
+    // Dispatch off the read loop. Prepare-gated methods wait for the host's ack, and that ack is
+    // another line on this same stdin stream — awaiting them here would deadlock the only reader
+    // and every pointer action would time out after the full ack wait.
+    lock (inFlightGate)
+    {
+        inFlight.Add(Task.Run(() => HandleCallAsync(inbound, callId)));
+    }
+}
+
+Task[] drain;
+lock (inFlightGate)
+{
+    drain = inFlight.ToArray();
+}
+
+await Task.WhenAll(drain).ConfigureAwait(false);
+
+async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
+{
     try
     {
         switch (inbound.Method)
@@ -88,9 +111,12 @@ while (!shutdown && Console.In.ReadLine() is { } line)
                 var foregroundOnly = inbound.Params.ValueKind == JsonValueKind.Object
                     && inbound.Params.TryGetProperty("foregroundOnly", out var foregroundFlag)
                     && foregroundFlag.ValueKind == JsonValueKind.True;
+                var includeMinimized = inbound.Params.ValueKind == JsonValueKind.Object
+                    && inbound.Params.TryGetProperty("includeMinimized", out var minimizedFlag)
+                    && minimizedFlag.ValueKind == JsonValueKind.True;
                 Send(CuaHelperProtocol.Result(callId, new
                 {
-                    windows = WindowsDesktop.ListWindows(foregroundOnly)
+                    windows = WindowsDesktop.ListWindows(foregroundOnly, includeMinimized)
                 }));
                 break;
 

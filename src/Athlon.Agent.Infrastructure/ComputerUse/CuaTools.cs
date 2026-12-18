@@ -89,11 +89,11 @@ public sealed class CuaTool(
         {
             "getCapabilities" => ToolResult.Success("Capabilities", CapabilitiesJson()),
             "listApps" => ToolResult.Success("Applications", SerializeApps(session)),
-            "findApps" => FindApps(parameters, session),
-            "getApp" => GetApp(parameters, session),
+            "findApps" => await FindAppsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "getApp" => await GetAppAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "listWindows" => await ListWindowsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getWindow" => GetWindow(parameters, session),
-            "activate" => await ActivateWindowAsync(parameters, cancellationToken).ConfigureAwait(false),
+            "activate" => await ActivateWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "invoke" => await ActAsync("click", parameters, session, cancellationToken).ConfigureAwait(false),
@@ -168,12 +168,23 @@ public sealed class CuaTool(
             {
                 code = "cua.unsupported_method",
                 message = $"`{method}` is not available in this build.",
-                hint = "Use getState, invoke, setValue, click, typeText, pressKey, scroll, or drag."
+                hint = "Call cua_get_api_reference for the supported method list, or use runCode to batch steps."
             }));
 
     // --- object selection -------------------------------------------------------------------
 
-    private static ToolResult FindApps(JsonElement? parameters, CuaSessionHandles session)
+    /// <summary>
+    /// Resolves an application by matching the live window list instead of minting a handle from the
+    /// query string.
+    ///
+    /// The previous version accepted any text and returned a handle, so <c>getApp</c> always
+    /// "succeeded" and the failure only surfaced later as a confusing <c>window_not_found</c> from
+    /// <c>getState</c>. Matching real windows keeps the error where the mistake is.
+    /// </summary>
+    private async Task<ToolResult> FindAppsAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
     {
         var query = ParamString(parameters, "query");
         if (string.IsNullOrWhiteSpace(query))
@@ -181,14 +192,20 @@ public sealed class CuaTool(
             return ToolResult.Failure("Computer Use failed", MissingParameter("query"));
         }
 
-        var app = session.GetOrAddApp(query.Trim(), string.Empty, null);
-        return ToolResult.Success("Applications found", JsonSerializer.Serialize(new[]
-        {
-            new { id = app.Id, displayName = app.Title }
-        }));
+        await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
+
+        var matches = session.Apps
+            .Where(app => MatchesWindowQuery(app.Title, app.ProcessName, query))
+            .Select(app => new { id = app.Id, displayName = app.Title, processName = app.ProcessName })
+            .ToArray();
+
+        return ToolResult.Success("Applications found", JsonSerializer.Serialize(matches));
     }
 
-    private static ToolResult GetApp(JsonElement? parameters, CuaSessionHandles session)
+    private async Task<ToolResult> GetAppAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
     {
         var selector = ParamString(parameters, "selector") ?? ParamString(parameters, "app");
         if (string.IsNullOrWhiteSpace(selector))
@@ -196,8 +213,45 @@ public sealed class CuaTool(
             return ToolResult.Failure("Computer Use failed", MissingParameter("selector"));
         }
 
-        // P1 resolves a window by title/process instead of enumerating the desktop; P3 replaces this
-        // with native window discovery behind the same handle contract.
+        var refreshed = await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
+        if (refreshed)
+        {
+            var match = session.Apps.FirstOrDefault(app =>
+                MatchesWindowQuery(app.Title, app.ProcessName, selector));
+            if (match is null)
+            {
+                var known = session.Apps
+                    .Select(app => app.Title)
+                    .Where(title => !string.IsNullOrWhiteSpace(title))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(25)
+                    .ToArray();
+
+                return ToolResult.Failure(
+                    "Computer Use failed",
+                    JsonSerializer.Serialize(new
+                    {
+                        code = "cua.app_not_found",
+                        message = $"No visible window matches `{selector}`.",
+                        hint = "Call cua with method=listWindows to read the real window titles, then select one of them.",
+                        windows = known
+                    }));
+            }
+
+            var matchedWindow = session.GetOrAddWindow(match);
+            return ToolResult.Success(
+                "Application selected",
+                JsonSerializer.Serialize(new
+                {
+                    appHandle = match.Id,
+                    displayName = match.Title,
+                    processName = match.ProcessName,
+                    windowId = matchedWindow.Id
+                }));
+        }
+
+        // No helper: fall back to the logical handle so window-targeted observation still works when
+        // the target is named exactly (the resolution then happens against the live desktop).
         var processName = ParamString(parameters, "processName") ?? string.Empty;
         var monitor = ParamInt(parameters, "monitorIndex");
         var app = session.GetOrAddApp(selector.Trim(), processName, monitor);
@@ -212,6 +266,10 @@ public sealed class CuaTool(
                 windowId = window.Id
             }));
     }
+
+    private static bool MatchesWindowQuery(string? title, string? processName, string query) =>
+        (title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+        || (processName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
     private static ToolResult ListWindows(JsonElement? parameters, CuaSessionHandles session)
     {
@@ -286,8 +344,13 @@ public sealed class CuaTool(
             try
             {
                 var foregroundOnly = GetBool(parameters, "foregroundOnly");
+                var includeMinimized = GetBool(parameters, "includeMinimized");
                 var outcome = await helper
-                    .CallAsync("listWindows", new { foregroundOnly }, TimeSpan.FromSeconds(10), cancellationToken)
+                    .CallAsync(
+                        "listWindows",
+                        new { foregroundOnly, includeMinimized },
+                        TimeSpan.FromSeconds(10),
+                        cancellationToken)
                     .ConfigureAwait(false);
                 if (outcome.Success)
                 {
@@ -305,9 +368,43 @@ public sealed class CuaTool(
     }
 
     /// <summary>
-    /// Brings one window to the foreground. The hwnd comes from <c>listWindows</c>; handle ids stay
-    /// session-local, so an identifier alone cannot reach the helper.
+    /// Refreshes the session's window handles from the helper, including minimized and tray windows.
+    ///
+    /// Returns false when no helper is available, so callers can tell "nothing matched the query" from
+    /// "the desktop cannot be enumerated at all" — those two need very different guidance.
     /// </summary>
+    private async Task<bool> RefreshWindowsAsync(
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var outcome = await helper
+                .CallAsync(
+                    "listWindows",
+                    new { foregroundOnly = false, includeMinimized = true },
+                    TimeSpan.FromSeconds(10),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (!outcome.Success)
+            {
+                return false;
+            }
+
+            RegisterHelperWindows(outcome.PayloadJson, session);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Records the windows the helper reported so later calls can name them by handle. The handles
     /// carry the real hwnd, which is what window-targeted work and activation need.
@@ -361,8 +458,14 @@ public sealed class CuaTool(
             ? parsed
             : 0;
 
+    /// <summary>
+    /// Brings one window to the foreground. The native handle comes from <c>listWindows</c>, but the
+    /// caller may also name the window by its session handle: handle ids stay session-local, so the
+    /// translation to an hwnd has to happen here, against the table the helper filled in.
+    /// </summary>
     private async Task<ToolResult> ActivateWindowAsync(
         JsonElement? parameters,
+        CuaSessionHandles session,
         CancellationToken cancellationToken)
     {
         if (helper is null)
@@ -370,12 +473,22 @@ public sealed class CuaTool(
             return Unsupported("activate");
         }
 
-        var hwnd = GetLong(parameters, "hwnd") ?? 0;
+        var hwnd = GetLong(parameters, "hwnd") ?? ResolveWindowHwnd(parameters, session);
+        if (hwnd == 0 && await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false))
+        {
+            hwnd = ResolveWindowHwnd(parameters, session);
+        }
+
         if (hwnd == 0)
         {
             return ToolResult.Failure(
                 "Computer Use failed",
-                "{\"code\":\"cua.missing_hwnd\",\"message\":\"activate needs the hwnd returned by listWindows.\"}");
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.missing_hwnd",
+                    message = "activate needs a target window: pass the windowId from listWindows, or its hwnd.",
+                    hint = "Call cua with method=listWindows (includeMinimized: true also lists tray windows), then activate the returned windowId."
+                }));
         }
 
         var outcome = await helper
@@ -385,6 +498,10 @@ public sealed class CuaTool(
             ? ToolResult.Success("Window activated", outcome.PayloadJson)
             : ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
     }
+
+    /// <summary>Translates a session window handle into its native handle; 0 when it has none yet.</summary>
+    private static long ResolveWindowHwnd(JsonElement? parameters, CuaSessionHandles session) =>
+        ResolveWindow(parameters, session)?.Hwnd ?? 0;
 
     private static bool GetBool(JsonElement? parameters, string name) =>
         parameters is { ValueKind: JsonValueKind.Object } root
@@ -969,7 +1086,7 @@ public sealed class CuaTool(
                 "App/window handles are logical (title/process) until the native helper phase.",
                 "listApps reports applications selected in this session; getApp resolves a selector directly.",
                 "runCode batches several cua steps into one call; each step still needs app consent.",
-                "launchApp, show, activate, mouseMove, toggleMouse, paste and sendKeyEvent are not available yet."
+                "launchApp, show, mouseMove, toggleMouse, paste and sendKeyEvent are not available yet."
             }
         });
 }
@@ -999,10 +1116,13 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
         Objects
           getCapabilities()                                  -> platform capabilities
           listApps()                                         -> apps selected in this session
-          findApps({ query })                                -> resolve an app by title/process
+          findApps({ query })                                -> matches against the real window list ([] when none)
           getApp({ selector, processName?, monitorIndex? })  -> { appHandle, windowId }
-          listWindows({ app })                               -> [{ windowId, title }]
+          listWindows({ app?, foregroundOnly?, includeMinimized? })
+                                                             -> real windows; includeMinimized also
+                                                                lists minimized/tray windows
           getWindow({ window })                              -> { windowId, title }
+          activate({ window? | hwnd? })                      -> brings that window to the foreground
 
         Observation
           getState({ app?, window?, maxDepth?, maxElements? }) -> { snapshotId, ui_tree, desktop, image }
@@ -1034,7 +1154,7 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
           - Prefer elementId over pixels when the target exists in the tree.
           - Use runCode when a task needs several steps in a row; it saves a round trip each.
-          - Not available in this build: show, activate, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
+          - Not available in this build: show, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
         """;
 }
 
@@ -1221,11 +1341,23 @@ public static class ComputerUseToolHelper
         {
             ComputerUseException cu => (cu.Code, cu.Message, cu.Hint),
             ArgumentException => ("invalid_args", ex.Message, "Fix the tool arguments and retry."),
-            TimeoutException => ("uia_timeout", ex.Message, "call cua getState"),
+            TimeoutException => (
+                "uia_timeout",
+                ex.Message,
+                "The desktop did not respond. Call cua with method=getState before retrying."),
             _ when ex.Message.Contains("stale_frame", StringComparison.OrdinalIgnoreCase) =>
-                ("stale_frame", ex.Message, "call cua getState"),
+                (
+                    "stale_frame",
+                    ex.Message,
+                    "That observation is void. Call cua with method=getState, then act on the new snapshot."),
             _ when ex.Message.Contains("outside the observed monitor", StringComparison.OrdinalIgnoreCase) =>
-                ("off_monitor", ex.Message, "call cua getState"),
-            _ => ("tool.execution_failed", ex.Message, "call cua getState")
+                (
+                    "off_monitor",
+                    ex.Message,
+                    "Coordinates must stay inside the observed frame. Call cua with method=getState."),
+            _ => (
+                "tool.execution_failed",
+                ex.Message,
+                "Call cua with method=getState to re-read the desktop, then retry.")
         };
 }
