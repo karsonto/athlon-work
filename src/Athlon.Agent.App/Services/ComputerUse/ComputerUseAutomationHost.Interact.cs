@@ -111,6 +111,9 @@ public sealed partial class ComputerUseAutomationHost
 
             var overlayHiddenAt = ComputerUseTiming.Stamp();
             var phaseTimings = new ComputerUsePhaseTimings();
+            // Frame-centre signature taken before any input lands. The element-native path returns
+            // early and leaves it null, so the "nothing changed" test simply does not apply there.
+            ulong? beforeSignature = null;
             var result = await captureGate.RunHiddenFromCaptureAsync(async ct =>
             {
                 ct.ThrowIfCancellationRequested();
@@ -276,6 +279,12 @@ public sealed partial class ComputerUseAutomationHost
 
                 await ShowActivityHintAsync(request, frame, hasElementId, x, y, ct).ConfigureAwait(false);
 
+                // Sampled before the input lands. When the pixels are identical afterwards, the
+                // post-action screenshot carries nothing the model can act on — a click that only
+                // moved focus, a caret twitch — and returning that identical image costs tokens on
+                // every step of a long run.
+                beforeSignature = captureService.CaptureSignatureAt(monitorX, monitorY);
+
                 ct.ThrowIfCancellationRequested();
                 var inputStarted = ComputerUseTiming.Stamp();
                 try
@@ -354,6 +363,13 @@ public sealed partial class ComputerUseAutomationHost
                     // computer_observe for callers that need visual confirmation.
                     if (_settings.SkipScreenshotForKeyboardActions
                         && request.Action is "type_text" or "key" or "hotkey")
+                    {
+                        return null;
+                    }
+
+                    // Nothing visibly changed: skip the redundant frame instead of shipping it.
+                    if (beforeSignature is { } previous
+                        && captureService.CaptureSignatureAt(monitorX, monitorY) == previous)
                     {
                         return null;
                     }

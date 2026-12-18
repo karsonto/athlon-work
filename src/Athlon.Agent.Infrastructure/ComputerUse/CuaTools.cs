@@ -683,7 +683,12 @@ public sealed class CuaTool(
             new ComputerUseObserveRequest(
                 includeTree,
                 ParamInt(parameters, "maxDepth") ?? ComputerUse.DefaultMaxTreeDepth,
-                ParamInt(parameters, "maxElements") ?? ComputerUse.DefaultMaxNodes,
+                // The model may ask for a 400-node tree on a window whose useful controls number in
+                // the dozens. The cap keeps the traversal and the tokens bounded; the result reports
+                // the cap so a genuinely deep app can raise it in settings.
+                Math.Min(
+                    ParamInt(parameters, "maxElements") ?? ComputerUse.DefaultMaxNodes,
+                    ComputerUse.ObserveNodeCap),
                 app?.MonitorIndex,
                 title,
                 string.IsNullOrWhiteSpace(processName) ? null : processName),

@@ -1,5 +1,15 @@
 namespace Athlon.Agent.Core.ComputerUse;
 
+/// <summary>Version of the persisted Computer Use performance profile, bumped when defaults change.</summary>
+public static class ComputerUsePerformanceProfile
+{
+    /// <summary>
+    /// 1 — faster capture profile: 1024px/quality-70 screenshots, 50ms settle sampling with two
+    /// minimum samples, and a 250-node observation cap.
+    /// </summary>
+    public const int CurrentVersion = 1;
+}
+
 /// <summary>
 /// Tunables for the Computer Use runtime. Every value here replaces a previously
 /// hardcoded constant, so all defaults preserve the pre-optimization behavior.
@@ -17,10 +27,17 @@ public sealed class ComputerUseSettings
     // ---- Screenshot encoding (token + bandwidth) --------------------------
 
     /// <summary>Longest edge of the encoded screenshot in pixels; larger frames are downscaled.</summary>
-    public int ScreenshotMaxLongestEdge { get; set; } = 1600;
+    public int ScreenshotMaxLongestEdge { get; set; } = 1024;
 
     /// <summary>JPEG quality level (1-100) for encoded screenshots.</summary>
-    public int ScreenshotJpegQuality { get; set; } = 80;
+    public int ScreenshotJpegQuality { get; set; } = 70;
+
+    /// <summary>
+    /// Upper bound on UI tree nodes for one observation, whatever <c>maxElements</c> the model asks
+    /// for. A walk of 400+ nodes costs a full accessibility pass plus the tokens to read it, and the
+    /// extra nodes are mostly chrome the model does not act on. Raise it for a genuinely deep app.
+    /// </summary>
+    public int ObserveNodeCap { get; set; } = 250;
 
     /// <summary>
     /// When true, keyboard-only actions (type_text / key / hotkey) skip the post-action
@@ -31,13 +48,20 @@ public sealed class ComputerUseSettings
     // ---- Post-action settling (latency) -----------------------------------
 
     /// <summary>Delay between desktop stability samples.</summary>
-    public int SettleSampleIntervalMs { get; set; } = 75;
+    public int SettleSampleIntervalMs { get; set; } = 50;
 
     /// <summary>Upper bound on stability samples before giving up.</summary>
     public int SettleMaxSamples { get; set; } = 8;
 
     /// <summary>Minimum samples before a stable verdict may be returned.</summary>
-    public int SettleMinimumSamples { get; set; } = 4;
+    public int SettleMinimumSamples { get; set; } = 2;
+
+    /// <summary>
+    /// Which performance profile the persisted values belong to. Settings written before the
+    /// 2026-12 speed pass carry 0 and are migrated once to the faster defaults; anything the user
+    /// changed away from the old defaults is left alone and only stamped.
+    /// </summary>
+    public int PerformanceProfileVersion { get; set; }
 
     /// <summary>Minimum samples for layout-neutral actions (type_text / key / scroll).</summary>
     public int SettleKeyboardMinimumSamples { get; set; } = 2;
