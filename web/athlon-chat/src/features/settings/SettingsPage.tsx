@@ -27,6 +27,7 @@ import {
   UI_FONT_SIZE_MIN,
 } from "./uiFontSize";
 import { t } from "../../utils/i18n";
+import { ComputerUseGrantsPanel } from "./ComputerUseGrantsPanel";
 
 type FieldKey = string;
 type SectionId =
@@ -596,6 +597,7 @@ export function SettingsPage() {
       case "computerUse":
         return (
           <>
+            <ComputerUseGrantsPanel />
             <Field
               label={t("screenshotEdge", "截图最长边")}
               value={str("cuScreenshotLongestEdge")}

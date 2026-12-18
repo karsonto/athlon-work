@@ -115,10 +115,12 @@ public static class WebBridgeMethods
         public const string CheckUpdate = "settings.checkUpdate";
         public const string ClearProfileLessons = "settings.clearProfileLessons";
         public const string ClearProfileUser = "settings.clearProfileUser";
+        public const string ComputerUseGrants = "settings.computerUseGrants";
         public const string GetState = "settings.getState";
         public const string NavigateChat = "settings.navigateChat";
         public const string Patch = "settings.patch";
         public const string RevealSecret = "settings.revealSecret";
+        public const string RevokeComputerUseGrant = "settings.revokeComputerUseGrant";
         public const string Save = "settings.save";
         public const string SecretStatus = "settings.secretStatus";
         public const string SetField = "settings.setField";

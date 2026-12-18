@@ -17,6 +17,7 @@ public sealed class SettingsBridgeHandler : IDisposable
     private readonly ISettingsBridgeHost _shell;
     private readonly Dispatcher _dispatcher;
     private readonly BridgeStatePusher _pusher;
+    private readonly Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore _grants;
     private bool _disposed;
 
     public SettingsBridgeHandler(
@@ -24,13 +25,15 @@ public sealed class SettingsBridgeHandler : IDisposable
         Func<string, Task> postJson,
         Func<bool> isReady,
         ISettingsBridgeHost shell,
-        Dispatcher dispatcher)
+        Dispatcher dispatcher,
+        Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore? grantStore = null)
     {
         _bridge = bridge;
         _postJson = postJson;
         _isReady = isReady;
         _shell = shell;
         _dispatcher = dispatcher;
+        _grants = grantStore ?? new Athlon.Agent.Infrastructure.ComputerUse.JsonCuaApplicationGrantStore();
 
         // React supplies secrets via settings.setSecret — no PasswordBox sync needed.
         _shell.Settings.SyncPendingSecrets = null;
@@ -54,9 +57,44 @@ public sealed class SettingsBridgeHandler : IDisposable
 
     private SettingsViewModel Vm => _shell.Settings;
 
+    private async Task<object?> ListComputerUseGrantsAsync()
+    {
+        var grants = await _grants.ListAsync().ConfigureAwait(false);
+        return grants.Select(grant => new
+        {
+            appKey = grant.AppKey,
+            displayName = grant.DisplayName,
+            decision = grant.Decision.ToString().ToLowerInvariant(),
+            decidedAt = grant.DecidedAt
+        }).ToArray();
+    }
+
+    private async Task<object?> RevokeComputerUseGrantAsync(JsonElement? parameters)
+    {
+        var appKey = parameters is { ValueKind: JsonValueKind.Object } root
+            && root.TryGetProperty("appKey", out var element)
+            && element.ValueKind == JsonValueKind.String
+                ? element.GetString()
+                : null;
+        if (string.IsNullOrWhiteSpace(appKey))
+        {
+            return new { revoked = false };
+        }
+
+        await _grants.RevokeAsync(appKey).ConfigureAwait(false);
+        return new { revoked = true };
+    }
+
     private void RegisterMethods(WebBridgeDispatcher bridge)
     {
         bridge.RegisterSync(WebBridgeMethods.Settings.GetState, _ => BuildStateSnapshot());
+
+        // Computer-use application grants: the user can see and revoke a saved allow/deny here, which
+        // is what sends the next use of that application back through the approval card.
+        bridge.Register(WebBridgeMethods.Settings.ComputerUseGrants, async (_, _) => await ListComputerUseGrantsAsync());
+        bridge.Register(
+            WebBridgeMethods.Settings.RevokeComputerUseGrant,
+            (parameters, _) => RevokeComputerUseGrantAsync(parameters));
 
         // Alias of shell.navigateChat — kept for older page builds.
         bridge.RegisterSync(WebBridgeMethods.Settings.NavigateChat, _ =>
