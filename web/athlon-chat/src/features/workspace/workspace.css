@@ -143,6 +143,19 @@
   border-color: var(--c-accent);
 }
 
+/* Computer use is on: the entry turns green so the toggle state reads at a glance. */
+.ws-launcher-card.is-active,
+.ws-launcher-card.is-active:hover {
+  border-color: var(--c-success);
+}
+
+.ws-launcher-card.is-active > svg,
+.ws-launcher-card.is-active > span,
+.composer-menu-item.is-active > svg,
+.composer-menu-item.is-active > span {
+  color: var(--c-success);
+}
+
 .ws-files-panel {
   position: relative;
   min-height: 0;

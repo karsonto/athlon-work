@@ -118,6 +118,8 @@ public interface IWorkspaceBridgeHost : INotifyPropertyChanged
     bool HasSessionWorkspace { get; }
     bool IsWorkspaceMaximized { get; }
     bool CanAcceptRemoteFileDrop { get; }
+    /// <summary>Computer use is armed: the workspace entry shows it and turns green.</summary>
+    bool IsComputerUseOverlayActive { get; }
 
     WorkspacePaneViewModel WorkspacePane { get; }
     ContextSidebarViewModel Sidebar { get; }

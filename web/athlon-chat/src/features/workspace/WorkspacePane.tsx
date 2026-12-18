@@ -800,7 +800,7 @@ export function WorkspacePane({ contentOnly = false }: { contentOnly?: boolean }
                   </button>
                   <button
                     type="button"
-                    className="composer-menu-item"
+                    className={`composer-menu-item${state.computerUseActive ? " is-active" : ""}`}
                     onClick={() => openKind("computeruse")}
                   >
                     <Monitor size={13} />
@@ -853,7 +853,7 @@ export function WorkspacePane({ contentOnly = false }: { contentOnly?: boolean }
               </button>
               <button
                 type="button"
-                className="ws-launcher-card"
+                className={`ws-launcher-card${state.computerUseActive ? " is-active" : ""}`}
                 onClick={() => openKind("computeruse")}
               >
                 <Monitor size={18} />

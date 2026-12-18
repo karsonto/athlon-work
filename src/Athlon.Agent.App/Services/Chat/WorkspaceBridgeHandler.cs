@@ -415,6 +415,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             canMaximize = pane.CanMaximizeActiveTab,
             isNativeHosted = pane.IsNativeHostedTabActive,
             contentOnly = true,
+            computerUseActive = _shell.IsComputerUseOverlayActive,
             hasSessionWorkspace = _shell.HasSessionWorkspace,
             canAcceptRemoteUpload = _shell.CanAcceptRemoteFileDrop,
             activeTabId = activeTab?.Id.ToString(),

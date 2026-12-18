@@ -10,7 +10,7 @@ namespace Athlon.Agent.App.Windows;
 
 public partial class ComputerUseOverlayWindow : Window
 {
-    private const double DefaultWidth = 784;
+    private const double DefaultWidth = 420;
     private const double BottomMargin = 56;
     private const double MinSideMargin = 24;
     private bool _hasUserPositioned;
@@ -48,7 +48,6 @@ public partial class ComputerUseOverlayWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         PositionFloatingComposer();
-        FocusComposer();
         ScheduleScrollTranscriptToEnd();
     }
 
@@ -234,7 +233,8 @@ public partial class ComputerUseOverlayWindow : Window
                 DefaultWidth,
                 Math.Max(420, fallback.Width - (MinSideMargin * 2)));
             Width = fallbackWidth;
-            Left = fallback.Left + ((fallback.Width - fallbackWidth) / 2);
+            // Small preview parked in the bottom-right corner so the chat window stays usable.
+            Left = fallback.Right - fallbackWidth - MinSideMargin;
             Top = Math.Max(fallback.Top + 12, fallback.Bottom - ActualHeight - BottomMargin);
             return;
         }
@@ -246,7 +246,7 @@ public partial class ComputerUseOverlayWindow : Window
         Width = targetWidthPixels / dpiScale;
 
         var targetHeightPixels = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpiScale));
-        var leftPixels = workArea.Left + ((availableWidthPixels - targetWidthPixels) / 2);
+        var leftPixels = workArea.Right - targetWidthPixels - (int)Math.Round(MinSideMargin * dpiScale);
         var topPixels = Math.Max(
             workArea.Top + (int)Math.Round(12 * dpiScale),
             workArea.Bottom - targetHeightPixels - (int)Math.Round(BottomMargin * dpiScale));

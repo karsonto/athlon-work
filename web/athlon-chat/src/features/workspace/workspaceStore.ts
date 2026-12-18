@@ -96,6 +96,8 @@ export interface WorkspaceStateSnapshot {
   isNativeHosted: boolean;
   /** When true, WPF owns tab chrome — React only paints panel content. */
   contentOnly: boolean;
+  /** Computer use toggle state; the entry turns green while the agent drives the desktop. */
+  computerUseActive: boolean;
   hasSessionWorkspace: boolean;
   canAcceptRemoteUpload?: boolean;
   activeTabId?: string | null;
@@ -117,6 +119,7 @@ const DEFAULT_WORKSPACE_STATE: WorkspaceStateSnapshot = {
   canMaximize: false,
   isNativeHosted: false,
   contentOnly: true,
+  computerUseActive: false,
   hasSessionWorkspace: false,
   canAcceptRemoteUpload: false,
   activeTabId: null,

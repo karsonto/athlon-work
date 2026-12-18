@@ -12,7 +12,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         SizeToContent="Height"
-        Width="784">
+        Width="420">
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CloseCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
     </Window.InputBindings>

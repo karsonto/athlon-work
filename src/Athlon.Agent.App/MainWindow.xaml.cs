@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private readonly RoutedEventHandler _loadedHandler;
     private readonly CancelEventHandler _closingHandler;
     private Windows.ComputerUseOverlayWindow? _computerUseOverlayWindow;
-    private WindowState? _preComputerUseWindowState;
     private RecordWindowHost? _recordWindowHost;
 
     private ComposerBridgeHandler? _composerBridge;
@@ -511,22 +510,19 @@ public partial class MainWindow : Window
     {
         if (_computerUseOverlayWindow is { IsLoaded: true })
         {
-            _computerUseOverlayWindow.Activate();
-            _computerUseOverlayWindow.FocusComposer();
             return;
         }
 
-        _preComputerUseWindowState = WindowState == WindowState.Minimized
-            ? WindowState.Normal
-            : WindowState;
-        WindowState = WindowState.Minimized;
+        // Computer use must not take the main window away. The user keeps typing in the chat
+        // timeline while the agent drives the desktop, so the main window stays exactly where
+        // it is: no minimize, no activation steal. Only a small non-activating preview window
+        // appears, showing what the agent is doing.
         var overlay = new Windows.ComputerUseOverlayWindow(_viewModel);
         overlay.PromptSubmitted += OnComputerUsePromptSubmitted;
         overlay.Closed += OnComputerUseOverlayClosed;
         _computerUseOverlayWindow = overlay;
         _computerUseOverlayRegistry.Register(overlay);
         overlay.Show();
-        overlay.FocusComposer();
     }
 
     private async void OnComputerUsePromptSubmitted(object? sender, string prompt)
@@ -554,8 +550,6 @@ public partial class MainWindow : Window
         {
             _viewModel.StopCommand.Execute(null);
         }
-
-        RestoreMainWindowAfterComputerUse();
     }
 
     private void CloseComputerUseOverlay(bool restoreMainWindow)
@@ -565,7 +559,6 @@ public partial class MainWindow : Window
             if (restoreMainWindow)
             {
                 _viewModel.EndComputerUseOverlay();
-                RestoreMainWindowAfterComputerUse();
             }
             return;
         }
@@ -579,26 +572,7 @@ public partial class MainWindow : Window
         if (restoreMainWindow)
         {
             _viewModel.EndComputerUseOverlay();
-            RestoreMainWindowAfterComputerUse();
         }
-        else
-        {
-            _preComputerUseWindowState = null;
-        }
-    }
-
-    private void RestoreMainWindowAfterComputerUse()
-    {
-        if (_shutdownInProgress)
-        {
-            _preComputerUseWindowState = null;
-            return;
-        }
-
-        var restore = _preComputerUseWindowState ?? WindowState.Normal;
-        _preComputerUseWindowState = null;
-        WindowState = restore == WindowState.Minimized ? WindowState.Normal : restore;
-        Activate();
     }
 
 }

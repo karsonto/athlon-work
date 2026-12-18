@@ -44,6 +44,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
     private Func<ComposerSlashCommandContext>? _createSlashCommandContext;
     private Func<Task>? _ensureSessionReady;
     private Func<string, Task<bool>>? _trySubmitTeamsGoalAsync;
+    private Func<bool>? _isComputerUseActive;
 
     public event EventHandler? FocusComposerRequested;
 
@@ -95,7 +96,8 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         Func<string, Task<bool>>? trySubmitTeamsGoalAsync = null,
         Func<bool>? tryCancelTeamRun = null,
         Func<bool>? isTeamBusy = null,
-        Action<string>? stopPlanContinuation = null)
+        Action<string>? stopPlanContinuation = null,
+        Func<bool>? isComputerUseActive = null)
     {
         _getDisplayedSessionId = getDisplayedSessionId;
         _getSession = getSession;
@@ -113,6 +115,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         _createSlashCommandContext = createSlashCommandContext;
         _ensureSessionReady = ensureSessionReady;
         _trySubmitTeamsGoalAsync = trySubmitTeamsGoalAsync;
+        _isComputerUseActive = isComputerUseActive;
     }
 
     public void RequestFocusComposer() => FocusComposerRequested?.Invoke(this, EventArgs.Empty);
@@ -333,7 +336,16 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
                 PlanContinuationKind.Revise,
                 ui,
                 input)
-            : _sessionTurns.TryStartTurn(displayedSessionId, session, input, imageAttachments, ui);
+            // Typing in the timeline is the normal way to drive computer use: while the toggle is
+            // on, every turn keeps the desktop tools available instead of requiring the preview
+            // window's own composer.
+            : _sessionTurns.TryStartTurn(
+                displayedSessionId,
+                session,
+                input,
+                imageAttachments,
+                ui,
+                _isComputerUseActive?.Invoke() ?? false);
 
         if (error is not null)
         {

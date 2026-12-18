@@ -252,7 +252,8 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             TrySubmitTeamsGoalFromChatAsync,
             () => TeamsPageVm.CancelActiveTeamRun(_displayedSessionId),
             () => TeamsPageVm.IsTeamRunActive(_displayedSessionId),
-            sessionId => _planSurface.StopPlanContinuation(sessionId));
+            sessionId => _planSurface.StopPlanContinuation(sessionId),
+            () => IsComputerUseOverlayActive);
         _planSurface.Configure(
             () => _displayedSessionId,
             () => _session,
