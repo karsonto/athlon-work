@@ -4,9 +4,17 @@ using Athlon.Agent.Core.ComputerUse;
 
 namespace Athlon.Agent.App.Services.ComputerUse;
 
-public sealed class ComputerUseInputService(AppSettings settings) : IComputerUseInputBackend
+public sealed class ComputerUseInputService(AppSettings settings) : IComputerUseInputBackend, IDisposable
 {
     private readonly ComputerUseSettings _settings = settings.ComputerUse;
+
+    /// <summary>
+    /// Buttons and keys this process left down. Held input is stateful, so the service tracks what it
+    /// pressed in order to release it on an explicit release or on dispose.
+    /// </summary>
+    private readonly object _heldGate = new();
+    private readonly List<uint> _heldButtons = [];
+    private readonly List<ushort> _heldKeys = [];
 
     public async Task ExecuteAsync(
         string action,
@@ -58,12 +66,141 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
                 }
                 await DragAsync(x, y, endX.Value, endY.Value).ConfigureAwait(false);
                 break;
+            case "mouse_down":
+                MoveCursor(x, y);
+                SendMouse(MouseLeftDown, 0);
+                TrackButton(MouseLeftDown);
+                break;
+            case "mouse_up":
+                SendMouse(MouseLeftUp, 0);
+                UntrackButton(MouseLeftDown);
+                break;
+            case "key_down":
+                foreach (var virtualKey in ParseKeyExpression(key))
+                {
+                    Send([KeyboardInputFor(virtualKey, 0)]);
+                    TrackKey(virtualKey);
+                }
+
+                break;
+            case "key_up":
+                foreach (var virtualKey in ParseKeyExpression(key))
+                {
+                    Send([KeyboardInputFor(virtualKey, KeyEventKeyUp)]);
+                    UntrackKey(virtualKey);
+                }
+
+                break;
+            case "release_inputs":
+                ReleaseHeldInputs();
+                break;
             default:
                 throw new ArgumentException($"Unsupported Computer Use action '{action}'.");
         }
     }
 
     private int DoubleClickIntervalMs => Math.Max(0, _settings.DoubleClickIntervalMs);
+
+    /// <summary>Splits a hotkey expression such as <c>CTRL+S</c> into virtual-key codes.</summary>
+    private static ushort[] ParseKeyExpression(string? expression)
+    {
+        if (string.IsNullOrWhiteSpace(expression))
+        {
+            throw new ArgumentException("key requires key.");
+        }
+
+        return expression
+            .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ParseVirtualKey)
+            .ToArray();
+    }
+
+    private void TrackButton(uint downFlag)
+    {
+        lock (_heldGate)
+        {
+            if (!_heldButtons.Contains(downFlag))
+            {
+                _heldButtons.Add(downFlag);
+            }
+        }
+    }
+
+    private void UntrackButton(uint downFlag)
+    {
+        lock (_heldGate)
+        {
+            _heldButtons.Remove(downFlag);
+        }
+    }
+
+    private void TrackKey(ushort virtualKey)
+    {
+        lock (_heldGate)
+        {
+            if (!_heldKeys.Contains(virtualKey))
+            {
+                _heldKeys.Add(virtualKey);
+            }
+        }
+    }
+
+    private void UntrackKey(ushort virtualKey)
+    {
+        lock (_heldGate)
+        {
+            _heldKeys.Remove(virtualKey);
+        }
+    }
+
+    /// <summary>
+    /// Releases every button and key this service left down, newest first for keys. Best-effort by
+    /// design: it runs on failure paths where the original error must not be masked.
+    /// </summary>
+    public void ReleaseHeldInputs()
+    {
+        uint[] buttons;
+        ushort[] keys;
+        lock (_heldGate)
+        {
+            buttons = _heldButtons.ToArray();
+            keys = _heldKeys.ToArray();
+            _heldButtons.Clear();
+            _heldKeys.Clear();
+        }
+
+        try
+        {
+            foreach (var button in buttons)
+            {
+                SendMouse(ButtonUpFor(button), 0);
+            }
+        }
+        catch
+        {
+            // Preserve the caller's failure.
+        }
+
+        try
+        {
+            if (keys.Length > 0)
+            {
+                Send(keys
+                    .Reverse()
+                    .Select(virtualKey => KeyboardInputFor(virtualKey, KeyEventKeyUp))
+                    .ToArray());
+            }
+        }
+        catch
+        {
+            // Preserve the caller's failure.
+        }
+    }
+
+    private static uint ButtonUpFor(uint downFlag) =>
+        downFlag == MouseRightDown ? MouseRightUp : MouseLeftUp;
+
+    public void Dispose() => ReleaseHeldInputs();
 
     private async Task DragAsync(int startX, int startY, int endX, int endY)
     {
@@ -182,8 +319,7 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
             throw new ArgumentException("key/hotkey requires key.");
         }
 
-        var parts = expression.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var virtualKeys = parts.Select(ParseVirtualKey).ToArray();
+        var virtualKeys = ParseKeyExpression(expression);
         if (virtualKeys.Length == 0)
         {
             throw new ArgumentException("No valid key was provided.");

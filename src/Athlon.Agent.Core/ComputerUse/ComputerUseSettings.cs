@@ -53,6 +53,21 @@ public sealed class ComputerUseSettings
     /// <summary>Wait after hiding the Computer Use overlay before capturing or acting.</summary>
     public int OverlayHideDelayMs { get; set; } = 80;
 
+    // ---- Activity indicator (user awareness) -------------------------------
+
+    /// <summary>
+    /// Draw a short pulse/outline where Computer Use is about to act. On by default: an agent moving
+    /// the real pointer is hard to follow otherwise, and the indicator is what makes an unwanted
+    /// action visible before it lands.
+    /// </summary>
+    public bool ShowActivityIndicator { get; set; } = true;
+
+    /// <summary>
+    /// How long to hold before injecting pointer input so the indicator is visible first. Kept small
+    /// because it adds to every action's latency.
+    /// </summary>
+    public int ActivityIndicatorLeadMs { get; set; } = 160;
+
     // ---- UI Automation bounds (latency) -----------------------------------
 
     /// <summary>

@@ -46,6 +46,19 @@ public sealed partial class ComputerUseAutomationHost
         phaseTimings.CaptureMs = phaseTimings.OverlayHideMs;
         phaseTimings.UiTreeChars = result.Ui.Json.Length;
         phaseTimings.UiTreeNodes = ComputerUseUiTreeMetrics.CountNodes(result.Ui.Json);
+
+        // A window- or monitor-targeted observation outlines the captured region, so the user can see
+        // which window the agent is looking at. A cursor-monitor capture needs no hint: the pointer
+        // already says where it is.
+        if (activityHighlighter is { IsEnabled: true } && target is not null)
+        {
+            activityHighlighter.HighlightRect(
+                result.Desktop.Left,
+                result.Desktop.Top,
+                result.Desktop.Width,
+                result.Desktop.Height);
+        }
+
         return await BuildObservationAsync(result, cancellationToken).ConfigureAwait(false);
     }
 

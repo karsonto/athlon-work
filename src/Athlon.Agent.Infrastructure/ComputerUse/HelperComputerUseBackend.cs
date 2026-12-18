@@ -91,6 +91,33 @@ public sealed class HelperComputerUseUiBackend(CuaHelperClient client, TimeSpan?
         return GetBool(document.RootElement, "available");
     }
 
+    public bool TryGetElementBounds(
+        string token,
+        string elementId,
+        out int x,
+        out int y,
+        out int width,
+        out int height)
+    {
+        x = 0;
+        y = 0;
+        width = 0;
+        height = 0;
+
+        using var document = Call(CuaHelperMethods.ElementBounds, new { token, elementId });
+        var root = document.RootElement;
+        if (!GetBool(root, "found"))
+        {
+            return false;
+        }
+
+        x = GetInt(root, "x");
+        y = GetInt(root, "y");
+        width = GetInt(root, "width");
+        height = GetInt(root, "height");
+        return true;
+    }
+
     public bool MatchesCurrentDesktop(string? token, string? elementId, string? name)
     {
         using var document = Call(CuaHelperMethods.MatchesCurrentDesktop, new { token, elementId, name });

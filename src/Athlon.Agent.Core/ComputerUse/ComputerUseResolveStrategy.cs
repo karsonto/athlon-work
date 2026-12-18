@@ -30,7 +30,15 @@ public static class ComputerUseActionKinds
 {
     /// <summary>Actions that must move the pointer to a coordinate.</summary>
     public static bool IsPointerAction(string? action) => action is
-        "click" or "double_click" or "right_click" or "drag" or "scroll";
+        "click" or "double_click" or "right_click" or "drag" or "scroll"
+        or "mouse_down" or "mouse_up";
+
+    /// <summary>
+    /// Actions that leave an input held after the call returns. They are stateful, so a failure or a
+    /// cancelled run must still release them — otherwise the desktop is left with a stuck button.
+    /// </summary>
+    public static bool IsHeldInputAction(string? action) => action is
+        "mouse_down" or "key_down";
 
     /// <summary>
     /// Actions that do not reflow the window. These settle faster and, when a UI Automation

@@ -75,4 +75,13 @@ public interface IComputerUseAutomationHost
     Task<string> WaitAsync(
         ComputerUseWaitRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Releases every pointer button and key a held-input action left down.
+    ///
+    /// Held input is stateful, so it needs an explicit escape hatch: a cancelled run, a failed step or
+    /// an aborted program must not leave the desktop with a stuck button. Callers invoke this from
+    /// their cleanup path, which is why it takes no frame and never validates one.
+    /// </summary>
+    Task ReleaseInputsAsync(CancellationToken cancellationToken = default);
 }

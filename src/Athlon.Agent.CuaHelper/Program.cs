@@ -167,6 +167,24 @@ while (!shutdown && Console.In.ReadLine() is { } line)
                 }));
                 break;
 
+            case CuaHelperMethods.ElementBounds:
+                var hasBounds = uiAutomation.TryGetElementBounds(
+                    ReadString(inbound, "token") ?? string.Empty,
+                    ReadString(inbound, "elementId") ?? string.Empty,
+                    out var boundsX,
+                    out var boundsY,
+                    out var boundsWidth,
+                    out var boundsHeight);
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    found = hasBounds,
+                    x = boundsX,
+                    y = boundsY,
+                    width = boundsWidth,
+                    height = boundsHeight
+                }));
+                break;
+
             case CuaHelperMethods.ForegroundWindowIdentity:
                 var identity = uiAutomation.GetForegroundWindowIdentity();
                 Send(CuaHelperProtocol.Result(callId, new

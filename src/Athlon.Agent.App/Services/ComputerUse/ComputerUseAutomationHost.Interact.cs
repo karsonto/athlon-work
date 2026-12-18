@@ -50,7 +50,7 @@ public sealed partial class ComputerUseAutomationHost
 
             var hasImagePoint = request.ImageX is not null && request.ImageY is not null;
             var hasPhysicalPoint = request.X is not null && request.Y is not null;
-            var isPointerAction = request.Action is ("click" or "double_click" or "right_click" or "scroll" or "drag");
+            var isPointerAction = ComputerUseActionKinds.IsPointerAction(request.Action);
             if (isPointerAction
                 && !hasElementId
                 && !hasImagePoint
@@ -261,6 +261,19 @@ public sealed partial class ComputerUseAutomationHost
                 // Burn the frame only after freshness checks pass so false stale checks can retry.
                 _latestFrame = null;
 
+                // Everything from here moves the real pointer or types into an application. Refusal
+                // happens before the indicator so a suspended pointer never looks like it may act.
+                if (pointerGate is { IsSuspended: true }
+                    && ComputerUseActionKinds.IsPointerAction(request.Action))
+                {
+                    throw new ComputerUseException(
+                        "cua.pointer_suspended",
+                        "Computer Use pointer input is suspended.",
+                        "Resume pointer input in the Computer Use panel, then retry.");
+                }
+
+                await ShowActivityHintAsync(request, frame, hasElementId, x, y, ct).ConfigureAwait(false);
+
                 ct.ThrowIfCancellationRequested();
                 var inputStarted = ComputerUseTiming.Stamp();
                 if (useElementForTyping)
@@ -391,6 +404,106 @@ public sealed partial class ComputerUseAutomationHost
     /// </summary>
     private static bool IsLayoutNeutralAction(string action) =>
         ComputerUseActionKinds.IsLayoutNeutralAction(action);
+
+    /// <summary>
+    /// Releases anything a held-input action left down. Deliberately bypasses the frame validation:
+    /// cleanup runs after a failure or cancellation, exactly when no valid frame exists any more.
+    /// </summary>
+    public async Task ReleaseInputsAsync(CancellationToken cancellationToken = default)
+    {
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await inputService.ExecuteAsync(
+                "release_inputs",
+                0,
+                0,
+                null,
+                null,
+                null,
+                null,
+                0,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+
+        // A release changes no layout, but the frame no longer describes the desktop truthfully.
+        _latestFrame = null;
+    }
+
+    /// <summary>
+    /// Flashes where the action is about to land, then waits the configured lead time so the user can
+    /// see it before the input is injected.
+    ///
+    /// The hint is best-effort: an indicator that fails to draw must never fail the action, so every
+    /// failure here is swallowed. The lead delay is still honoured so the animation is not a
+    /// sub-frame flash.
+    /// </summary>
+    private async Task ShowActivityHintAsync(
+        ComputerUseInteractRequest request,
+        FrameState frame,
+        bool hasElementId,
+        int x,
+        int y,
+        CancellationToken cancellationToken)
+    {
+        if (activityHighlighter is not { IsEnabled: true })
+        {
+            return;
+        }
+
+        try
+        {
+            var outlined = false;
+            if (hasElementId && !string.IsNullOrWhiteSpace(request.ElementId))
+            {
+                var token = frame.UiToken;
+                var elementId = request.ElementId!;
+                var bounds = await RunBoundedUiAutomationAsync(
+                    () => uiBackend.TryGetElementBounds(
+                        token,
+                        elementId,
+                        out var bx,
+                        out var by,
+                        out var bw,
+                        out var bh)
+                            ? new ElementOutline(bx, by, bw, bh)
+                            : null,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (bounds is { Width: > 0, Height: > 0 })
+                {
+                    // Bounds come from the backend so the outline matches the live element rather
+                    // than the coordinates resolved a moment earlier.
+                    activityHighlighter.HighlightRect(
+                        bounds.X,
+                        bounds.Y,
+                        bounds.Width,
+                        bounds.Height,
+                        request.Action);
+                    outlined = true;
+                }
+            }
+
+            if (!outlined)
+            {
+                activityHighlighter.HighlightPoint(x, y, request.Action);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Draw failures are cosmetic; never let them block the action.
+        }
+
+        var lead = _settings.ActivityIndicatorLeadMs;
+        if (lead > 0)
+        {
+            await Task.Delay(lead, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Runs the element-native channel when the arguments select it. Returns false when the action

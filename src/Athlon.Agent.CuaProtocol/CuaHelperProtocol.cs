@@ -48,6 +48,9 @@ public static class CuaHelperMethods
     /// <summary>Reports whether an element from a previous capture still exists.</summary>
     public const string ElementAvailable = "elementAvailable";
 
+    /// <summary>Physical desktop bounds of one element, used to outline it before acting.</summary>
+    public const string ElementBounds = "elementBounds";
+
     /// <summary>Name/element lookup used by the wait conditions.</summary>
     public const string MatchesCurrentDesktop = "matchesCurrentDesktop";
 

@@ -15,7 +15,9 @@ public sealed partial class ComputerUseAutomationHost(
     IAgentRunContextAccessor runContextAccessor,
     AuditLogService auditLog,
     AppSettings settings,
-    IImageAttachmentPruner attachmentPruner) : IComputerUseAutomationHost
+    IImageAttachmentPruner attachmentPruner,
+    ICuaActivityHighlighter? activityHighlighter = null,
+    ComputerUsePointerGate? pointerGate = null) : IComputerUseAutomationHost
 {
     private readonly ComputerUseSettings _settings = settings.ComputerUse;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
@@ -94,6 +96,9 @@ public sealed partial class ComputerUseAutomationHost(
         ComputerUseObserveTarget? ObserveTarget = null);
 
     private sealed record ClickPoint(int X, int Y);
+
+    /// <summary>Physical desktop rectangle used to outline an action target before it runs.</summary>
+    private sealed record ElementOutline(int X, int Y, int Width, int Height);
 
     private sealed record WaitEvaluation(
         bool Satisfied,

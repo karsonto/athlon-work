@@ -32,7 +32,8 @@ internal static class NativeInput
     /// they land. Keyboard actions proceed without the prepare gate.
     /// </summary>
     public static bool IsPointerAction(string action) =>
-        action is "click" or "double_click" or "right_click" or "scroll" or "drag";
+        action is "click" or "double_click" or "right_click" or "scroll" or "drag"
+            or "mouse_down" or "mouse_up";
 
     public static async Task ExecuteAsync(
         string action,
@@ -90,12 +91,154 @@ internal static class NativeInput
                 await DragAsync(x, y, endX.Value, endY.Value, dragArmDelayMs, dragSteps, dragStepDelayMs, dragHoldDelayMs)
                     .ConfigureAwait(false);
                 break;
+            case "mouse_down":
+                MoveCursor(x, y);
+                SendMouse(MouseLeftDown, 0);
+                TrackButton(MouseLeftDown);
+                break;
+            case "mouse_up":
+                SendMouse(MouseLeftUp, 0);
+                UntrackButton(MouseLeftDown);
+                break;
+            case "key_down":
+                foreach (var virtualKey in ParseKeyExpression(key))
+                {
+                    Send([KeyboardInputFor(virtualKey, 0)]);
+                    TrackKey(virtualKey);
+                }
+
+                break;
+            case "key_up":
+                foreach (var virtualKey in ParseKeyExpression(key))
+                {
+                    Send([KeyboardInputFor(virtualKey, KeyEventKeyUp)]);
+                    UntrackKey(virtualKey);
+                }
+
+                break;
+            case "release_inputs":
+                ReleaseHeldInputs();
+                break;
             default:
                 throw new ArgumentException($"Unsupported action '{action}'.");
         }
     }
 
     private static int Sanitize(int value) => Math.Max(0, value);
+
+    private static readonly object HeldGate = new();
+    private static readonly List<uint> HeldButtons = [];
+    private static readonly List<ushort> HeldKeys = [];
+
+    static NativeInput()
+    {
+        // A helper that dies while a button is down would leave the desktop stuck, so every exit path
+        // releases what this process pressed.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                ReleaseHeldInputs();
+            }
+            catch
+            {
+                // Process teardown: nothing useful left to do.
+            }
+        };
+    }
+
+    /// <summary>Splits a hotkey expression such as <c>CTRL+S</c> into virtual-key codes.</summary>
+    private static ushort[] ParseKeyExpression(string? expression)
+    {
+        if (string.IsNullOrWhiteSpace(expression))
+        {
+            throw new ArgumentException("key requires key.");
+        }
+
+        return expression
+            .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ParseVirtualKey)
+            .ToArray();
+    }
+
+    private static void TrackButton(uint downFlag)
+    {
+        lock (HeldGate)
+        {
+            if (!HeldButtons.Contains(downFlag))
+            {
+                HeldButtons.Add(downFlag);
+            }
+        }
+    }
+
+    private static void UntrackButton(uint downFlag)
+    {
+        lock (HeldGate)
+        {
+            HeldButtons.Remove(downFlag);
+        }
+    }
+
+    private static void TrackKey(ushort virtualKey)
+    {
+        lock (HeldGate)
+        {
+            if (!HeldKeys.Contains(virtualKey))
+            {
+                HeldKeys.Add(virtualKey);
+            }
+        }
+    }
+
+    private static void UntrackKey(ushort virtualKey)
+    {
+        lock (HeldGate)
+        {
+            HeldKeys.Remove(virtualKey);
+        }
+    }
+
+    /// <summary>Releases everything this process left down. Best-effort on failure paths.</summary>
+    private static void ReleaseHeldInputs()
+    {
+        uint[] buttons;
+        ushort[] keys;
+        lock (HeldGate)
+        {
+            buttons = HeldButtons.ToArray();
+            keys = HeldKeys.ToArray();
+            HeldButtons.Clear();
+            HeldKeys.Clear();
+        }
+
+        try
+        {
+            foreach (var button in buttons)
+            {
+                SendMouse(button == MouseRightDown ? MouseRightUp : MouseLeftUp, 0);
+            }
+        }
+        catch
+        {
+            // Preserve the caller's failure.
+        }
+
+        try
+        {
+            if (keys.Length > 0)
+            {
+                Send(keys
+                    .Reverse()
+                    .Select(virtualKey => KeyboardInputFor(virtualKey, KeyEventKeyUp))
+                    .ToArray());
+            }
+        }
+        catch
+        {
+            // Preserve the caller's failure.
+        }
+    }
 
     private static async Task DragAsync(
         int startX,

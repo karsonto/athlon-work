@@ -28,14 +28,17 @@ public sealed class CuaTool(
         "getState", "screenshot",
         "invoke", "setValue", "performAction", "selectText",
         "click", "typeText", "pressKey", "scroll", "drag",
-        "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent"
+        "mouseDown", "mouseUp", "keyDown", "keyUp", "releaseInputs",
+        "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent",
+        "runCode"
     ];
 
     /// <summary>Methods that reach the desktop for one application and therefore need consent.</summary>
     private static readonly HashSet<string> DesktopMethods = new(StringComparer.Ordinal)
     {
         "getState", "screenshot", "invoke", "setValue", "performAction", "selectText",
-        "click", "typeText", "pressKey", "scroll", "drag"
+        "click", "typeText", "pressKey", "scroll", "drag",
+        "mouseDown", "mouseUp", "keyDown", "keyUp"
     };
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
@@ -102,6 +105,12 @@ public sealed class CuaTool(
             "pressKey" => await PressKeyAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "scroll" => await ScrollAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "drag" => await DragAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "mouseDown" => await ActAsync("mouse_down", parameters, session, cancellationToken).ConfigureAwait(false),
+            "mouseUp" => await ActAsync("mouse_up", parameters, session, cancellationToken).ConfigureAwait(false),
+            "keyDown" => await KeyHoldAsync("key_down", parameters, session, cancellationToken).ConfigureAwait(false),
+            "keyUp" => await KeyHoldAsync("key_up", parameters, session, cancellationToken).ConfigureAwait(false),
+            "releaseInputs" => await ReleaseInputsAsync(cancellationToken).ConfigureAwait(false),
+            "runCode" => await RunProgramAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             _ => Unsupported(method)
         };
     }
@@ -529,6 +538,62 @@ public sealed class CuaTool(
             new { snapshotId = next.Id });
     }
 
+    /// <summary>
+    /// Holds or releases keys without the automatic release a <c>pressKey</c> performs, which is what
+    /// chorded drags and modifier-held selections need.
+    /// </summary>
+    private async Task<ToolResult> KeyHoldAsync(
+        string action,
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var key = ParamString(parameters, "key");
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("key"));
+        }
+
+        var modifiers = ParamStringArray(parameters, "modifiers");
+        var expression = modifiers.Count == 0 ? key : $"{string.Join('+', modifiers)}+{key}";
+        var snapshot = ResolveSnapshot(parameters, session);
+        if (snapshot is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingSnapshot());
+        }
+
+        var observation = await host.InteractAsync(
+            new ComputerUseInteractRequest(
+                snapshot.FrameId,
+                action,
+                ParamString(parameters, "elementId"),
+                Text: null,
+                Key: expression),
+            cancellationToken).ConfigureAwait(false);
+        var next = session.SetSnapshot(
+            snapshot.AppId,
+            snapshot.WindowId,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new { snapshotId = next.Id });
+    }
+
+    /// <summary>
+    /// Releases everything a held-input action left down. Works without a snapshot on purpose: it is
+    /// the cleanup call for a program that failed halfway.
+    /// </summary>
+    private async Task<ToolResult> ReleaseInputsAsync(CancellationToken cancellationToken)
+    {
+        await host.ReleaseInputsAsync(cancellationToken).ConfigureAwait(false);
+        return ToolResult.Success(
+            "Input released",
+            JsonSerializer.Serialize(new { released = true }));
+    }
+
     private async Task<ToolResult> ScrollAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
@@ -615,6 +680,185 @@ public sealed class CuaTool(
                 .ConfigureAwait(false),
             _ => Unsupported(name ?? "performAction")
         };
+    }
+
+    // --- program mode -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Maximum steps one <c>runCode</c> call executes. A program is a convenience, not a scripting
+    /// runtime, so the cap keeps a runaway batch from holding the desktop indefinitely.
+    /// </summary>
+    private const int MaxProgramSteps = 100;
+
+    private const int MaxProgramRepeat = 50;
+
+    private const int MaxProgramContentChars = 1500;
+
+    private sealed record ProgramStep(
+        int Index,
+        string Method,
+        bool Ok,
+        string? Summary,
+        string? Detail);
+
+    /// <summary>
+    /// The dsh <c>cua_run_code</c> equivalent: several <c>cua</c> calls in one tool round trip.
+    ///
+    /// dsh hands the model a real script runtime. This build ships no scripting engine, so a program
+    /// is a declared step list: each step names a <c>cua</c> method plus its params, and every step
+    /// goes through the same dispatch path as a direct call. That means the per-application consent
+    /// gate and the snapshot bookkeeping still apply, and the point of <c>run_code</c> — collapsing a
+    /// multi-step interaction into one call — is preserved without inventing a language to sandbox.
+    /// </summary>
+    private async Task<ToolResult> RunProgramAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (parameters is not { ValueKind: JsonValueKind.Object } root
+            || !root.TryGetProperty("steps", out var steps)
+            || steps.ValueKind != JsonValueKind.Array)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("steps"));
+        }
+
+        // A failed step usually invalidates whatever the next step assumed, so stop by default.
+        var stopOnError = !(root.TryGetProperty("stopOnError", out var stopElement)
+            && stopElement.ValueKind == JsonValueKind.False);
+
+        var records = new List<ProgramStep>();
+        var executed = 0;
+        var failed = 0;
+        var stoppedEarly = false;
+
+        foreach (var step in steps.EnumerateArray())
+        {
+            if (executed >= MaxProgramSteps)
+            {
+                stoppedEarly = true;
+                break;
+            }
+
+            if (step.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var method = ParamString(step, "method");
+            if (string.IsNullOrWhiteSpace(method))
+            {
+                records.Add(new ProgramStep(
+                    executed++,
+                    "(missing method)",
+                    false,
+                    null,
+                    "Each step needs a `method`."));
+                failed++;
+                if (stopOnError)
+                {
+                    stoppedEarly = true;
+                    break;
+                }
+
+                continue;
+            }
+
+            if (string.Equals(method, "runCode", StringComparison.OrdinalIgnoreCase))
+            {
+                return ToolResult.Failure(
+                    "Computer Use failed",
+                    JsonSerializer.Serialize(new
+                    {
+                        code = "cua.invalid_args",
+                        message = "`runCode` cannot call itself.",
+                        hint = "Inline the nested steps instead."
+                    }));
+            }
+
+            var stepParameters = step.TryGetProperty("params", out var declared)
+                && declared.ValueKind == JsonValueKind.Object
+                    ? (JsonElement?)declared
+                    : null;
+            var repeat = Math.Clamp(ParamInt(step, "repeat") ?? 1, 1, MaxProgramRepeat);
+
+            for (var iteration = 0; iteration < repeat && executed < MaxProgramSteps; iteration++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (string.Equals(method, "wait", StringComparison.OrdinalIgnoreCase))
+                {
+                    var delay = Math.Clamp(ParamInt(stepParameters, "ms") ?? 250, 0, 10_000);
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                    records.Add(new ProgramStep(executed++, method, true, $"waited {delay} ms", null));
+                    continue;
+                }
+
+                var result = await DispatchAsync(method, stepParameters, session, cancellationToken)
+                    .ConfigureAwait(false);
+                if (result.Succeeded)
+                {
+                    records.Add(new ProgramStep(
+                        executed++,
+                        method,
+                        true,
+                        result.Summary,
+                        TruncateProgramContent(result.Content)));
+                    continue;
+                }
+
+                records.Add(new ProgramStep(
+                    executed++,
+                    method,
+                    false,
+                    result.Summary,
+                    TruncateProgramContent(result.Error)));
+                failed++;
+                if (stopOnError)
+                {
+                    stoppedEarly = true;
+                    break;
+                }
+            }
+
+            if (stoppedEarly)
+            {
+                break;
+            }
+        }
+
+        var payload = JsonSerializer.Serialize(
+            new
+            {
+                executed,
+                failed,
+                stopped_early = stoppedEarly,
+                steps = records.Select(record => new
+                {
+                    index = record.Index,
+                    method = record.Method,
+                    ok = record.Ok,
+                    summary = record.Summary,
+                    detail = record.Detail
+                })
+            },
+            new JsonSerializerOptions { WriteIndented = true });
+
+        return failed == 0
+            ? ToolResult.Success($"Program completed ({executed} step(s))", payload)
+            : ToolResult.Failure($"Program stopped after {failed} failed step(s)", payload);
+    }
+
+    /// <summary>Keeps one step's payload from dominating the whole program result.</summary>
+    private static string? TruncateProgramContent(string? content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return content;
+        }
+
+        return content.Length <= MaxProgramContentChars
+            ? content
+            : string.Concat(content.AsSpan(0, MaxProgramContentChars), "… (truncated)");
     }
 
     private static CuaSnapshotHandle? ResolveSnapshot(JsonElement? parameters, CuaSessionHandles session)
@@ -724,6 +968,7 @@ public sealed class CuaTool(
             {
                 "App/window handles are logical (title/process) until the native helper phase.",
                 "listApps reports applications selected in this session; getApp resolves a selector directly.",
+                "runCode batches several cua steps into one call; each step still needs app consent.",
                 "launchApp, show, activate, mouseMove, toggleMouse, paste and sendKeyEvent are not available yet."
             }
         });
@@ -776,10 +1021,19 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           scroll({ elementId?, x?, y?, deltaLinesY })
           drag({ x, y, toX, toY, elementId? })
 
+        Program mode (the cua_run_code equivalent)
+          runCode({ steps: [{ method, params?, repeat? }], stopOnError? })
+            Runs several cua calls in one tool round trip and returns one record per step.
+            method=wait with params={ ms } pauses instead of calling the desktop.
+            repeat runs one step more than once (max 50); a program stops at 100 steps.
+            Every step still passes the application consent gate, so a program cannot
+            reach an app a direct call would have been refused.
+
         Rules
           - Element ids belong to one snapshot. Re-read getState after an action instead of reusing them.
           - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
           - Prefer elementId over pixels when the target exists in the tree.
+          - Use runCode when a task needs several steps in a row; it saves a round trip each.
           - Not available in this build: show, activate, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
         """;
 }

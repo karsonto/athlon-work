@@ -23,6 +23,13 @@ public sealed class NullComputerUseAutomationHost : IComputerUseAutomationHost
         CancellationToken cancellationToken = default) =>
         Task.FromException<string>(Unavailable());
 
+    /// <summary>
+    /// Succeeds: this host never injects input, so there is nothing held. Cleanup paths must not be
+    /// the place that throws "unavailable".
+    /// </summary>
+    public Task ReleaseInputsAsync(CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     private static InvalidOperationException Unavailable() =>
         new("Computer Use automation is unavailable in this host.");
 }

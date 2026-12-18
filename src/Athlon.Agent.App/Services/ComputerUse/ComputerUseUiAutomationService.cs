@@ -365,6 +365,43 @@ public sealed class ComputerUseUiAutomationService : IComputerUseUiBackend
     public bool IsElementAvailable(string token, string elementId) =>
         TryResolve(token, elementId, out var element) && IsAvailable(element);
 
+    public bool TryGetElementBounds(
+        string token,
+        string elementId,
+        out int x,
+        out int y,
+        out int width,
+        out int height)
+    {
+        x = 0;
+        y = 0;
+        width = 0;
+        height = 0;
+        if (!TryResolve(token, elementId, out var element))
+        {
+            return false;
+        }
+
+        try
+        {
+            var bounds = element.Current.BoundingRectangle;
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                return false;
+            }
+
+            x = (int)Math.Round(bounds.Left);
+            y = (int)Math.Round(bounds.Top);
+            width = (int)Math.Round(bounds.Width);
+            height = (int)Math.Round(bounds.Height);
+            return true;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
+    }
+
     public bool MatchesCurrentDesktop(string? token, string? elementId, string? name)
     {
         if (!string.IsNullOrWhiteSpace(token)

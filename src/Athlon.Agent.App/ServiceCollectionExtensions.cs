@@ -211,6 +211,9 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseInputService>());
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseAttachmentPruner>();
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter,
+            Athlon.Agent.App.Services.ComputerUse.ComputerUseActivityHighlighter>();
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseAutomationHost>(sp =>
             new Athlon.Agent.App.Services.ComputerUse.ComputerUseAutomationHost(
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>(),
@@ -221,7 +224,9 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IAgentRunContextAccessor>(),
                 sp.GetRequiredService<AuditLogService>(),
                 sp.GetRequiredService<AppSettings>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>()));
+                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>()));
 
         services.AddSingleton(sp => new KnowledgeViewModel(
             sp.GetRequiredService<IKnowledgeStore>(),

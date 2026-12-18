@@ -64,6 +64,18 @@ public interface IComputerUseUiBackend
     bool IsElementAvailable(string token, string elementId);
 
     /// <summary>
+    /// Physical desktop bounds of one element, used to outline the target before acting on it.
+    /// Returns false when the token expired or the element has no usable rectangle.
+    /// </summary>
+    bool TryGetElementBounds(
+        string token,
+        string elementId,
+        out int x,
+        out int y,
+        out int width,
+        out int height);
+
+    /// <summary>
     /// True when <paramref name="elementId"/> is still on the desktop, or when
     /// <paramref name="name"/> matches some visible control. Used by the wait conditions, which
     /// deliberately work without a live frame.
