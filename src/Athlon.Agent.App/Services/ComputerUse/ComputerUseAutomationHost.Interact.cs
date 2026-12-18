@@ -100,6 +100,9 @@ public sealed partial class ComputerUseAutomationHost
             var actualStrategy = resolveStrategy;
             // Set inside the overlay-hidden closure, then read by the audit log and observation.
             var usedElementNative = false;
+            // True when the action reached the target through posted window messages instead of the
+            // system input queue, i.e. without borrowing the foreground.
+            var usedBackgroundInput = false;
 
             int resolvedX = 0;
             int resolvedY = 0;
@@ -289,30 +292,51 @@ public sealed partial class ComputerUseAutomationHost
                 var inputStarted = ComputerUseTiming.Stamp();
                 try
                 {
-                    if (useElementForTyping)
-                    {
-                        await inputService.ExecuteAsync(
-                            "click",
+                    // A window-targeted frame posts into that window's own message queue first. System
+                    // input would activate the window under the pointer, which is exactly the
+                    // "the operated application jumps to the front mid-run" behaviour: posting leaves
+                    // the user's focus and z-order alone. Actions that need a real pointer (drag,
+                    // scroll, held buttons) and frameworks that ignore synthetic messages fall through
+                    // to the system route below.
+                    var posted = frame.ObserveTarget is not null
+                        && frame.ForegroundWindowHandle != 0
+                        && await inputService.TryExecuteBackgroundAsync(
+                            frame.ForegroundWindowHandle,
+                            request.Action,
                             x,
                             y,
-                            null,
-                            null,
-                            null,
-                            null,
-                            0,
+                            request.Text,
+                            request.Key,
+                            CancellationToken.None).ConfigureAwait(false);
+                    usedBackgroundInput = posted;
+
+                    if (!posted)
+                    {
+                        if (useElementForTyping)
+                        {
+                            await inputService.ExecuteAsync(
+                                "click",
+                                x,
+                                y,
+                                null,
+                                null,
+                                null,
+                                null,
+                                0,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+
+                        await inputService.ExecuteAsync(
+                            request.Action,
+                            x,
+                            y,
+                            endX,
+                            endY,
+                            request.Text,
+                            request.Key,
+                            request.ScrollDelta,
                             CancellationToken.None).ConfigureAwait(false);
                     }
-
-                    await inputService.ExecuteAsync(
-                        request.Action,
-                        x,
-                        y,
-                        endX,
-                        endY,
-                        request.Text,
-                        request.Key,
-                        request.ScrollDelta,
-                        CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -408,6 +432,7 @@ public sealed partial class ComputerUseAutomationHost
                     end_x = resolvedEndX,
                     end_y = resolvedEndY,
                     resolved_via = ComputerUseResolveStrategyClassifier.ToWireValue(actualStrategy),
+                    background_input = usedBackgroundInput,
                     foreground_window = result?.Ui.ForegroundWindowTitle ?? frame.ForegroundWindowTitle,
                     timings = phaseTimings.ToPayload()
                 },

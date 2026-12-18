@@ -159,6 +159,36 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                 }));
                 break;
 
+            case CuaHelperMethods.PostKey:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    pressed = WindowsDesktop.PostKey(
+                        ReadLong(inbound, "hwnd") ?? 0,
+                        ReadString(inbound, "key") ?? string.Empty)
+                }));
+                break;
+
+            case CuaHelperMethods.CaptureWindow:
+                // Window pixels, not a desktop rectangle: the picture the preview and the model get
+                // is the operated application even when another window covers it, and nothing is
+                // raised or focused to produce it.
+                var capturedWindow = WindowCapture.Capture(
+                    ReadLong(inbound, "hwnd") ?? 0,
+                    ReadInt(inbound, "timeoutMs") ?? 2000);
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    mimeType = capturedWindow.MimeType,
+                    data = Convert.ToBase64String(capturedWindow.ImageBytes),
+                    pixelWidth = capturedWindow.PixelWidth,
+                    pixelHeight = capturedWindow.PixelHeight,
+                    left = capturedWindow.Left,
+                    top = capturedWindow.Top,
+                    width = capturedWindow.Width,
+                    height = capturedWindow.Height,
+                    via = capturedWindow.Via
+                }));
+                break;
+
             case CuaHelperMethods.CaptureUiTree:
                 var tree = uiAutomation.Capture(
                     ReadInt(inbound, "maxDepth") ?? 3,

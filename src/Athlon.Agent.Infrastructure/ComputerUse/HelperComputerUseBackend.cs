@@ -239,4 +239,145 @@ public sealed class HelperComputerUseInputBackend(CuaHelperClient client, Comput
                 outcome.ErrorMessage ?? $"The computer-use helper did not run `{CuaHelperMethods.InjectInput}`.");
         }
     }
+
+    /// <summary>
+    /// Posts the action into the target window's queue instead of injecting it at the cursor.
+    ///
+    /// Mouse and character input both live here: a system (SendInput) click activates the window under
+    /// the pointer, which is what made the operated application jump to the front mid-run. Posting
+    /// delivers the same event without touching z-order or focus. Drag, scroll and held-button input
+    /// stay on the system route, where they need a real pointer.
+    /// </summary>
+    public async Task<bool> TryExecuteBackgroundAsync(
+        nint windowHandle,
+        string action,
+        int screenX,
+        int screenY,
+        string? text,
+        string? key,
+        CancellationToken cancellationToken)
+    {
+        if (windowHandle == 0)
+        {
+            return false;
+        }
+
+        var hwnd = (long)windowHandle;
+        var (method, payload, field) = action switch
+        {
+            "click" => (CuaHelperMethods.PostClick, (object)new { hwnd, screenX, screenY, button = "left" }, "clicked"),
+            "right_click" => (CuaHelperMethods.PostClick, new { hwnd, screenX, screenY, button = "right" }, "clicked"),
+            "type_text" => (CuaHelperMethods.PostText, new { hwnd, text }, "typed"),
+            "key" or "hotkey" => (CuaHelperMethods.PostKey, new { hwnd, key }, "pressed"),
+            _ => (string.Empty, (object)new { }, string.Empty)
+        };
+
+        if (method.Length == 0)
+        {
+            return false;
+        }
+
+        if (action == "double_click")
+        {
+            // A double click is two posted pairs; the target's own double-click detection does the rest.
+            return await PostAsync(CuaHelperMethods.PostClick, new { hwnd, screenX, screenY, button = "left" }, "clicked", cancellationToken).ConfigureAwait(false)
+                && await PostAsync(CuaHelperMethods.PostClick, new { hwnd, screenX, screenY, button = "left" }, "clicked", cancellationToken).ConfigureAwait(false);
+        }
+
+        return await PostAsync(method, payload, field, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> PostAsync(
+        string method,
+        object payload,
+        string resultField,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await client
+            .CallAsync(method, payload, TimeSpan.FromSeconds(15), cancellationToken)
+            .ConfigureAwait(false);
+        if (!outcome.Success)
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(outcome.PayloadJson);
+        return document.RootElement.TryGetProperty(resultField, out var value)
+            && value.ValueKind == JsonValueKind.True;
+    }
+}
+
+/// <summary>
+/// <see cref="IComputerUseWindowCapture"/> served by the helper process.
+///
+/// The helper renders the window itself (Windows Graphics Capture, falling back to PrintWindow), so a
+/// covered or unfocused application still produces a correct picture and nothing has to be raised to
+/// take one.
+/// </summary>
+public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeSpan? timeout = null)
+    : IComputerUseWindowCapture
+{
+    private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromSeconds(10);
+
+    public bool IsAvailable => true;
+
+    public async Task<ComputerUseWindowCaptureResult?> CaptureAsync(
+        nint windowHandle,
+        CancellationToken cancellationToken = default)
+    {
+        if (windowHandle == 0)
+        {
+            return null;
+        }
+
+        var outcome = await client
+            .CallAsync(
+                CuaHelperMethods.CaptureWindow,
+                new { hwnd = (long)windowHandle },
+                _timeout,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!outcome.Success || string.IsNullOrWhiteSpace(outcome.PayloadJson))
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(outcome.PayloadJson);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("data", out var dataElement) || dataElement.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var data = dataElement.GetString();
+        if (string.IsNullOrEmpty(data))
+        {
+            return null;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(data);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        return new ComputerUseWindowCaptureResult(
+            bytes,
+            root.TryGetProperty("mimeType", out var mime) && mime.ValueKind == JsonValueKind.String
+                ? mime.GetString() ?? "image/png"
+                : "image/png",
+            ReadInt(root, "pixelWidth"),
+            ReadInt(root, "pixelHeight"),
+            ReadInt(root, "left"),
+            ReadInt(root, "top"),
+            ReadInt(root, "width"),
+            ReadInt(root, "height"));
+    }
+
+    private static int ReadInt(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.TryGetInt32(out var parsed) ? parsed : 0;
 }

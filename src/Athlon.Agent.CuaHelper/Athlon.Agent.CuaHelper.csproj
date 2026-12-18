@@ -4,7 +4,10 @@
     <OutputType>Exe</OutputType>
     <!-- Windows-targeted because this process owns UI Automation (UIAutomationClient ships with the
          Windows Desktop framework) and Win32 input. The host UI thread stays free. -->
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- windows10.0.19041 so the helper can use Windows Graphics Capture: it renders one window's
+         own pixels, so the preview shows the operated application instead of the topmost window. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

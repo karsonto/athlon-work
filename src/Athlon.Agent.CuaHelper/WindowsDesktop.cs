@@ -26,8 +26,15 @@ internal static class WindowsDesktop
     private const int WmRButtonDown = 0x0204;
     private const int WmRButtonUp = 0x0205;
     private const int WmChar = 0x0102;
+    private const int WmKeyDown = 0x0100;
+    private const int WmKeyUp = 0x0101;
+    private const int WmSysKeyDown = 0x0104;
+    private const int WmSysKeyUp = 0x0105;
     private const int MkLButton = 0x0001;
     private const int MkRButton = 0x0002;
+    private const uint CwpSkipInvisible = 0x0001;
+    private const uint CwpSkipDisabled = 0x0002;
+    private const uint CwpSkipTransparent = 0x0004;
 
     public sealed record WindowInfo(
         long Hwnd,
@@ -245,11 +252,35 @@ internal static class WindowsDesktop
             return false;
         }
 
+        // Chromium/WebView2 and other DirectComposition hosts render into a child HWND, so a message
+        // posted to the frame window never reaches the renderer. Post to the deepest child under the
+        // point, in that child's own client space.
+        var target = ChildWindowFromPointEx(
+            handle,
+            new Point { X = point.X, Y = point.Y },
+            CwpSkipInvisible | CwpSkipDisabled | CwpSkipTransparent);
+        if (target == IntPtr.Zero)
+        {
+            target = handle;
+        }
+        else
+        {
+            var local = new Point { X = screenX, Y = screenY };
+            if (!ScreenToClient(target, ref local))
+            {
+                target = handle;
+            }
+            else
+            {
+                point = local;
+            }
+        }
+
         var packed = MakeLParam(point.X, point.Y);
         var button = rightButton ? MkRButton : MkLButton;
-        return PostMessage(handle, WmMouseMove, IntPtr.Zero, (IntPtr)packed)
-            && PostMessage(handle, rightButton ? WmRButtonDown : WmLButtonDown, (IntPtr)button, (IntPtr)packed)
-            && PostMessage(handle, rightButton ? WmRButtonUp : WmLButtonUp, IntPtr.Zero, (IntPtr)packed);
+        return PostMessage(target, WmMouseMove, IntPtr.Zero, (IntPtr)packed)
+            && PostMessage(target, rightButton ? WmRButtonDown : WmLButtonDown, (IntPtr)button, (IntPtr)packed)
+            && PostMessage(target, rightButton ? WmRButtonUp : WmLButtonUp, IntPtr.Zero, (IntPtr)packed);
     }
 
     /// <summary>
@@ -268,12 +299,15 @@ internal static class WindowsDesktop
             return false;
         }
 
+        // One focused control receives the characters; when the app has never had focus, fall back to
+        // the window itself so the caller still gets a truthful success/failure answer.
+        var target = FocusedControlOf(handle) ?? handle;
         for (var index = 0; index < text.Length; index++)
         {
             var character = text[index];
             if (char.IsHighSurrogate(character) && index + 1 < text.Length)
             {
-                if (!PostMessage(handle, WmChar, (IntPtr)char.ConvertToUtf32(character, text[index + 1]), (IntPtr)1))
+                if (!PostMessage(target, WmChar, (IntPtr)char.ConvertToUtf32(character, text[index + 1]), (IntPtr)1))
                 {
                     return false;
                 }
@@ -282,13 +316,117 @@ internal static class WindowsDesktop
                 continue;
             }
 
-            if (!PostMessage(handle, WmChar, (IntPtr)character, (IntPtr)1))
+            if (!PostMessage(target, WmChar, (IntPtr)character, (IntPtr)1))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Posts a key or hotkey expression (<c>ENTER</c>, <c>CTRL+S</c>) without touching the foreground.
+    ///
+    /// Only control keys are posted: characters go through WM_CHAR in <see cref="PostText"/>, because
+    /// a virtual key alone does not carry the layout-dependent character the app expects.
+    /// </summary>
+    public static bool PostKey(long hwnd, string expression)
+    {
+        var handle = new IntPtr(hwnd);
+        if (handle == IntPtr.Zero || !IsWindow(handle) || string.IsNullOrWhiteSpace(expression))
+        {
+            return false;
+        }
+
+        var keys = ParseKeyExpression(expression);
+        if (keys.Length == 0)
+        {
+            return false;
+        }
+
+        var target = FocusedControlOf(handle) ?? handle;
+        var extended = keys.Length > 1;
+        var down = extended ? WmSysKeyDown : WmKeyDown;
+        var up = extended ? WmSysKeyUp : WmKeyUp;
+
+        for (var index = 0; index < keys.Length; index++)
+        {
+            if (!PostMessage(target, down, (IntPtr)keys[index], (IntPtr)1))
+            {
+                return false;
+            }
+        }
+
+        for (var index = keys.Length - 1; index >= 0; index--)
+        {
+            if (!PostMessage(target, up, (IntPtr)keys[index], unchecked((IntPtr)(int)0xC0000001)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The control that holds keyboard focus inside the target application's window.</summary>
+    private static IntPtr? FocusedControlOf(IntPtr handle)
+    {
+        var threadId = GetWindowThreadProcessId(handle, out _);
+        if (threadId == 0)
+        {
+            return null;
+        }
+
+        var info = new GuiThreadInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<GuiThreadInfo>() };
+        if (GetGUIThreadInfo(threadId, ref info) && info.HwndFocus != IntPtr.Zero && IsWindow(info.HwndFocus))
+        {
+            return info.HwndFocus;
+        }
+
+        return null;
+    }
+
+    private static ushort[] ParseKeyExpression(string expression) =>
+        expression
+            .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ParseVirtualKey)
+            .ToArray();
+
+    private static ushort ParseVirtualKey(string key)
+    {
+        var normalized = key.Trim().ToUpperInvariant();
+        if (normalized.Length == 1)
+        {
+            var code = VkKeyScan(normalized[0]);
+            if (code != -1)
+            {
+                return (ushort)(code & 0xFF);
+            }
+        }
+
+        return normalized switch
+        {
+            "CTRL" or "CONTROL" => 0x11,
+            "SHIFT" => 0x10,
+            "ALT" => 0x12,
+            "WIN" or "WINDOWS" => 0x5B,
+            "ENTER" or "RETURN" => 0x0D,
+            "TAB" => 0x09,
+            "ESC" or "ESCAPE" => 0x1B,
+            "BACKSPACE" => 0x08,
+            "DELETE" or "DEL" => 0x2E,
+            "SPACE" => 0x20,
+            "UP" => 0x26,
+            "DOWN" => 0x28,
+            "LEFT" => 0x25,
+            "RIGHT" => 0x27,
+            "HOME" => 0x24,
+            "END" => 0x23,
+            "PAGEUP" => 0x21,
+            "PAGEDOWN" => 0x22,
+            _ => throw new ArgumentException($"Unsupported key '{key}'.")
+        };
     }
 
     private static int MakeLParam(int x, int y) => ((y & 0xFFFF) << 16) | (x & 0xFFFF);
@@ -394,6 +532,29 @@ internal static class WindowsDesktop
         public int X;
         public int Y;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public IntPtr HwndActive;
+        public IntPtr HwndFocus;
+        public IntPtr HwndCapture;
+        public IntPtr HwndMenuOwner;
+        public IntPtr HwndMoveSize;
+        public IntPtr HwndCaret;
+        public Rect CaretRect;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr ChildWindowFromPointEx(IntPtr parent, Point point, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern short VkKeyScan(char character);
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(IntPtr hwnd, int command);

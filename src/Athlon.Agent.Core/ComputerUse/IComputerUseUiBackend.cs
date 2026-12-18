@@ -101,4 +101,24 @@ public interface IComputerUseInputBackend
         string? key,
         int scrollDelta,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Posts one action straight into a window's message queue, so the operated application never has
+    /// to be the foreground window.
+    ///
+    /// System input (SendInput) needs the target in front: the first synthetic click activates the
+    /// window under the pointer, which is exactly the "the software jumps to the front while the agent
+    /// works" behaviour this route removes. Posting leaves z-order and focus untouched, at the price
+    /// that some frameworks ignore synthetic messages — hence the false return and the caller's
+    /// documented fallback to system input.
+    /// </summary>
+    /// <returns>True when the action was posted and the target accepted it.</returns>
+    Task<bool> TryExecuteBackgroundAsync(
+        nint windowHandle,
+        string action,
+        int screenX,
+        int screenY,
+        string? text,
+        string? key,
+        CancellationToken cancellationToken) => Task.FromResult(false);
 }

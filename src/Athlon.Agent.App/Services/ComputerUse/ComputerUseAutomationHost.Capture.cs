@@ -117,6 +117,35 @@ public sealed partial class ComputerUseAutomationHost
                         $"No visible window matching '{target.WindowTitle}'.");
                 }
 
+                // Render the window itself first: a desktop rectangle would show whichever window is
+                // on top — usually the agent shell — and raising the target to fix the picture takes
+                // the user's focus. The window render keeps everything where the user put it.
+                if (windowCapture is { IsAvailable: true })
+                {
+                    var frame = windowCapture
+                        .CaptureAsync(windowHandle, cancellationToken: CancellationToken.None)
+                        .GetAwaiter()
+                        .GetResult();
+                    if (frame is not null && frame.Width > 0 && frame.Height > 0)
+                    {
+                        return (
+                            captureService.CaptureWindowFrame(
+                                frame.ImageBytes,
+                                frame.Left,
+                                frame.Top,
+                                frame.Width,
+                                frame.Height,
+                                ResolveMonitorDpiScale(new ComputerUseMonitorBounds(
+                                    frame.Left,
+                                    frame.Top,
+                                    frame.Left + frame.Width,
+                                    frame.Top + frame.Height)),
+                                null,
+                                null),
+                            windowHandle);
+                    }
+                }
+
                 // DPI is only used for reporting; a window rect is already in physical pixels.
                 return (
                     captureService.CaptureRect(

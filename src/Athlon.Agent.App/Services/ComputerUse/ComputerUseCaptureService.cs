@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -182,6 +183,65 @@ public sealed class ComputerUseCaptureService(
 
             ReleaseDC(IntPtr.Zero, screenDc);
         }
+    }
+
+    /// <summary>
+    /// Wraps pixels that were rendered from the target window itself into the record the observation
+    /// expects.
+    ///
+    /// A window-rendered frame already shows the operated application, so the desktop rectangle it
+    /// occupies is only used for coordinate mapping. The preview is fed here too, which is what makes
+    /// the floating monitor show the application instead of whichever window happens to be on top.
+    /// </summary>
+    public ComputerUseCapturedDesktop CaptureWindowFrame(
+        byte[] imageBytes,
+        int left,
+        int top,
+        int width,
+        int height,
+        double dpiScale,
+        int? cursorX,
+        int? cursorY)
+    {
+        if (imageBytes.Length == 0 || width <= 0 || height <= 0)
+        {
+            throw new InvalidOperationException("The captured window frame is empty.");
+        }
+
+        var source = Decode(imageBytes);
+        var encoded = ComputerUseScreenshotEncoder.Encode(
+            source,
+            width,
+            height,
+            new ComputerUseScreenshotOptions(
+                _settings.ScreenshotMaxLongestEdge,
+                _settings.ScreenshotJpegQuality));
+
+        monitorFeed?.Publish(encoded.Bytes);
+        var cursor = GetCursorPos(out var current) ? current : default;
+        return new ComputerUseCapturedDesktop(
+            encoded.Bytes,
+            left,
+            top,
+            width,
+            height,
+            dpiScale,
+            cursorX ?? cursor.X,
+            cursorY ?? cursor.Y,
+            encoded.ImageWidth,
+            encoded.ImageHeight,
+            encoded.MimeType);
+    }
+
+    private static BitmapSource Decode(byte[] imageBytes)
+    {
+        using var stream = new MemoryStream(imageBytes, writable: false);
+        var frame = BitmapFrame.Create(
+            stream,
+            BitmapCreateOptions.None,
+            BitmapCacheOption.OnLoad);
+        frame.Freeze();
+        return frame;
     }
 
     /// <summary>Monitor rectangles in virtual-screen order; used for <c>monitor_index</c> targeting.</summary>

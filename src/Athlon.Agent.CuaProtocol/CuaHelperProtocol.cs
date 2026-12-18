@@ -45,6 +45,16 @@ public static class CuaHelperMethods
     /// <summary>Posts characters to a window's message queue, leaving the foreground alone.</summary>
     public const string PostText = "postText";
 
+    /// <summary>Posts a key or hotkey (for example <c>CTRL+S</c>) to a window, leaving the foreground alone.</summary>
+    public const string PostKey = "postKey";
+
+    /// <summary>
+    /// Captures one window's own pixels — occluded, unfocused and never raised — so the preview and
+    /// the model both see the application being operated instead of whatever window happens to be on
+    /// top of it.
+    /// </summary>
+    public const string CaptureWindow = "captureWindow";
+
     /// <summary>Walks the requested (or foreground) window and returns the accessibility tree.</summary>
     public const string CaptureUiTree = "captureUiTree";
 
