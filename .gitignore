@@ -32,6 +32,8 @@ installer/
 Releases/
 *.nupkg
 *.snupkg
+# Allow intentionally vendored offline packages
+!vendor/nuget/*.nupkg
 
 # Runtime data and logs
 logs/
