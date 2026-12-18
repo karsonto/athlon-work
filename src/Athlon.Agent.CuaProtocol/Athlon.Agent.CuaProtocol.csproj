@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Athlon.Agent.CuaProtocol</AssemblyName>
+    <RootNamespace>Athlon.Agent.CuaProtocol</RootNamespace>
+    <Description>Wire contract between the host and the computer-use helper process.</Description>
+  </PropertyGroup>
+
+</Project>
