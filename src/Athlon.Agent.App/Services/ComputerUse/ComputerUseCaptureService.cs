@@ -38,7 +38,9 @@ public readonly record struct ComputerUseMonitorBounds(int Left, int Top, int Ri
     public int Height => Bottom - Top;
 }
 
-public sealed class ComputerUseCaptureService(AppSettings settings)
+public sealed class ComputerUseCaptureService(
+    AppSettings settings,
+    ComputerUseMonitorFeed? monitorFeed = null)
 {
     private readonly ComputerUseSettings _settings = settings.ComputerUse;
 
@@ -143,6 +145,10 @@ public sealed class ComputerUseCaptureService(AppSettings settings)
                 new ComputerUseScreenshotOptions(
                     _settings.ScreenshotMaxLongestEdge,
                     _settings.ScreenshotJpegQuality));
+
+            // Feed the floating monitor with the exact frame the model is about to reason from.
+            // Optional so unit tests and headless callers keep constructing the service directly.
+            monitorFeed?.Publish(encoded.Bytes);
             var cursor = GetCursorPos(out var current) ? current : default;
             return new ComputerUseCapturedDesktop(
                 encoded.Bytes,

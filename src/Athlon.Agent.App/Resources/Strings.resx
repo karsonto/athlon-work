@@ -779,6 +779,12 @@
   <data name="ComputerUse_DisabledToast" xml:space="preserve">
     <value>Computer Use 已关闭</value>
   </data>
+  <data name="ComputerUse_MonitorBusy" xml:space="preserve">
+    <value>正在操作桌面…</value>
+  </data>
+  <data name="ComputerUse_MonitorIdle" xml:space="preserve">
+    <value>待命：在对话里说明要做什么</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>允许</value>
   </data>

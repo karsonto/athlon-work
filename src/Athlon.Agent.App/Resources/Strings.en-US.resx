@@ -779,6 +779,12 @@ Hold to talk</value>
   <data name="ComputerUse_DisabledToast" xml:space="preserve">
     <value>Computer Use is off</value>
   </data>
+  <data name="ComputerUse_MonitorBusy" xml:space="preserve">
+    <value>Operating the desktop…</value>
+  </data>
+  <data name="ComputerUse_MonitorIdle" xml:space="preserve">
+    <value>Idle: describe the task in the chat</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>Approve</value>
   </data>

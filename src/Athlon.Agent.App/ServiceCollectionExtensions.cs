@@ -187,6 +187,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>(),
                 sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureGate>();
+        services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseMonitorFeed>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IComputerUseDesktopCaptureSession,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseDesktopCaptureSession>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>();

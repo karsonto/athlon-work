@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly MainShellViewModel _viewModel;
     private readonly ChatTtsController _chatTtsController;
     private readonly MainWindowShutdownCoordinator _shutdownCoordinator;
+    private readonly Services.ComputerUse.ComputerUseCaptureGate _captureGate;
+    private readonly Services.ComputerUse.ComputerUseMonitorFeed _monitorFeed;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink;
     private readonly IAgentRunContextAccessor _runContextAccessor;
     private bool _shutdownInProgress;
@@ -27,6 +29,7 @@ public partial class MainWindow : Window
     private readonly RoutedEventHandler _loadedHandler;
     private readonly CancelEventHandler _closingHandler;
     private RecordWindowHost? _recordWindowHost;
+    private Windows.ComputerUseMonitorWindow? _computerUseMonitor;
 
     private ComposerBridgeHandler? _composerBridge;
     private SidebarBridgeHandler? _sidebarBridge;
@@ -44,6 +47,8 @@ public partial class MainWindow : Window
         MainShellViewModel viewModel,
         ClipboardImageAttachmentReader clipboardImageReader,
         MainWindowShutdownCoordinator shutdownCoordinator,
+        Services.ComputerUse.ComputerUseCaptureGate captureGate,
+        Services.ComputerUse.ComputerUseMonitorFeed monitorFeed,
         IAgentRunContextAccessor runContextAccessor,
         IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink,
         ChatTtsController chatTtsController)
@@ -56,6 +61,8 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         _chatTtsController = chatTtsController;
         _shutdownCoordinator = shutdownCoordinator;
+        _captureGate = captureGate;
+        _monitorFeed = monitorFeed;
         _runContextAccessor = runContextAccessor;
         _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
         DataContext = _viewModel;
@@ -477,6 +484,50 @@ public partial class MainWindow : Window
             ExecuteOnUiThread(SyncHostPageMode);
         }
 
+        if (e.PropertyName == nameof(MainShellViewModel.IsComputerUseActive))
+        {
+            ExecuteOnUiThread(SyncComputerUseMonitor);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the floating monitor in step with the computer-use switch.
+    ///
+    /// It shows the frame the agent last reasoned from, so a run can be watched without reading the
+    /// transcript. It also registers with the capture gate: a topmost window of ours that landed in
+    /// the agent's own screenshot would be reasoned about — and clicked — as if it were the target.
+    /// </summary>
+    private void SyncComputerUseMonitor()
+    {
+        if (!_viewModel.IsComputerUseActive)
+        {
+            if (_computerUseMonitor is { } closing)
+            {
+                _captureGate.Unregister(closing);
+                _computerUseMonitor = null;
+                closing.Close();
+            }
+
+            return;
+        }
+
+        if (_computerUseMonitor is { IsLoaded: true })
+        {
+            return;
+        }
+
+        var monitor = new Windows.ComputerUseMonitorWindow(_viewModel, _monitorFeed);
+        _captureGate.Register(monitor);
+        monitor.Closed += (_, _) =>
+        {
+            _captureGate.Unregister(monitor);
+            if (ReferenceEquals(_computerUseMonitor, monitor))
+            {
+                _computerUseMonitor = null;
+            }
+        };
+        _computerUseMonitor = monitor;
+        monitor.Show();
     }
 
 }
