@@ -124,6 +124,12 @@ internal static class SettingsFieldPaths
         ["cuPruneHistoricalUiTree"] = "cuPruneHistoricalUiTree",
         ["computerUse.skipScreenshotForKeyboardActions"] = "cuSkipScreenshotForKeyboard",
         ["cuSkipScreenshotForKeyboard"] = "cuSkipScreenshotForKeyboard",
+        ["power.keepAwakeWhileRunning"] = "keepAwakeWhileRunning",
+        ["keepAwakeWhileRunning"] = "keepAwakeWhileRunning",
+        ["power.keepDisplayOn"] = "keepDisplayOn",
+        ["keepDisplayOn"] = "keepDisplayOn",
+        ["power.preventSleepOnLidClose"] = "preventSleepOnLidClose",
+        ["preventSleepOnLidClose"] = "preventSleepOnLidClose",
     };
 
     public static string? Map(string path)

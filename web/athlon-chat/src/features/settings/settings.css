@@ -348,6 +348,11 @@
   color: var(--c-muted);
 }
 
+/* Privilege/OS-level refusal (e.g. lid override without elevation). */
+.native-hint.is-warning {
+  color: var(--c-warning);
+}
+
 .native-footer {
   position: sticky;
   bottom: 0;

@@ -90,6 +90,7 @@ public partial class App : Application
                 new ComposerSlashCommandRegistry(sp.GetServices<IComposerSlashCommand>()));
             services.AddSingleton<ComposerSlashCommandExecutor>();
             services.AddSingleton<SchedulerService>();
+            services.AddSingleton<KeepAwakeService>();
             services.AddSingleton<ApplicationShutdownService>();
             services.AddSingleton<AppUpdateService>();
             services.AddSingleton<ClipboardImageAttachmentReader>();
@@ -121,6 +122,9 @@ public partial class App : Application
             var settings = _services.GetRequiredService<AppSettings>();
             AppCultureManager.ApplyFromSettings(settings.Ui);
             AppThemeManager.ApplyFromSettings(settings.Ui);
+            // Hold the machine awake for the whole process lifetime when the user asked for it.
+            // Disposed with the ServiceProvider in OnExit, which restores the lid-close policy.
+            _services.GetRequiredService<KeepAwakeService>().Apply(settings.Power);
             _services.GetRequiredService<ChatReplaySnapshotCache>().Enabled =
                 settings.Ui.FastSessionSwitch && settings.Ui.CacheReplayEvents;
             StartupTrace($"Theme applied: {AppThemeManager.CurrentKind}");

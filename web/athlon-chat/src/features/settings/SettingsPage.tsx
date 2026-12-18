@@ -14,6 +14,7 @@ import {
   Sparkles,
   UserRound,
   X,
+  Zap,
 } from "lucide-react";
 import { REASONING_OPTIONS } from "@athlon/shared";
 import { useDraggableDialog } from "../shell/useDraggableDialog";
@@ -41,6 +42,7 @@ type SectionId =
   | "mcp"
   | "training"
   | "computerUse"
+  | "power"
   | "updates"
   | "about";
 
@@ -249,6 +251,7 @@ const SECTIONS: Array<{
   { id: "mcp", labelKey: "settingsMcp", fallback: "MCP", icon: Plug, keywords: "mcp search tools" },
   { id: "training", labelKey: "settingsTraining", fallback: "训练数据", icon: Bot, keywords: "training capture sft" },
   { id: "computerUse", labelKey: "settingsComputerUse", fallback: "Computer Use", icon: Cpu, keywords: "computer use screenshot uia" },
+  { id: "power", labelKey: "settingsPower", fallback: "电源", icon: Zap, keywords: "power sleep wake awake lid 电源 睡眠 唤醒 合盖 常亮" },
   { id: "updates", labelKey: "settingsUpdates", fallback: "更新", icon: RefreshCw, keywords: "update upgrade install" },
   { id: "about", labelKey: "settingsAbout", fallback: "关于", icon: Info, keywords: "about version contact" },
 ];
@@ -642,6 +645,40 @@ export function SettingsPage() {
               checked={bool("cuSkipScreenshotForKeyboard")}
               field="cuSkipScreenshotForKeyboard"
             />
+          </>
+        );
+      case "power":
+        return (
+          <>
+            <Check
+              label={t("keepAwakeWhileRunning", "Athlon 运行时保持唤醒")}
+              checked={bool("keepAwakeWhileRunning")}
+              field="keepAwakeWhileRunning"
+            />
+            <Check
+              label={t("keepDisplayOn", "同时保持屏幕常亮")}
+              checked={bool("keepDisplayOn")}
+              field="keepDisplayOn"
+              disabled={!bool("keepAwakeWhileRunning")}
+            />
+            <Check
+              label={t("preventSleepOnLidClose", "合盖也不休眠（需管理员权限）")}
+              checked={bool("preventSleepOnLidClose")}
+              field="preventSleepOnLidClose"
+              disabled={!bool("keepAwakeWhileRunning")}
+            />
+            <p className="native-hint">
+              {t(
+                "keepAwakeHint",
+                "开启后 Athlon 会向 Windows 声明唤醒需求，避免空闲睡眠中断后台会话与定时任务。注意：它只能阻止进入睡眠，无法唤醒已经睡着的电脑。"
+              )}
+            </p>
+            {bool("keepAwakeActive") ? (
+              <p className="native-hint">{t("keepAwakeActive", "当前已生效：系统不会因空闲进入睡眠。")}</p>
+            ) : null}
+            {bool("preventSleepOnLidClose") && !bool("lidOverrideActive") && str("lidOverrideError") ? (
+              <p className="native-hint is-warning">{str("lidOverrideError")}</p>
+            ) : null}
           </>
         );
       case "updates":

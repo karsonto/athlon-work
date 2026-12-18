@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly Services.ComputerUse.ComputerUseMonitorFeed _monitorFeed;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink;
     private readonly IAgentRunContextAccessor _runContextAccessor;
+    private readonly Services.KeepAwakeService _keepAwake;
     private bool _shutdownInProgress;
     private readonly PropertyChangedEventHandler _viewModelPropertyChangedHandler;
     private readonly RoutedEventHandler _loadedHandler;
@@ -51,7 +52,8 @@ public partial class MainWindow : Window
         Services.ComputerUse.ComputerUseMonitorFeed monitorFeed,
         IAgentRunContextAccessor runContextAccessor,
         IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink,
-        ChatTtsController chatTtsController)
+        ChatTtsController chatTtsController,
+        Services.KeepAwakeService keepAwake)
     {
         _ = clipboardImageReader;
         App.StartupTrace("MainWindow constructor entered");
@@ -65,6 +67,7 @@ public partial class MainWindow : Window
         _monitorFeed = monitorFeed;
         _runContextAccessor = runContextAccessor;
         _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
+        _keepAwake = keepAwake;
         DataContext = _viewModel;
 
         _viewModelPropertyChangedHandler = OnViewModelPropertyChanged;
@@ -143,7 +146,8 @@ public partial class MainWindow : Window
             UnifiedShellWebView.PostRawJsonAsync,
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
-            Dispatcher);
+            Dispatcher,
+            keepAwake: _keepAwake);
         _knowledgeBridge = new KnowledgeBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,

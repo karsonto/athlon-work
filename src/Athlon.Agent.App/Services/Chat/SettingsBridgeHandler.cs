@@ -18,6 +18,7 @@ public sealed class SettingsBridgeHandler : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly BridgeStatePusher _pusher;
     private readonly Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore _grants;
+    private readonly KeepAwakeService? _keepAwake;
     private bool _disposed;
 
     public SettingsBridgeHandler(
@@ -26,7 +27,8 @@ public sealed class SettingsBridgeHandler : IDisposable
         Func<bool> isReady,
         ISettingsBridgeHost shell,
         Dispatcher dispatcher,
-        Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore? grantStore = null)
+        Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore? grantStore = null,
+        KeepAwakeService? keepAwake = null)
     {
         _bridge = bridge;
         _postJson = postJson;
@@ -34,6 +36,7 @@ public sealed class SettingsBridgeHandler : IDisposable
         _shell = shell;
         _dispatcher = dispatcher;
         _grants = grantStore ?? new Athlon.Agent.Infrastructure.ComputerUse.JsonCuaApplicationGrantStore();
+        _keepAwake = keepAwake;
 
         // React supplies secrets via settings.setSecret — no PasswordBox sync needed.
         _shell.Settings.SyncPendingSecrets = null;
@@ -544,6 +547,31 @@ public sealed class SettingsBridgeHandler : IDisposable
         {
             s.ComputerUse.SkipScreenshotForKeyboardActions = cuSkip;
         }
+
+        // Power: apply immediately so the toggle takes effect without restarting the app.
+        var powerTouched = false;
+        if (TryGetBool(p, "keepAwakeWhileRunning", out var keepAwakeWhileRunning))
+        {
+            s.Power.KeepAwakeWhileRunning = keepAwakeWhileRunning;
+            powerTouched = true;
+        }
+
+        if (TryGetBool(p, "keepDisplayOn", out var keepDisplayOn))
+        {
+            s.Power.KeepDisplayOn = keepDisplayOn;
+            powerTouched = true;
+        }
+
+        if (TryGetBool(p, "preventSleepOnLidClose", out var preventSleepOnLidClose))
+        {
+            s.Power.PreventSleepOnLidClose = preventSleepOnLidClose;
+            powerTouched = true;
+        }
+
+        if (powerTouched)
+        {
+            _keepAwake?.Apply(s.Power);
+        }
     }
 
     public object BuildStateSnapshot()
@@ -624,6 +652,12 @@ public sealed class SettingsBridgeHandler : IDisposable
             cuPruneHistoricalUiTree = Vm.ComputerUsePruneHistoricalUiTree,
             cuScreenshotRetentionMinutes = Vm.ComputerUseScreenshotRetentionMinutesText,
             cuSkipScreenshotForKeyboard = s.ComputerUse.SkipScreenshotForKeyboardActions,
+            keepAwakeWhileRunning = s.Power.KeepAwakeWhileRunning,
+            keepDisplayOn = s.Power.KeepDisplayOn,
+            preventSleepOnLidClose = s.Power.PreventSleepOnLidClose,
+            keepAwakeActive = _keepAwake?.IsKeepingAwake ?? false,
+            lidOverrideActive = _keepAwake?.IsLidOverrideActive ?? false,
+            lidOverrideError = _keepAwake?.LidOverrideError,
             about = new
             {
                 productName = AppVersionInfo.ProductName,

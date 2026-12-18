@@ -24,6 +24,36 @@ public sealed class ScheduleSettings
     public List<ScheduledTask> Tasks { get; set; } = new();
 }
 
+/// <summary>
+/// Machine power behaviour while the desktop app is running.
+/// </summary>
+/// <remarks>
+/// These flags only stop the machine from <em>entering</em> sleep; they cannot wake it.
+/// A sleeping host suspends the in-process <see cref="SchedulerService"/> timer, so background
+/// tasks are dropped until the user wakes the machine. See <c>KeepAwakeService</c>.
+/// </remarks>
+public sealed class PowerSettings
+{
+    /// <summary>
+    /// Master switch: hold <c>ES_SYSTEM_REQUIRED</c> for the whole app lifetime so idle sleep
+    /// does not suspend background turns and the scheduler.
+    /// </summary>
+    public bool KeepAwakeWhileRunning { get; set; }
+
+    /// <summary>
+    /// Also hold <c>ES_DISPLAY_REQUIRED</c> so the display never turns off. Required for
+    /// Computer Use, which captures the desktop and would otherwise see a locked or blank screen.
+    /// </summary>
+    public bool KeepDisplayOn { get; set; } = true;
+
+    /// <summary>
+    /// Set the lid-close action to "do nothing" (AC only) while the app runs, and restore the
+    /// previous value on exit. Needs administrator rights; a failure is surfaced in the settings UI
+    /// instead of being silently dropped.
+    /// </summary>
+    public bool PreventSleepOnLidClose { get; set; }
+}
+
 public sealed class ScheduledTask
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
@@ -86,6 +116,7 @@ public sealed class AppSettings
     public MemorySettings Memory { get; set; } = new();
     public ProfileSettings Profile { get; set; } = new();
     public ScheduleSettings Schedule { get; set; } = new();
+    public PowerSettings Power { get; set; } = new();
     public UpdateSettings Update { get; set; } = new();
     public TrainingDataSettings TrainingData { get; set; } = new();
     public SsoSettings Sso { get; set; } = new();
