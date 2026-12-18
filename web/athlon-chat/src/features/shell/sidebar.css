@@ -292,26 +292,19 @@
   color: var(--c-muted);
 }
 
-.nav-queue-row,
-.nav-task-row {
+.nav-queue-row {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
 }
 
-.nav-queue-text,
-.nav-task-title {
+.nav-queue-text {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.nav-task-row.is-done .nav-task-title {
-  text-decoration: line-through;
-  color: var(--c-muted);
 }
 
 .nav-queue-input {

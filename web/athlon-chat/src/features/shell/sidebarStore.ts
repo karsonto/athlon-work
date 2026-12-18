@@ -26,12 +26,6 @@ export interface SidebarQueuedTurn {
   imageCount: number;
 }
 
-export interface SidebarTaskItem {
-  id: string;
-  title: string;
-  status: string;
-}
-
 export interface SidebarAccountInfo {
   isSsoUserVisible: boolean;
   avatarInitial: string;
@@ -83,8 +77,6 @@ export interface SidebarStateSnapshot {
   labels: SidebarLabels;
   groups: SidebarRecordGroup[];
   queuedTurns: SidebarQueuedTurn[];
-  showTaskPanel: boolean;
-  tasks: SidebarTaskItem[];
   account: SidebarAccountInfo;
   update: SidebarUpdateInfo;
 }
@@ -111,8 +103,6 @@ const DEFAULT_SIDEBAR_STATE: SidebarStateSnapshot = {
   },
   groups: [],
   queuedTurns: [],
-  showTaskPanel: false,
-  tasks: [],
   account: {
     isSsoUserVisible: false,
     avatarInitial: "",
