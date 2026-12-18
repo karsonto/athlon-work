@@ -17,20 +17,20 @@ public sealed class ComputerUseToolsPromptContributor(
             return;
         }
 
-        builder.AppendLine("Computer Use mode is active. Only computer_observe, computer_interact, and computer_wait are available.");
+        builder.AppendLine("Computer Use mode is active. Only cua and cua_get_api_reference are available.");
+        builder.AppendLine("Object flow:");
+        builder.AppendLine("1. getApp({ selector }) selects the application (window title or process name) and returns appHandle + windowId.");
+        builder.AppendLine("2. getState({ app }) returns a snapshotId plus the accessibility tree; element ids belong to that snapshot.");
+        builder.AppendLine("3. Act on those element ids with invoke, setValue, performAction, selectText, or pointer actions.");
+        builder.AppendLine("4. Re-read getState after an action. Never reuse element ids from an older snapshot.");
         builder.AppendLine("Coordinate rules (apply to every observation result):");
-        builder.AppendLine("- Pass image_x/image_y in screenshot pixels: (0..image.width-1, 0..image.height-1). Use the center of a node's image_bounds when the target is visible.");
-        builder.AppendLine("- Never pass UI tree `bounds` (those are physical desktop pixels) as image_x/image_y, and never multiply by dpi_scale. The host maps screenshot pixels to the physical desktop.");
-        builder.AppendLine("- Physical x/y and end_x/end_y are a fallback for when only physical geometry is known.");
-        builder.AppendLine("- For a pointer action, if both element_id and image_x/image_y are provided, the pixel coordinates win.");
+        builder.AppendLine("- x/y are screenshot pixels from the observation's image.width/image.height; use the center of a node's image_bounds when the target is visible.");
+        builder.AppendLine("- Never pass UI tree `bounds` (physical desktop pixels) as x/y, and never multiply by dpi_scale. The host maps screenshot pixels to the desktop.");
+        builder.AppendLine("- Prefer elementId over pixels: the host acts through the control without moving the pointer. Use pixels for canvas-drawn or custom targets.");
         builder.AppendLine("Rules:");
-        builder.AppendLine("1. Start with computer_observe and use the returned screenshot plus image.width/image.height.");
-        builder.AppendLine("2. Perform exactly one computer_interact action at a time.");
-        builder.AppendLine("3. Prefer element_id as the target: the host can act through the control itself without moving the pointer. Use image_x/image_y when the target is canvas-drawn, custom, or not present in the UI tree; right_click and drag require pixel coordinates.");
-        builder.AppendLine("4. Never reuse a stale frame_id. On stale_frame, off_monitor, or element_gone, call computer_observe again — do not blindly retry the same coordinates.");
-        builder.AppendLine("5. Use computer_wait for asynchronous UI changes instead of fixed sleeps.");
-        builder.AppendLine("6. Verify every action from the post-action screenshot before continuing. The result includes a fresh frame id and screenshot; call computer_observe when you need a new UI tree.");
-        builder.AppendLine("7. Do not claim completion until the visible desktop state confirms the requested result.");
-        builder.AppendLine("8. To work on a display or app other than the one under the cursor, pass monitor_index or window_title to computer_observe instead of moving the pointer there first. Installed UI Automation patterns handle click/type_text/scroll on elements; element_id is frame-scoped, so prefer automation_id (when present) for cross-frame references.");
+        builder.AppendLine("1. Verify every action from the returned screenshot before continuing; call getState when you need a new tree.");
+        builder.AppendLine("2. On stale_frame, off_monitor, or a missing element, call getState again instead of retrying the same coordinates.");
+        builder.AppendLine("3. Combine several operations in one reply only when they are independent; otherwise observe between actions.");
+        builder.AppendLine("4. Do not claim completion until the visible desktop state confirms the requested result.");
     }
 }

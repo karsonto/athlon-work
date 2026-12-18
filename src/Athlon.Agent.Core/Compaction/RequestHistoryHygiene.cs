@@ -265,7 +265,7 @@ public static partial class RequestHistoryHygiene
         var treeJson = content[valueStart..(end + 1)];
         var nodeCount = ComputerUseUiTreeMetrics.CountNodes(treeJson);
         var summary = $"[ui_tree stripped from history: {nodeCount} node(s) in a superseded frame; "
-            + "call computer_observe for the current tree]";
+            + "call cua getState for the current tree]";
         return string.Concat(
             content.AsSpan(0, valueStart),
             System.Text.Json.JsonSerializer.Serialize(summary),

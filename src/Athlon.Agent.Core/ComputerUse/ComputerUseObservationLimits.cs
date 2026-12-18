@@ -38,11 +38,11 @@ public static class ComputerUseSettingsDefaults
 /// <summary>Canonical Computer Use tool names, shared by tool registration and history hygiene.</summary>
 public static class ComputerUseToolNames
 {
-    public const string Observe = "computer_observe";
+    public const string Observe = "cua";
 
-    public const string Interact = "computer_interact";
+    public const string Interact = "cua";
 
-    public const string Wait = "computer_wait";
+    public const string Wait = "cua";
 
     public static IReadOnlyList<string> All { get; } = [Observe, Interact, Wait];
 }

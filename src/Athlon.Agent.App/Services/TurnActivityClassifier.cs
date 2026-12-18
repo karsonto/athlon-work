@@ -12,9 +12,9 @@ internal static class TurnActivityClassifier
 {
     private static readonly HashSet<string> KeepAsToolCard = new(StringComparer.Ordinal)
     {
-        "computer_observe",
-        "computer_interact",
-        "computer_wait",
+        "cua",
+        "cua",
+        "cua",
         "browser_screenshot"
     };
 

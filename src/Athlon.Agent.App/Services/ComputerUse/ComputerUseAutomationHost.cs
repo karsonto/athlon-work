@@ -37,7 +37,7 @@ public sealed partial class ComputerUseAutomationHost(
                 .ConfigureAwait(false);
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(started);
             await auditLog.WriteAsync(
-                "computer_observe",
+                "cua",
                 new
                 {
                     observation.FrameId,

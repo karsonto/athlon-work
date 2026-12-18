@@ -326,9 +326,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalSendInputTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalReadTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Terminal.TerminalToolsPromptContributor>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.ComputerObserveTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.ComputerInteractTool>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.ComputerWaitTool>();
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.CuaHandleStore>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaApiReferenceTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.ComputerUse.ComputerUseToolsPromptContributor>();
         services.AddSingleton<Lazy<ChildAgentToolRouter>>(static sp => new Lazy<ChildAgentToolRouter>(() =>
             new ChildAgentToolRouter(

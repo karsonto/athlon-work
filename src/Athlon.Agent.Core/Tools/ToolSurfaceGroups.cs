@@ -64,9 +64,8 @@ public static class ToolSurfaceGroups
 
     public static readonly IReadOnlyList<string> ComputerUseTools =
     [
-        ToolNames.ComputerObserve,
-        ToolNames.ComputerInteract,
-        ToolNames.ComputerWait
+        ToolNames.Cua,
+        ToolNames.CuaApiReference
     ];
 
     public static bool Contains(IReadOnlyList<string> group, string name) =>

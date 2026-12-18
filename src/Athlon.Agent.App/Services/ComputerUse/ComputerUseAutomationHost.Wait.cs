@@ -48,7 +48,7 @@ public sealed partial class ComputerUseAutomationHost
                     $"Timed out after {(int)timeout.TotalMilliseconds} ms waiting for '{request.Condition}'.");
             }, cancellationToken).ConfigureAwait(false);
             await auditLog.WriteAsync(
-                "computer_wait",
+                "cua",
                 new
                 {
                     request.Condition,

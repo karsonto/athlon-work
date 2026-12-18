@@ -350,7 +350,7 @@ public sealed partial class ComputerUseAutomationHost
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);
 
             await auditLog.WriteAsync(
-                "computer_interact",
+                "cua",
                 new
                 {
                     request.Action,

@@ -34,7 +34,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
             builder.AppendLine("Computer Use is the exclusive runtime tool mode for this turn.");
 
-            builder.AppendLine("Only computer_observe, computer_interact, and computer_wait may be called.");
+builder.AppendLine("Only cua and cua_get_api_reference may be called.");
 
             builder.AppendLine("Observe first, perform one action, then verify from the returned screenshot.");
 

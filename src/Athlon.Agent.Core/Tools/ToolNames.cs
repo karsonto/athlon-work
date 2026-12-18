@@ -43,7 +43,6 @@ public static class ToolNames
 
     public const string RoomShareFile = "room_share_file";
 
-    public const string ComputerObserve = "computer_observe";
-    public const string ComputerInteract = "computer_interact";
-    public const string ComputerWait = "computer_wait";
+    public const string Cua = "cua";
+    public const string CuaApiReference = "cua_get_api_reference";
 }

@@ -1,0 +1,786 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
+using Athlon.Agent.Core;
+using Athlon.Agent.Core.ComputerUse;
+
+namespace Athlon.Agent.Infrastructure.ComputerUse;
+
+/// <summary>
+/// dsh-aligned object facade. One tool carries every operation: the caller selects an application
+/// with <c>getApp</c>, reads its accessibility tree with <c>getState</c>, then acts through the
+/// returned snapshot. App/window/snapshot handles live in <see cref="CuaSessionHandles"/> so they
+/// survive across calls the way dsh retains its <c>cua</c> objects.
+/// </summary>
+public sealed class CuaTool(
+    IComputerUseAutomationHost host,
+    AppSettings settings,
+    CuaHandleStore handles,
+    IAgentRunContextAccessor runContextAccessor) : IAgentTool, IComputerUseTool
+{
+    /// <summary>Methods accepted by the single <c>cua</c> tool.</summary>
+    public static readonly string[] Methods =
+    [
+        "getCapabilities", "listApps", "findApps", "getApp",
+        "listWindows", "getWindow",
+        "getState", "screenshot",
+        "invoke", "setValue", "performAction", "selectText",
+        "click", "typeText", "pressKey", "scroll", "drag",
+        "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent"
+    ];
+
+    private ComputerUseSettings ComputerUse => settings.ComputerUse;
+
+    public ToolDefinition Definition { get; } = new(
+        "cua",
+        "Observe and operate desktop applications. Call cua_get_api_reference once for the method list. "
+        + "Select an application with getApp, read its accessibility tree with getState, then act on that "
+        + "snapshot's element ids (invoke/setValue/click/typeText/pressKey/scroll/drag). Re-read getState "
+        + "after an action instead of reusing stale element ids.",
+        ToolSchema.Object()
+            .String("method", "Operation to run.", required: true, enumValues: Methods)
+            .Object(
+                "params",
+                "Method parameters: app, window, snapshot, elementId, x, y, toX/toY, text, key, modifiers, "
+                + "mouseButton, clickCount, deltaLinesX, deltaLinesY, query, selector, maxElements, maxDepth.",
+                ToolSchema.Object(additionalProperties: true).Build())
+            .Build(),
+        RequiresApproval: true,
+        Source: "computer-use",
+        InvocationPolicy: ToolInvocationPolicy.Ask);
+
+    public Task<ToolResult> InvokeAsync(
+        ToolInvocation invocation,
+        CancellationToken cancellationToken = default) =>
+        ComputerUseToolHelper.InvokeAsync(async ct =>
+        {
+            var method = invocation.Arguments.GetString("method") ?? string.Empty;
+            using var document = ParseParams(invocation.Arguments.GetRawJson("params"));
+            var parameters = document?.RootElement;
+            var session = handles.For(runContextAccessor.Current?.SessionId ?? "default");
+            return await DispatchAsync(method, parameters, session, ct).ConfigureAwait(false);
+        }, cancellationToken);
+
+    private async Task<ToolResult> DispatchAsync(
+        string method,
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken) =>
+        method switch
+        {
+            "getCapabilities" => ToolResult.Success("Capabilities", CapabilitiesJson()),
+            "listApps" => ToolResult.Success("Applications", SerializeApps(session)),
+            "findApps" => FindApps(parameters, session),
+            "getApp" => GetApp(parameters, session),
+            "listWindows" => ListWindows(parameters, session),
+            "getWindow" => GetWindow(parameters, session),
+            "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "invoke" => await ActAsync("click", parameters, session, cancellationToken).ConfigureAwait(false),
+            "setValue" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
+            "performAction" => await PerformActionAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "selectText" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
+            "click" => await ClickAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "typeText" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
+            "pressKey" => await PressKeyAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "scroll" => await ScrollAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "drag" => await DragAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            _ => Unsupported(method)
+        };
+
+    private static ToolResult Unsupported(string method) =>
+        ToolResult.Failure(
+            "Computer Use unsupported",
+            JsonSerializer.Serialize(new
+            {
+                code = "cua.unsupported_method",
+                message = $"`{method}` is not available in this build.",
+                hint = "Use getState, invoke, setValue, click, typeText, pressKey, scroll, or drag."
+            }));
+
+    // --- object selection -------------------------------------------------------------------
+
+    private static ToolResult FindApps(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var query = ParamString(parameters, "query");
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("query"));
+        }
+
+        var app = session.GetOrAddApp(query.Trim(), string.Empty, null);
+        return ToolResult.Success("Applications found", JsonSerializer.Serialize(new[]
+        {
+            new { id = app.Id, displayName = app.Title }
+        }));
+    }
+
+    private static ToolResult GetApp(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var selector = ParamString(parameters, "selector") ?? ParamString(parameters, "app");
+        if (string.IsNullOrWhiteSpace(selector))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("selector"));
+        }
+
+        // P1 resolves a window by title/process instead of enumerating the desktop; P3 replaces this
+        // with native window discovery behind the same handle contract.
+        var processName = ParamString(parameters, "processName") ?? string.Empty;
+        var monitor = ParamInt(parameters, "monitorIndex");
+        var app = session.GetOrAddApp(selector.Trim(), processName, monitor);
+        var window = session.GetOrAddWindow(app);
+        return ToolResult.Success(
+            "Application selected",
+            JsonSerializer.Serialize(new
+            {
+                appHandle = app.Id,
+                displayName = app.Title,
+                processName = app.ProcessName,
+                windowId = window.Id
+            }));
+    }
+
+    private static ToolResult ListWindows(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var app = ResolveApp(parameters, session);
+        if (app is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("app"));
+        }
+
+        var window = session.GetOrAddWindow(app);
+        return ToolResult.Success("Windows", JsonSerializer.Serialize(new[]
+        {
+            new { windowId = window.Id, title = window.Title, processName = window.ProcessName }
+        }));
+    }
+
+    private static ToolResult GetWindow(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var window = ResolveWindow(parameters, session);
+        if (window is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("window"));
+        }
+
+        return ToolResult.Success(
+            "Window",
+            JsonSerializer.Serialize(new { windowId = window.Id, title = window.Title, processName = window.ProcessName }));
+    }
+
+    private static CuaAppHandle? ResolveApp(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var appId = ParamString(parameters, "app") ?? ParamString(parameters, "appHandle");
+        if (appId is not null && session.FindApp(appId) is { } app)
+        {
+            return app;
+        }
+
+        var windowId = ParamString(parameters, "window") ?? ParamString(parameters, "windowId");
+        if (windowId is not null && session.FindWindow(windowId) is { } window)
+        {
+            return session.FindApp(window.AppId);
+        }
+
+        var selector = ParamString(parameters, "selector");
+        return selector is null ? null : session.GetOrAddApp(selector.Trim(), string.Empty, null);
+    }
+
+    private static CuaWindowHandle? ResolveWindow(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var windowId = ParamString(parameters, "window") ?? ParamString(parameters, "windowId");
+        if (windowId is not null && session.FindWindow(windowId) is { } window)
+        {
+            return window;
+        }
+
+        return ResolveApp(parameters, session) is { } app ? session.GetOrAddWindow(app) : null;
+    }
+
+    // --- observation ------------------------------------------------------------------------
+
+    private async Task<ToolResult> ReadStateAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var (observation, snapshot) = await ObserveAsync(parameters, session, includeTree: true, cancellationToken)
+            .ConfigureAwait(false);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop observed",
+            observation,
+            new { snapshotId = snapshot.Id, appHandle = snapshot.AppId, windowId = snapshot.WindowId });
+    }
+
+    private async Task<ToolResult> ScreenshotAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var (observation, snapshot) = await ObserveAsync(parameters, session, includeTree: false, cancellationToken)
+            .ConfigureAwait(false);
+        return ComputerUseToolHelper.FromObservation(
+            "Screenshot captured",
+            observation,
+            new { snapshotId = snapshot.Id, image = new { width = observation.ImageWidth, height = observation.ImageHeight } });
+    }
+
+    private async Task<(ComputerUseObservation Observation, CuaSnapshotHandle Snapshot)> ObserveAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        bool includeTree,
+        CancellationToken cancellationToken)
+    {
+        var app = ResolveApp(parameters, session);
+        var window = app is null ? null : session.GetOrAddWindow(app);
+        var observation = await host.ObserveAsync(
+            new ComputerUseObserveRequest(
+                includeTree,
+                ParamInt(parameters, "maxDepth") ?? ComputerUse.DefaultMaxTreeDepth,
+                ParamInt(parameters, "maxElements") ?? ComputerUse.DefaultMaxNodes,
+                app?.MonitorIndex,
+                app?.Title,
+                string.IsNullOrWhiteSpace(app?.ProcessName) ? null : app!.ProcessName),
+            cancellationToken).ConfigureAwait(false);
+
+        var snapshot = session.SetSnapshot(
+            app?.Id,
+            window?.Id,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return (observation, snapshot);
+    }
+
+    // --- actions ----------------------------------------------------------------------------
+
+    private async Task<ToolResult> ActAsync(
+        string action,
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = ResolveSnapshot(parameters, session);
+        if (snapshot is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingSnapshot());
+        }
+
+        var (imageX, imageY) = Pixel(parameters);
+        var request = new ComputerUseInteractRequest(
+            snapshot.FrameId,
+            action,
+            ParamString(parameters, "elementId") ?? ParamString(parameters, "element"),
+            Text: ParamString(parameters, "text") ?? ParamString(parameters, "value"),
+            ImageX: imageX,
+            ImageY: imageY);
+
+        var observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
+        var next = session.SetSnapshot(
+            snapshot.AppId,
+            snapshot.WindowId,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new { snapshotId = next.Id });
+    }
+
+    private async Task<ToolResult> ClickAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var button = ParamString(parameters, "mouseButton") ?? "left";
+        var count = ParamInt(parameters, "clickCount") ?? 1;
+        var action = button == "right" ? "right_click" : count > 1 ? "double_click" : "click";
+        return await ActAsync(action, parameters, session, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ToolResult> PressKeyAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var key = ParamString(parameters, "key");
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("key"));
+        }
+
+        var modifiers = ParamStringArray(parameters, "modifiers");
+        var expression = modifiers.Count == 0 ? key : $"{string.Join('+', modifiers)}+{key}";
+        var snapshot = ResolveSnapshot(parameters, session);
+        if (snapshot is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingSnapshot());
+        }
+
+        var observation = await host.InteractAsync(
+            new ComputerUseInteractRequest(
+                snapshot.FrameId,
+                modifiers.Count == 0 ? "key" : "hotkey",
+                ParamString(parameters, "elementId"),
+                Text: null,
+                Key: expression),
+            cancellationToken).ConfigureAwait(false);
+        var next = session.SetSnapshot(
+            snapshot.AppId,
+            snapshot.WindowId,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new { snapshotId = next.Id });
+    }
+
+    private async Task<ToolResult> ScrollAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var deltaLines = ParamInt(parameters, "deltaLinesY") ?? ParamInt(parameters, "delta") ?? 0;
+        if (deltaLines == 0)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("deltaLinesY"));
+        }
+
+        var snapshot = ResolveSnapshot(parameters, session);
+        if (snapshot is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingSnapshot());
+        }
+
+        var (imageX, imageY) = Pixel(parameters);
+        var observation = await host.InteractAsync(
+            new ComputerUseInteractRequest(
+                snapshot.FrameId,
+                "scroll",
+                ParamString(parameters, "elementId"),
+                ScrollDelta: deltaLines * 120,
+                ImageX: imageX,
+                ImageY: imageY),
+            cancellationToken).ConfigureAwait(false);
+        var next = session.SetSnapshot(
+            snapshot.AppId,
+            snapshot.WindowId,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new { snapshotId = next.Id });
+    }
+
+    private async Task<ToolResult> DragAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = ResolveSnapshot(parameters, session);
+        if (snapshot is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingSnapshot());
+        }
+
+        var (imageX, imageY) = Pixel(parameters);
+        var request = new ComputerUseInteractRequest(
+            snapshot.FrameId,
+            "drag",
+            ParamString(parameters, "elementId"),
+            ImageX: imageX,
+            ImageY: imageY,
+            EndImageX: ParamInt(parameters, "toX"),
+            EndImageY: ParamInt(parameters, "toY"));
+        var observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
+        var next = session.SetSnapshot(
+            snapshot.AppId,
+            snapshot.WindowId,
+            observation.FrameId,
+            observation.ForegroundWindowTitle,
+            observation.ForegroundProcessName);
+        return ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new { snapshotId = next.Id });
+    }
+
+    private async Task<ToolResult> PerformActionAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var name = ParamString(parameters, "action") ?? ParamString(parameters, "name");
+        return name switch
+        {
+            "invoke" or "focus" or "click" => await ActAsync("click", parameters, session, cancellationToken)
+                .ConfigureAwait(false),
+            "setValue" or "setText" => await ActAsync("type_text", parameters, session, cancellationToken)
+                .ConfigureAwait(false),
+            _ => Unsupported(name ?? "performAction")
+        };
+    }
+
+    private static CuaSnapshotHandle? ResolveSnapshot(JsonElement? parameters, CuaSessionHandles session)
+    {
+        var snapshotId = ParamString(parameters, "snapshot") ?? ParamString(parameters, "snapshotId");
+        if (snapshotId is not null && session.FindSnapshot(snapshotId) is { } explicitSnapshot)
+        {
+            return explicitSnapshot;
+        }
+
+        var app = ResolveApp(parameters, session);
+        return session.LatestSnapshot(app?.Id);
+    }
+
+    // --- helpers ----------------------------------------------------------------------------
+
+    private static JsonDocument? ParseParams(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? null : JsonDocument.Parse(raw);
+
+    private static string? ParamString(JsonElement? parameters, string name)
+    {
+        if (parameters is not { ValueKind: JsonValueKind.Object } element
+            || !element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.ToString(),
+            _ => null
+        };
+    }
+
+    private static int? ParamInt(JsonElement? parameters, string name)
+    {
+        if (parameters is not { ValueKind: JsonValueKind.Object } element
+            || !element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
+            JsonValueKind.String when int.TryParse(value.GetString(), out var parsed) => parsed,
+            _ => null
+        };
+    }
+
+    private static List<string> ParamStringArray(JsonElement? parameters, string name)
+    {
+        var result = new List<string>();
+        if (parameters is not { ValueKind: JsonValueKind.Object } element
+            || !element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var item in value.EnumerateArray())
+        {
+            var text = item.GetString();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                result.Add(text);
+            }
+        }
+
+        return result;
+    }
+
+    private static (int? X, int? Y) Pixel(JsonElement? parameters) =>
+        (ParamInt(parameters, "x"), ParamInt(parameters, "y"));
+
+    private static string MissingParameter(string name) =>
+        JsonSerializer.Serialize(new
+        {
+            code = "cua.invalid_args",
+            message = $"`{name}` is required.",
+            hint = "Call cua_get_api_reference for the method list and required parameters."
+        });
+
+    private static string MissingSnapshot() =>
+        JsonSerializer.Serialize(new
+        {
+            code = "cua.no_snapshot",
+            message = "No accessibility snapshot exists for that application yet.",
+            hint = "Call getState (or screenshot) on the app/window first; element ids belong to a snapshot."
+        });
+
+    private static string SerializeApps(CuaSessionHandles session) =>
+        JsonSerializer.Serialize(
+            session.Apps.Select(app => new { id = app.Id, displayName = app.Title, processName = app.ProcessName }));
+
+    private static string CapabilitiesJson() =>
+        JsonSerializer.Serialize(new
+        {
+            appLevelAccessibility = false,
+            windowLevelAccessibility = true,
+            keyboard = new[] { "app", "window" },
+            systemInput = false,
+            screenshot = true,
+            mouse = new[] { "click", "doubleClick", "rightClick", "scroll", "drag" },
+            notes = new[]
+            {
+                "App/window handles are logical (title/process) until the native helper phase.",
+                "listApps reports applications selected in this session; getApp resolves a selector directly.",
+                "launchApp, show, activate, mouseMove, toggleMouse, paste and sendKeyEvent are not available yet."
+            }
+        });
+}
+
+/// <summary>
+/// Static reference the model pulls once per run instead of paying for the whole method surface in
+/// the tool schema, mirroring dsh's <c>cua_get_api_reference</c>.
+/// </summary>
+public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
+{
+    public ToolDefinition Definition { get; } = new(
+        "cua_get_api_reference",
+        "Read the `cua` method list, required parameters, and coordinate rules. Call once before the "
+        + "first cua call of a run.",
+        ToolSchema.Object().Build(),
+        Source: "computer-use");
+
+    public Task<ToolResult> InvokeAsync(
+        ToolInvocation invocation,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(ToolResult.Success("Computer Use API reference", Reference));
+
+    private const string Reference =
+        """
+        cua(method, params) — one tool, every desktop operation.
+
+        Objects
+          getCapabilities()                                  -> platform capabilities
+          listApps()                                         -> apps selected in this session
+          findApps({ query })                                -> resolve an app by title/process
+          getApp({ selector, processName?, monitorIndex? })  -> { appHandle, windowId }
+          listWindows({ app })                               -> [{ windowId, title }]
+          getWindow({ window })                              -> { windowId, title }
+
+        Observation
+          getState({ app?, window?, maxDepth?, maxElements? }) -> { snapshotId, ui_tree, desktop, image }
+          screenshot({ app?, window? })                        -> { snapshotId, image } + screenshot attachment
+
+        Accessibility actions (elementId from the latest getState)
+          invoke({ snapshot?, elementId })
+          setValue({ snapshot?, elementId, value })
+          performAction({ snapshot?, elementId, action, value? })   action: invoke | setValue | focus
+          selectText({ snapshot?, elementId, text })
+
+        Input
+          typeText({ text })
+          pressKey({ key, modifiers? })         e.g. key=ENTER, key=S, modifiers=[CTRL]
+          click({ elementId? , x?, y?, mouseButton?, clickCount? })
+          scroll({ elementId?, x?, y?, deltaLinesY })
+          drag({ x, y, toX, toY, elementId? })
+
+        Rules
+          - Element ids belong to one snapshot. Re-read getState after an action instead of reusing them.
+          - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
+          - Prefer elementId over pixels when the target exists in the tree.
+          - Not available in this build: show, activate, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
+        """;
+}
+
+public static class ComputerUseToolHelper
+{
+    public static async Task<ToolResult> InvokeAsync(
+        Func<CancellationToken, Task<ToolResult>> action,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await action(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return ToolResult.Failure("Computer Use failed", FormatError(ex));
+        }
+    }
+
+    public static string FormatError(Exception ex)
+    {
+        var (code, message, hint) = MapError(ex);
+        return JsonSerializer.Serialize(new { code, message, hint });
+    }
+
+    public static ToolResult FromObservation(string summary, ComputerUseObservation observation, object? extra = null) =>
+        ToolResult.Success(
+            summary,
+            BuildObservationJson(observation, extra),
+            imageAttachments: observation.Screenshot is null ? null : [observation.Screenshot]);
+
+    /// <summary>
+    /// Serializes the observation envelope. The <c>ui_tree</c> is emitted verbatim (already one node
+    /// per line) while the envelope stays indented, which keeps node data readable without the
+    /// per-property indentation that used to dominate the payload size.
+    /// </summary>
+    private static string BuildObservationJson(ComputerUseObservation observation, object? extra)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+
+            if (extra is not null)
+            {
+                foreach (var property in JsonSerializer.SerializeToElement(extra).EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    property.Value.WriteTo(writer);
+                }
+            }
+
+            writer.WriteString("frame_id", observation.FrameId);
+
+            writer.WritePropertyName("desktop");
+            writer.WriteStartObject();
+            writer.WriteNumber("left", observation.Left);
+            writer.WriteNumber("top", observation.Top);
+            writer.WriteNumber("width", observation.Width);
+            writer.WriteNumber("height", observation.Height);
+            writer.WriteNumber("dpi_scale", observation.DpiScale);
+            writer.WriteEndObject();
+
+            writer.WritePropertyName("image");
+            writer.WriteStartObject();
+            writer.WriteNumber("width", observation.ImageWidth);
+            writer.WriteNumber("height", observation.ImageHeight);
+            writer.WriteEndObject();
+
+            writer.WritePropertyName("cursor");
+            writer.WriteStartObject();
+            writer.WriteNumber("x", observation.CursorX);
+            writer.WriteNumber("y", observation.CursorY);
+            writer.WriteEndObject();
+
+            writer.WritePropertyName("foreground_window");
+            writer.WriteStartObject();
+            writer.WriteString("title", observation.ForegroundWindowTitle);
+            writer.WriteString("process", observation.ForegroundProcessName);
+            writer.WriteEndObject();
+
+            if (observation.AppliedAction is null)
+            {
+                writer.WriteNull("action");
+            }
+            else
+            {
+                writer.WritePropertyName("action");
+                WriteActionPayload(writer, observation);
+            }
+
+            if (!string.IsNullOrWhiteSpace(observation.ResolvedVia))
+            {
+                writer.WriteString("resolved_via", observation.ResolvedVia);
+            }
+
+            writer.WritePropertyName("ui_tree");
+            WriteUiTree(writer, observation.UiTreeJson);
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>
+    /// Writes the UI tree without re-indenting it. The host already produces one node per line, so
+    /// the text is valid JSON that can be passed through with <see cref="Utf8JsonWriter.WriteRawValue(string, bool)"/>.
+    /// Falls back to a JSON string when the payload is not valid JSON.
+    /// </summary>
+    private static void WriteUiTree(Utf8JsonWriter writer, string? uiTreeJson)
+    {
+        if (string.IsNullOrWhiteSpace(uiTreeJson))
+        {
+            writer.WriteStartArray();
+            writer.WriteEndArray();
+            return;
+        }
+
+        var trimmed = uiTreeJson.TrimStart();
+        if (trimmed.StartsWith('[') || trimmed.StartsWith('{'))
+        {
+            try
+            {
+                writer.WriteRawValue(uiTreeJson, skipInputValidation: false);
+                return;
+            }
+            catch (JsonException)
+            {
+                // Fall through to the string form below.
+            }
+        }
+
+        writer.WriteStringValue(uiTreeJson);
+    }
+
+    private static void WriteActionPayload(Utf8JsonWriter writer, ComputerUseObservation observation)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", observation.AppliedAction);
+        if (observation.UsedElementId is null)
+        {
+            writer.WriteNull("used_element_id");
+        }
+        else
+        {
+            writer.WriteString("used_element_id", observation.UsedElementId);
+        }
+
+        if (observation.ResolvedX is not int rx || observation.ResolvedY is not int ry)
+        {
+            writer.WriteNull("resolved_point");
+            writer.WriteEndObject();
+            return;
+        }
+
+        var (imageX, imageY) = ComputerUseCoordinateMapper.PhysicalToImage(
+            rx,
+            ry,
+            observation.Left,
+            observation.Top,
+            observation.Width,
+            observation.Height,
+            observation.ImageWidth,
+            observation.ImageHeight);
+
+        writer.WritePropertyName("resolved_point");
+        writer.WriteStartObject();
+        writer.WriteNumber("physical_x", rx);
+        writer.WriteNumber("physical_y", ry);
+        writer.WriteNumber("image_x", imageX);
+        writer.WriteNumber("image_y", imageY);
+        writer.WriteEndObject();
+
+        writer.WriteEndObject();
+    }
+
+    private static (string Code, string Message, string Hint) MapError(Exception ex) =>
+        ex switch
+        {
+            ComputerUseException cu => (cu.Code, cu.Message, cu.Hint),
+            ArgumentException => ("invalid_args", ex.Message, "Fix the tool arguments and retry."),
+            TimeoutException => ("uia_timeout", ex.Message, "call cua getState"),
+            _ when ex.Message.Contains("stale_frame", StringComparison.OrdinalIgnoreCase) =>
+                ("stale_frame", ex.Message, "call cua getState"),
+            _ when ex.Message.Contains("outside the observed monitor", StringComparison.OrdinalIgnoreCase) =>
+                ("off_monitor", ex.Message, "call cua getState"),
+            _ => ("tool.execution_failed", ex.Message, "call cua getState")
+        };
+}

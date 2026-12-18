@@ -218,7 +218,7 @@ public sealed partial class ComputerUseAutomationHost
             {
                 throw new ComputerUseException(
                     "stale_frame",
-                    "No previous frame is available; call computer_observe.");
+                    "No previous frame is available; call cua getState.");
             }
 
             return new ComputerUseObservation(
