@@ -40,7 +40,7 @@ public sealed partial class McpRegistry
                     _configFingerprints.TryRemove(existing, out _);
                     _toolCallTimeoutSeconds.TryRemove(existing, out _);
                     _statuses[existing] = new McpServerStatus(existing, McpConnectionState.Disabled, "stdio", Array.Empty<McpTool>());
-                    try { await removed.DisposeAsync(); } catch { /* ignore */ }
+                    await DisposeClientAsync(removed);
                     RecordMcpServer(existing, "disconnected");
                     removedAny = true;
                 }
@@ -64,7 +64,7 @@ public sealed partial class McpRegistry
 
                 if (_clients.TryRemove(name, out var existing))
                 {
-                    try { await existing.DisposeAsync(); } catch { /* ignore */ }
+                    await DisposeClientAsync(existing);
                 }
 
                 var transportLabel = ResolveTransportLabel(server);
@@ -165,7 +165,7 @@ public sealed partial class McpRegistry
             name = server.Name.Trim();
             if (_clients.TryRemove(name, out var existing))
             {
-                try { await existing.DisposeAsync(); } catch { /* ignore */ }
+                await DisposeClientAsync(existing);
             }
 
             _configFingerprints.TryRemove(name, out _);
@@ -274,7 +274,7 @@ public sealed partial class McpRegistry
 
         if (IsConnectSuperseded(name, generation))
         {
-            try { await client.DisposeAsync(); } catch { /* ignore */ }
+            await DisposeClientAsync(client);
             return;
         }
 
@@ -287,7 +287,7 @@ public sealed partial class McpRegistry
             {
                 _clients.TryRemove(name, out _);
                 _configFingerprints.TryRemove(name, out _);
-                try { await client.DisposeAsync(); } catch { /* ignore */ }
+                await DisposeClientAsync(client);
                 return;
             }
 
@@ -299,7 +299,7 @@ public sealed partial class McpRegistry
         {
             _clients.TryRemove(name, out _);
             _configFingerprints.TryRemove(name, out _);
-            try { await client.DisposeAsync(); } catch { /* ignore */ }
+            await DisposeClientAsync(client);
             throw;
         }
         catch (OperationCanceledException)
@@ -307,7 +307,7 @@ public sealed partial class McpRegistry
             // Another refresh disposed this client while list-tools was in flight.
             _clients.TryRemove(name, out _);
             _configFingerprints.TryRemove(name, out _);
-            try { await client.DisposeAsync(); } catch { /* ignore */ }
+            await DisposeClientAsync(client);
             return;
         }
         catch (Exception ex)
@@ -316,7 +316,7 @@ public sealed partial class McpRegistry
             {
                 _clients.TryRemove(name, out _);
                 _configFingerprints.TryRemove(name, out _);
-                try { await client.DisposeAsync(); } catch { /* ignore */ }
+                await DisposeClientAsync(client);
                 return;
             }
 
@@ -354,6 +354,17 @@ public sealed partial class McpRegistry
 
         onStatusesChanged?.Invoke();
     }
+
+    /// <summary>
+    /// Disposes a client the registry has already dropped. Failure must never fail a refresh or a
+    /// shutdown — the reference is gone either way — but it is logged at debug level instead of
+    /// being swallowed silently, so a misbehaving MCP server still leaves a trace.
+    /// </summary>
+    private Task DisposeClientAsync(IMcpClient client) =>
+        BestEffort.IgnoreAsync(
+            () => client.DisposeAsync().AsTask(),
+            _logger,
+            "dispose discarded MCP client");
 
     private static void RecordMcpServer(string serverName, string action, int? toolCount = null, string? errorType = null)
     {
