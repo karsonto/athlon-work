@@ -330,6 +330,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.CuaHandleStore>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore>(
             _ => new Athlon.Agent.Infrastructure.ComputerUse.JsonCuaApplicationGrantStore());
+        services.AddSingleton(sp => new Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient(
+            sp.GetService<Athlon.Agent.Core.ComputerUse.ICuaHelperObserver>()));
         services.AddSingleton<Athlon.Agent.Core.IToolApprovalGate,
             Athlon.Agent.Infrastructure.ComputerUse.CuaApplicationApprovalGate>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaTool>();

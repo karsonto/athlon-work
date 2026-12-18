@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Athlon.Agent.CuaProtocol;
+using Athlon.Agent.CuaHelper;
 
 // Out-of-process computer-use helper.
 //
@@ -83,8 +84,22 @@ while (!shutdown && Console.In.ReadLine() is { } line)
                 break;
 
             case CuaHelperMethods.ListWindows:
-                // Native window discovery lands with the UI Automation move; the contract is stable now.
-                Send(CuaHelperProtocol.Result(callId, new { windows = Array.Empty<object>() }));
+                var foregroundOnly = inbound.Params.ValueKind == JsonValueKind.Object
+                    && inbound.Params.TryGetProperty("foregroundOnly", out var foregroundFlag)
+                    && foregroundFlag.ValueKind == JsonValueKind.True;
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    windows = WindowsDesktop.ListWindows(foregroundOnly)
+                }));
+                break;
+
+            case CuaHelperMethods.ActivateWindow:
+                var hwnd = inbound.Params.ValueKind == JsonValueKind.Object
+                    && inbound.Params.TryGetProperty("hwnd", out var hwndElement)
+                    && hwndElement.TryGetInt64(out var parsedHwnd)
+                        ? parsedHwnd
+                        : 0;
+                Send(CuaHelperProtocol.Result(callId, new { activated = WindowsDesktop.ActivateWindow(hwnd) }));
                 break;
 
             case CuaHelperMethods.PointerProbe:

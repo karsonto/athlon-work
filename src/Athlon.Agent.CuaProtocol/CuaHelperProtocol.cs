@@ -34,6 +34,7 @@ public static class CuaHelperMethods
     public const string Ping = "ping";
     public const string GetCapabilities = "getCapabilities";
     public const string ListWindows = "listWindows";
+    public const string ActivateWindow = "activateWindow";
 
     /// <summary>
     /// Demonstrates the prepare-gate: the helper announces a pointer operation, waits for the host's
