@@ -334,7 +334,13 @@ public static class ServiceCollectionExtensions
             sp.GetService<Athlon.Agent.Core.ComputerUse.ICuaHelperObserver>()));
         services.AddSingleton<Athlon.Agent.Core.IToolApprovalGate,
             Athlon.Agent.Infrastructure.ComputerUse.CuaApplicationApprovalGate>();
-        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaTool>();
+        services.AddSingleton<IAgentTool>(sp => new Athlon.Agent.Infrastructure.ComputerUse.CuaTool(
+            sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseAutomationHost>(),
+            sp.GetRequiredService<AppSettings>(),
+            sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.CuaHandleStore>(),
+            sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore>(),
+            sp.GetRequiredService<IAgentRunContextAccessor>(),
+            sp.GetService<Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient>()));
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaApiReferenceTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.ComputerUse.ComputerUseToolsPromptContributor>();
         services.AddSingleton<Lazy<ChildAgentToolRouter>>(static sp => new Lazy<ChildAgentToolRouter>(() =>

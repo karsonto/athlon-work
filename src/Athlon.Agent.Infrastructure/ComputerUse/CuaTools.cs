@@ -17,7 +17,8 @@ public sealed class CuaTool(
     AppSettings settings,
     CuaHandleStore handles,
     ICuaApplicationGrantStore grants,
-    IAgentRunContextAccessor runContextAccessor) : IAgentTool, IComputerUseTool
+    IAgentRunContextAccessor runContextAccessor,
+    CuaHelperClient? helper = null) : IAgentTool, IComputerUseTool
 {
     /// <summary>Methods accepted by the single <c>cua</c> tool.</summary>
     public static readonly string[] Methods =
@@ -87,8 +88,9 @@ public sealed class CuaTool(
             "listApps" => ToolResult.Success("Applications", SerializeApps(session)),
             "findApps" => FindApps(parameters, session),
             "getApp" => GetApp(parameters, session),
-            "listWindows" => ListWindows(parameters, session),
+            "listWindows" => await ListWindowsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getWindow" => GetWindow(parameters, session),
+            "activate" => await ActivateWindowAsync(parameters, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "invoke" => await ActAsync("click", parameters, session, cancellationToken).ConfigureAwait(false),
@@ -260,6 +262,79 @@ public sealed class CuaTool(
     }
 
     // --- observation ------------------------------------------------------------------------
+
+    /// <summary>
+    /// Real windows come from the helper process; the session-local handles stay as the fallback so a
+    /// missing or stopped helper degrades instead of failing the call.
+    /// </summary>
+    private async Task<ToolResult> ListWindowsAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (helper is not null)
+        {
+            try
+            {
+                var foregroundOnly = GetBool(parameters, "foregroundOnly");
+                var outcome = await helper
+                    .CallAsync("listWindows", new { foregroundOnly }, TimeSpan.FromSeconds(10), cancellationToken)
+                    .ConfigureAwait(false);
+                if (outcome.Success)
+                {
+                    return ToolResult.Success("Windows", outcome.PayloadJson);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Fall through to the session-local handles.
+            }
+        }
+
+        return ListWindows(parameters, session);
+    }
+
+    /// <summary>
+    /// Brings one window to the foreground. The hwnd comes from <c>listWindows</c>; handle ids stay
+    /// session-local, so an identifier alone cannot reach the helper.
+    /// </summary>
+    private async Task<ToolResult> ActivateWindowAsync(
+        JsonElement? parameters,
+        CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return Unsupported("activate");
+        }
+
+        var hwnd = GetLong(parameters, "hwnd") ?? 0;
+        if (hwnd == 0)
+        {
+            return ToolResult.Failure(
+                "Computer Use failed",
+                "{\"code\":\"cua.missing_hwnd\",\"message\":\"activate needs the hwnd returned by listWindows.\"}");
+        }
+
+        var outcome = await helper
+            .CallAsync("activateWindow", new { hwnd }, TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        return outcome.Success
+            ? ToolResult.Success("Window activated", outcome.PayloadJson)
+            : ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+    }
+
+    private static bool GetBool(JsonElement? parameters, string name) =>
+        parameters is { ValueKind: JsonValueKind.Object } root
+        && root.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.True;
+
+    private static long? GetLong(JsonElement? parameters, string name) =>
+        parameters is { ValueKind: JsonValueKind.Object } root
+        && root.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out var parsed)
+            ? parsed
+            : null;
 
     private async Task<ToolResult> ReadStateAsync(
         JsonElement? parameters,
