@@ -101,7 +101,7 @@ Logs use one JSON object per line, for example:
 
 ## 📸 Screenshots
 
-> Add screenshots to `docs/images/` and embed them here — PRs welcome!
+> Add screenshots to `docs/images/` (create the folder — it is not in the repo yet) and embed them here — PRs welcome!
 
 <p align="center">
   <img src="src/Athlon.Agent.App/Assets/app-icon-128.png" alt="Athlon Agent" width="128" />

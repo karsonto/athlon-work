@@ -44,7 +44,8 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     Services.Chat.IEditorBridgeHost,
     Services.Chat.IKnowledgeBridgeHost,
     Services.Chat.ITeamsBridgeHost,
-    Services.Chat.ISkillHubBridgeHost
+    Services.Chat.ISkillHubBridgeHost,
+    Services.ICodeBlockNoticeHost
 {
     private readonly IFileStorageService _storage;
     private readonly IActiveWorkspaceContext _workspaceContext;

@@ -1,5 +1,10 @@
 # Agent 训练数据飞轮实现计划
 
+> ⚠️ **历史计划文档（2026-06-14），仅供背景阅读，不要按它执行。**
+> 本文多处引用的 `tests/Athlon.Agent.Core.Tests/` 与 `dotnet test tests/Athlon.Agent.Core.Tests` **在本仓库不存在**：
+> 唯一的测试项目是 `tests/Athlon.Agent.Tests/`（本仓库从未有过 Core 专用测试工程）。
+> 当前生效的构建/测试命令以 `CONTRIBUTING.md` › Testing 与 `.github/workflows/ci.yml` 为准。
+
 > **For agentic workers:** 本计划构建从 Athlon Agent 运行时日志中自动提取 SFT/GRPO 训练数据的数据飞轮。核心数据来源是「工具调用失败 → 用户修正 → 重试成功」这一关键学习轨迹。
 
 **目标:** 在 Agent 运行代码中埋入最少的数据采集点，将每次「模型犯错→用户纠正→模型做对」的全过程自动保存为 HuggingFace `messages` 格式，积累可用于 Qwen 系列模型 SFT/GRPO 训练的高质量轨迹数据。

@@ -457,9 +457,9 @@ public static class FlowDocumentCodeBlockEnhancer
             if (!string.IsNullOrEmpty(codeText))
             {
                 Clipboard.SetText(codeText);
-                if (Application.Current?.MainWindow?.DataContext is ViewModels.MainShellViewModel vm)
+                if (Application.Current?.MainWindow?.DataContext is ICodeBlockNoticeHost noticeHost)
                 {
-                    vm.ShowCopyNotice(Strings.Get("FlowDoc_CopyNotice"));
+                    noticeHost.ShowCopyNotice(Strings.Get("FlowDoc_CopyNotice"));
                 }
             }
         };

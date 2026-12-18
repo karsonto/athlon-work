@@ -272,6 +272,97 @@ public sealed class FlowDocumentCodeBlockEnhancerTests
         });
     }
 
+    [Fact]
+    public async Task Card_header_has_right_docked_copy_button_without_preview_for_non_html_language()
+    {
+        var dispatcher = await StartStaDispatcherAsync();
+
+        await dispatcher.InvokeAsync(() =>
+        {
+            var cardBorder = BuildCardBorder("""
+                ```text
+                copy me
+                ```
+                """);
+
+            var buttons = FindCardHeaderButtons(cardBorder);
+
+            Assert.Single(buttons);
+            var copyButton = buttons[0];
+            Assert.Equal(Athlon.Agent.App.Resources.Strings.Get("Chat_Copy"), copyButton.Content as string);
+            Assert.Equal(Dock.Right, DockPanel.GetDock(copyButton));
+        });
+    }
+
+    [Fact]
+    public async Task Card_header_adds_preview_button_for_html_language()
+    {
+        var dispatcher = await StartStaDispatcherAsync();
+
+        await dispatcher.InvokeAsync(() =>
+        {
+            var htmlBorder = BuildCardBorder("""
+                ```html
+                <div>preview</div>
+                ```
+                """);
+
+            var htmlButtons = FindCardHeaderButtons(htmlBorder);
+
+            Assert.Equal(2, htmlButtons.Count);
+            Assert.Equal(Athlon.Agent.App.Resources.Strings.Get("Chat_Copy"), htmlButtons[0].Content as string);
+            Assert.Equal(Athlon.Agent.App.Resources.Strings.Get("Markdown_PreviewButton"), htmlButtons[1].Content as string);
+            Assert.Equal(Dock.Right, DockPanel.GetDock(htmlButtons[0]));
+            Assert.Equal(Dock.Right, DockPanel.GetDock(htmlButtons[1]));
+
+            var htmBorder = BuildCardBorder("""
+                ```htm
+                <p>preview</p>
+                ```
+                """);
+
+            Assert.Equal(2, FindCardHeaderButtons(htmBorder).Count);
+        });
+    }
+
+    /// <summary>
+    /// Builds the enhanced card for <paramref name="markdown"/> and returns its outer Border.
+    /// Mirrors the Normalize -> Enhance path the production view uses.
+    /// </summary>
+    private static Border BuildCardBorder(string markdown)
+    {
+        var engine = new Markdown { DocumentStyle = MarkdownStyle.Standard };
+        var document = engine.Transform(MarkdownDisplayNormalizer.NormalizeForDisplay(markdown));
+        var fencedBlocks = MarkdownDisplayNormalizer.ExtractFencedBlocks(markdown);
+
+        FlowDocumentThemeNormalizer.Normalize(document, contextMenu: null, fencedBlocks);
+
+        var card = document.Blocks
+            .OfType<BlockUIContainer>()
+            .Single(block => block.Tag as string == FlowDocumentCodeBlockEnhancer.CodeBlockCardTag);
+
+        return Assert.IsType<Border>(card.Child);
+    }
+
+    /// <summary>Copy (and, for html/htm, preview) buttons live in the card header DockPanel.</summary>
+    private static List<Button> FindCardHeaderButtons(Border cardBorder)
+    {
+        if (cardBorder.Child is not Grid grid)
+        {
+            return new List<Button>();
+        }
+
+        var headerBorder = grid.Children
+            .OfType<Border>()
+            .FirstOrDefault(border => border.Child is DockPanel);
+        if (headerBorder?.Child is not DockPanel headerDock)
+        {
+            return new List<Button>();
+        }
+
+        return headerDock.Children.OfType<Button>().ToList();
+    }
+
     private static Task<Dispatcher> StartStaDispatcherAsync()
     {
         var tcs = new TaskCompletionSource<Dispatcher>();

@@ -53,6 +53,111 @@ public sealed class TeamChatArtifactsTests : IDisposable
     }
 
     [Fact]
+    public void TryParseTeamTaskIdFromContent_ParsesTaskIdAmongOtherQueryParams()
+    {
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace?foo=bar&taskId=tm_xyz&baz=1",
+            out var id));
+
+        Assert.Equal("tm_xyz", id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_IsCaseInsensitiveOnPrefixButPreservesIdCase()
+    {
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "ATHLON://TEAM-TRACE?taskId=Tm_UP",
+            out var id));
+
+        Assert.Equal("Tm_UP", id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_StopsPathFormAtWhitespace()
+    {
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "see athlon://team-trace/tm_a trailing words",
+            out var id));
+
+        Assert.Equal("tm_a", id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_StopsPathFormAtQueryStart()
+    {
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace/tm_abc?x=1",
+            out var id));
+
+        Assert.Equal("tm_abc", id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_ReturnsFirstIdWhenContentMentionsSeveral()
+    {
+        // Characterization: one message yields at most one id (the first match) — the
+        // multi-task sweep lives in the caller's message loop, not here.
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace?taskId=tm_one then athlon://team-trace?taskId=tm_two",
+            out var id));
+
+        Assert.Equal("tm_one", id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_ReturnsFalseForContentWithoutTraceLink()
+    {
+        Assert.False(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "just regular prose, no links at all",
+            out var id));
+
+        Assert.Equal(string.Empty, id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_ReturnsFalseForBlankInput()
+    {
+        Assert.False(TeamChatArtifacts.TryParseTeamTaskIdFromContent(null, out var a));
+        Assert.Equal(string.Empty, a);
+
+        Assert.False(TeamChatArtifacts.TryParseTeamTaskIdFromContent("   ", out var b));
+        Assert.Equal(string.Empty, b);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_ReturnsFalseForBarePrefix()
+    {
+        Assert.False(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace",
+            out var id));
+
+        Assert.Equal(string.Empty, id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_ReturnsFalseForEmptyTaskIdValue()
+    {
+        Assert.False(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace?taskId=",
+            out var id));
+
+        Assert.Equal(string.Empty, id);
+    }
+
+    [Fact]
+    public void TryParseTeamTaskIdFromContent_QueryWithoutEqualsFallsBackToPathParse()
+    {
+        // Characterization of current behavior (a quirk worth knowing, not endorsing): when the
+        // query segment has no '=', the loop skips it and the fallback path parse hands back the
+        // literal token. Locked so the F4 extraction cannot silently change it.
+        Assert.True(TeamChatArtifacts.TryParseTeamTaskIdFromContent(
+            "athlon://team-trace?taskId",
+            out var id));
+
+        Assert.Equal("taskId", id);
+    }
+
+    [Fact]
     public void FormatStepMarkdown_IncludesBody()
     {
         var md = TeamChatArtifacts.FormatStepMarkdown(new TeamRunProgress

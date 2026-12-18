@@ -10,6 +10,8 @@ For session-switch caching, see [`session-switch-architecture.md`](session-switc
 Athlon.Agent.Core            Domain contracts, AgentRuntime, tools policy (no WPF)
 Athlon.Agent.Mcp / Skills    Small extension libraries → Core
 Athlon.Agent.Infrastructure  LLM, storage, MCP runtime, Teams, Room HTTP/SSE, knowledge
+Athlon.Agent.Cli             Headless CLI host (Exe) → Core
+Athlon.Agent.SshPtyBridge    SSH PTY helper process (Exe) → Infrastructure
 Athlon.Agent.App             WPF chrome + WebView2 hosts + bridge + UI coordinators
 web/athlon-chat              React shell (Vite → Assets/Chat/chat-app.js)
 web/athlon-web / athlon-room Separate SPAs (static servers), not the desktop bridge
@@ -18,6 +20,12 @@ web/athlon-web / athlon-room Separate SPAs (static servers), not the desktop bri
 Dependency rule: **Core never references WPF**. Infrastructure does not reference App.
 App implements Core host interfaces (Browser / Terminal / Computer Use) and replaces Null
 implementations in DI.
+
+Project references (from the `*.csproj` files, not aspiration):
+`App` → `Core`, `Infrastructure`, `Skills`, `Mcp` (+ `Cli` / `SshPtyBridge` with
+`ReferenceOutputAssembly=false`, build-order only); `Infrastructure` → `Core`, `Mcp`, `Skills`;
+`Cli` → `Core`; `SshPtyBridge` → `Infrastructure`; `Core` → nothing.
+This graph is acyclic and **round-01 did not change it** — no rule below was weakened.
 
 ## Desktop UI surfaces
 
@@ -111,7 +119,21 @@ Room LAN stack lives under `Athlon.Agent.Infrastructure.Room`; App only register
 
 ## Known debt (do not enlarge)
 
-- `MainShellViewModel` (~10 partials) is still a facade god-object; bridges take the concrete type.
+- `MainShellViewModel` (body file `MainShellViewModel.cs` 1272 lines + **9**
+  `MainShellViewModel.*.cs` partial files = 10 files total; the body file itself is **not** a
+  partial) is still a facade god-object. The
+  "bridges take the concrete type" part of this note is **stale**: topic handlers depend on the
+  narrow `I*BridgeHost` surfaces declared in `Services/Chat/BridgeHosts.cs`, and after round-01
+  (`docs/adr/0001-narrow-host-interface-for-code-block-copy-notice.md`)
+  `Services/FlowDocumentCodeBlockEnhancer.cs` no longer casts the window
+  `DataContext` to `ViewModels.MainShellViewModel` either. Remaining concrete-type edges in
+  `Services/` are `MainWindowShutdownCoordinator.TryCloseAsync(Window, MainShellViewModel, CancelEventArgs)`
+  plus comment-only mentions in `ComposerBridgeHandler.cs:21` / `SidebarBridgeHandler.cs:14`
+  (XML-doc `<see cref>`) and `BridgeHosts.cs:12-13` / `SessionSwitchProfiler.cs:111`
+  (XML-doc `<c>` / plain text) — comments only, no compile dependency.
+  All of them use the unqualified `MainShellViewModel`; `grep -rn "ViewModels.MainShellViewModel"`
+  over `src` returns 0, which is the literal that gate G4 in
+  [`refactor/round-01-plan.md`](refactor/round-01-plan.md) §9 counts.
 - Dual protocol envelopes share one message pipe. Unknown timeline `type`s are **not** dropped
   silently: `WebChatView.DispatchPageMessage` traces `unknownPageMessage` via `ChatRenderTrace`
   plus `App.StartupTrace`, and `GetUnknownPageMessageStats()` exposes a running count and the most
@@ -121,3 +143,51 @@ Room LAN stack lives under `Athlon.Agent.Infrastructure.Room`; App only register
 
 Refactor slices: see the Cursor canvas *Athlon 架构改造计划* (Wave 1+). New chat styles go in the
 matching `src/styles/_*.css` feature file, not a second monolith.
+
+## Refactor guard rails
+
+The debt above is paid down in numbered rounds. The recipes — target `file:line`, step-by-step
+transforms, equivalence checkpoints, static gates, rollback — live in
+[`refactor/round-01-plan.md`](refactor/round-01-plan.md).
+
+- **Round 1 scope** — narrow-interface cut in `Services/FlowDocumentCodeBlockEnhancer.cs`, two
+  extractions out of `ViewModels/MainShellViewModel.Chrome.cs` (pure scan vs. workspace read), plus
+  guard-net tests before touching `SessionTurnUiController` / `TeamsPageViewModel` /
+  `MainShellViewModel`.
+- **Merge rules** — steps marked `🔒M1` there need a machine with the .NET 10 SDK; the rest may merge
+  on static gates only and must carry `[static-verified]` in the commit message.
+- **Read its §0 first** — that round's baseline was never compiled (no .NET toolchain on the authoring
+  host), so the manual states the re-run triggers and quotes the CI commands verbatim.
+
+A new `MainShellViewModel.*.cs` partial method dump is not an extraction: partials shrink files, not
+the type (`AGENTS.md` hard rule 2). Every slice must land as a real type of at most 400 lines.
+
+### Round-01 as executed (2026-12-18) — **static-verified, never compiled**
+
+The authoring host has **no .NET toolchain** (`dotnet` / `msbuild` / VS absent), so nothing in this
+round was built or tested. Equivalence is a **static argument** (grep + diff + line counts), not a
+green CI run. Never read these entries as "build passes".
+
+| Landed | Type | Where | Responsibility |
+|--------|------|-------|----------------|
+| R1 | `Services/ICodeBlockNoticeHost` (public, 11 lines) | declared in `Services/ICodeBlockNoticeHost.cs`; implemented by `MainShellViewModel` | The only host surface a code-block card needs: `ShowCopyNotice(string)`. Keeps the static enhancer off the concrete view-model type. |
+| R2a | `Services/TeamTaskReplayScan` (internal static, 69 lines) | `Services/TeamTaskReplayScan.cs`; called from `MainShellViewModel.Chrome.cs` → `TryCollectTeamFilesForReview` | Pure parsing: strip the `files:` anchor, find the anchor index, collect Team task ids after it. No IO, no session state, no async. |
+| R2b | `Services/WorkspaceDiffBackfill` | **does not exist** | 🔒 Blocked: workspace read + swallowing catches. Needs a .NET 10 SDK and tests first. See ADR 0002. |
+
+Navigation for the next agent:
+
+- **Changing the code-block copy notice / copy button** → `Services/FlowDocumentCodeBlockEnhancer.cs`
+  (`BuildCard`) + `Services/ICodeBlockNoticeHost.cs`. Do not cast `DataContext` back to
+  `MainShellViewModel`, and do not widen the interface (ADR 0001).
+- **Changing team Review file replay** → `Services/TeamTaskReplayScan.cs` (pure rules) +
+  `ViewModels/MainShellViewModel.Chrome.cs` (`OnReviewFilesRequested`, `TryCollectTeamFilesForReview`).
+  Keep session state, `MergeByPath` and `RememberPublishedTurnFiles` in the view model (ADR 0002).
+- **Unclaimed test edits (not round-01)** → two `tests/` files carry +196 uncommitted lines that no
+  worker claims and that were never compiled or run; treat them as unverified input, not as coverage.
+  Facts, the R1/R2a compatibility verdict and the keep/rollback commands: `refactor/round-01-plan.md` §18.
+- **Rollback**: per-file `git checkout -- ...` steps are in `refactor/round-01-plan.md` §13 and in each ADR.
+
+Decisions and rejected alternatives: [`adr/README.md`](adr/README.md) (ADR 0001 narrow interface,
+ADR 0002 R2a/R2b split). Dependency rules above are unchanged by this round: `Services` still must
+not take `ViewModels.MainShellViewModel`; the single remaining exception is named under
+[Known debt](#known-debt-do-not-enlarge).
