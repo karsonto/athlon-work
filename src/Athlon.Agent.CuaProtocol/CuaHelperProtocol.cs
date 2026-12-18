@@ -48,12 +48,18 @@ public static class CuaHelperMethods
 /// <param name="Method">Method name, for <c>call</c>.</param>
 /// <param name="OperationId">Operation id, for <c>ack</c>.</param>
 /// <param name="Params">Cloned parameters so the caller owns no document lifetime.</param>
+/// <param name="Result">Cloned result payload, for <c>result</c>.</param>
+/// <param name="Code">Error code, for <c>error</c>.</param>
+/// <param name="Message">Error message, for <c>error</c>.</param>
 public sealed record CuaHelperInbound(
     string Kind,
     string? Id,
     string? Method,
     string? OperationId,
-    JsonElement Params);
+    JsonElement Params,
+    JsonElement Result,
+    string? Code,
+    string? Message);
 
 /// <summary>
 /// Newline-delimited JSON framing for the helper channel.
@@ -138,7 +144,10 @@ public static class CuaHelperProtocol
                 ReadString(root, "id"),
                 ReadString(root, "method"),
                 ReadString(root, "operationId"),
-                root.TryGetProperty("params", out var parameters) ? parameters.Clone() : default);
+                root.TryGetProperty("params", out var parameters) ? parameters.Clone() : default,
+                root.TryGetProperty("result", out var result) ? result.Clone() : default,
+                ReadString(root, "code"),
+                ReadString(root, "message"));
             return true;
         }
         catch (JsonException)

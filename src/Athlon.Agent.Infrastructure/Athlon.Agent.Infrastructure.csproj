@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Athlon.Agent.Core\Athlon.Agent.Core.csproj" />
+    <ProjectReference Include="..\Athlon.Agent.CuaProtocol\Athlon.Agent.CuaProtocol.csproj" />
     <ProjectReference Include="..\Athlon.Agent.Mcp\Athlon.Agent.Mcp.csproj" />
     <ProjectReference Include="..\Athlon.Agent.Skills\Athlon.Agent.Skills.csproj" />
   </ItemGroup>
