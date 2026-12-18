@@ -145,6 +145,7 @@ public partial class MainShellViewModel
         }
 
         _appSettings.Ui.LastActiveSessionId = session.Id;
+        _ = _storage.SaveSettingsAsync(_appSettings);
     }
 
     /// <summary>

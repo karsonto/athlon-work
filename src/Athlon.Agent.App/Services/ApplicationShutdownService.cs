@@ -20,8 +20,6 @@ public sealed class ApplicationShutdownService(
     SchedulerService scheduler,
     ExecuteCommandProcessRegistry processRegistry,
     IMcpRegistry mcpRegistry,
-    IFileStorageService storage,
-    AppSettings appSettings,
     IAppLogger logger,
     IEventManager eventManager,
     SessionRuntimeStore runtimeStore)
@@ -96,13 +94,11 @@ public sealed class ApplicationShutdownService(
             .ConfigureAwait(false);
 
         progress?.Report(Strings.Get("Shutdown_FlushingToolLogs"));
-        progress?.Report(Strings.Get("Shutdown_SavingSettings"));
         progress?.Report(Strings.Get("Shutdown_ClosingMcp"));
+        // Settings persist on each change; do not rewrite settings.json on exit.
         await Task.WhenAll(
             BestEffortAsync(
                 () => WithTimeout(runtimeStore.FlushAllAsync(cancellationToken), PersistBudget)),
-            BestEffortAsync(
-                () => WithTimeout(storage.SaveSettingsAsync(appSettings, cancellationToken), PersistBudget)),
             BestEffortAsync(() => WithTimeout(DisposeMcpAsync(), McpDisposeBudget)))
             .ConfigureAwait(false);
 

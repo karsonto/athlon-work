@@ -88,6 +88,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             if (!string.IsNullOrWhiteSpace(language))
             {
                 Vm.Language = language;
+                QueuePersistSettings();
             }
 
             SchedulePushState();
@@ -97,6 +98,7 @@ public sealed class SettingsBridgeHandler : IDisposable
         bridge.RegisterSync(WebBridgeMethods.Settings.Patch, parameters =>
         {
             ApplyPatch(parameters);
+            QueuePersistSettings();
             SchedulePushState();
             return new { ok = true };
         });
@@ -108,6 +110,7 @@ public sealed class SettingsBridgeHandler : IDisposable
                 return new { ok = false, error };
             }
 
+            QueuePersistSettings();
             SchedulePushState();
             return new { ok = true };
         });
@@ -212,6 +215,16 @@ public sealed class SettingsBridgeHandler : IDisposable
         if (TryGetString(p, "terminalShell", out var shell))
         {
             Vm.TerminalShell = shell;
+        }
+
+        if (JsonElementParams.GetDouble(p, "fontSize") is { } fontSize)
+        {
+            s.Ui.FontSize = UiSettings.ClampFontSize(fontSize);
+        }
+        else if (TryGetString(p, "fontSize", out var fontSizeText)
+                 && double.TryParse(fontSizeText, out var parsedFontSize))
+        {
+            s.Ui.FontSize = UiSettings.ClampFontSize(parsedFontSize);
         }
 
         if (TryGetString(p, "modelProvider", out var provider))
@@ -503,6 +516,9 @@ public sealed class SettingsBridgeHandler : IDisposable
             settingsStatus = Vm.SettingsStatus,
             language = Vm.Language,
             terminalShell = Vm.TerminalShell,
+            fontSize = UiSettings.ClampFontSize(s.Ui.FontSize),
+            fontSizeMin = UiSettings.FontSizeMin,
+            fontSizeMax = UiSettings.FontSizeMax,
             languageOptions = Vm.LanguageOptions.Select(o => new { value = o.Value, label = o.DisplayName }),
             terminalShellOptions = Vm.TerminalShellOptions.Select(o => new { value = o.Value, label = o.DisplayName }),
             profileBackendOptions = Vm.ProfileBackendOptions.Select(o => new
@@ -685,6 +701,26 @@ public sealed class SettingsBridgeHandler : IDisposable
     }
 
     private static string? MapFieldPath(string path) => SettingsFieldPaths.Map(path);
+
+    private void QueuePersistSettings() => _ = PersistSettingsAfterMutationAsync();
+
+    private async Task PersistSettingsAfterMutationAsync()
+    {
+        try
+        {
+            // React may also call settings.save; double-write is fine and covers
+            // paths that only mutate memory (e.g. setLanguage).
+            Vm.SyncPendingSecrets = null;
+            if (Vm.SaveSettingsCommand.CanExecute(null))
+            {
+                await Vm.SaveSettingsCommand.ExecuteAsync(null).ConfigureAwait(true);
+            }
+        }
+        catch
+        {
+            // Best-effort autosave; the next mutation retries.
+        }
+    }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

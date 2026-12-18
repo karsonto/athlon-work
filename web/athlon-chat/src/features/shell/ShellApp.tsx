@@ -11,6 +11,7 @@ import { ErrorBanner } from "../composer/ErrorBanner";
 import { KnowledgePage } from "../knowledge/KnowledgePage";
 import { RecordWindowEngine } from "../record/RecordWindowEngine";
 import { SettingsPage } from "../settings/SettingsPage";
+import { useUiFontSize } from "../settings/useUiFontSize";
 import { NavigationSidebar } from "./NavigationSidebar";
 import { SkillHubPage } from "../skillhub/SkillHubPage";
 import { TeamsPage } from "../teams/TeamsPage";
@@ -29,6 +30,7 @@ export function ShellApp() {
   const layout = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot, layoutStore.getSnapshot);
   const sidebar = useSyncExternalStore(sidebarStore.subscribe, sidebarStore.getSnapshot, sidebarStore.getSnapshot);
   const editor = useSyncExternalStore(editorStore.subscribe, editorStore.getSnapshot, editorStore.getSnapshot);
+  useUiFontSize();
 
   useEffect(() => {
     void ipcClient

@@ -316,10 +316,19 @@ public sealed class WorkspaceSettings
 }
 public sealed class UiSettings
 {
+    public const double FontSizeMin = 12;
+    public const double FontSizeMax = 20;
+    public const double FontSizeDefault = 14;
+
     /// <summary>zh-CN | en-US</summary>
     public string Language { get; set; } = "zh-CN";
     public string Theme { get; set; } = "Dark";
-    public double FontSize { get; set; } = 14;
+
+    /// <summary>Chat / settings UI base font size in CSS pixels (12–20).</summary>
+    public double FontSize { get; set; } = FontSizeDefault;
+
+    public static double ClampFontSize(double value) =>
+        Math.Clamp(Math.Round(value), FontSizeMin, FontSizeMax);
     /// <summary>cmd | powershell | pwsh — default shell for workspace terminal tabs.</summary>
     public string TerminalShell { get; set; } = "cmd";
     public bool ContextSidebarVisible { get; set; } = true;

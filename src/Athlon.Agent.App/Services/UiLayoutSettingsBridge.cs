@@ -99,8 +99,14 @@ public sealed class UiLayoutSettingsBridge : IDisposable
 
     public void Dispose()
     {
+        var hadPending = _saveCts is not null;
         _saveCts?.Cancel();
         _saveCts?.Dispose();
         _saveCts = null;
+        // Flush the last layout edit if dispose raced the debounce window.
+        if (hadPending)
+        {
+            _ = PersistNowAsync();
+        }
     }
 }

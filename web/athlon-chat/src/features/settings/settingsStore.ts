@@ -2,6 +2,9 @@ export interface SettingsStateSnapshot {
   settingsStatus?: string;
   language?: string;
   terminalShell?: string;
+  fontSize?: number;
+  fontSizeMin?: number;
+  fontSizeMax?: number;
   languageOptions?: Array<{ value: string; label: string }>;
   terminalShellOptions?: Array<{ value: string; label: string }>;
   profileBackendOptions?: Array<{ value: string; label: string; disabled?: boolean }>;

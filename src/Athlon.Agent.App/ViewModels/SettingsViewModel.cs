@@ -310,6 +310,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         SyncSkillsFromCatalog();
         Settings.Ui.Language = Language;
         Settings.Ui.TerminalShell = WorkspaceTerminalBootstrap.NormalizeShellPreference(TerminalShell);
+        Settings.Ui.FontSize = UiSettings.ClampFontSize(Settings.Ui.FontSize);
         AppCultureManager.ApplyFromSettings(Settings.Ui);
         await _storage.SaveSettingsAsync(Settings).ConfigureAwait(true);
         SettingsStatus = BuildSaveStatusMessage(modelKeySaved, embeddingKeySaved, ttsKeySaved);

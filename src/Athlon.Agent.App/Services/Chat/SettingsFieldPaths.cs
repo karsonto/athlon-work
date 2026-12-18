@@ -10,6 +10,9 @@ internal static class SettingsFieldPaths
     {
         ["language"] = "language",
         ["terminalShell"] = "terminalShell",
+        ["fontSize"] = "fontSize",
+        ["ui.fontSize"] = "fontSize",
+        ["uiFontSize"] = "fontSize",
         ["model.provider"] = "modelProvider",
         ["modelProvider"] = "modelProvider",
         ["model.endpoint"] = "modelEndpoint",

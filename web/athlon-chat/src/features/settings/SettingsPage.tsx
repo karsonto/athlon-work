@@ -19,6 +19,13 @@ import { REASONING_OPTIONS } from "@athlon/shared";
 import { useDraggableDialog } from "../shell/useDraggableDialog";
 import { ipcClient } from "../../protocol/ipc";
 import { settingsStore, type SettingsStateSnapshot } from "./settingsStore";
+import {
+  applyUiFontSize,
+  clampUiFontSize,
+  UI_FONT_SIZE_DEFAULT,
+  UI_FONT_SIZE_MAX,
+  UI_FONT_SIZE_MIN,
+} from "./uiFontSize";
 import { t } from "../../utils/i18n";
 
 type FieldKey = string;
@@ -232,7 +239,7 @@ const SECTIONS: Array<{
   keywords: string;
 }> = [
   { id: "model", labelKey: "settingsModel", fallback: "模型", icon: Box, keywords: "model provider endpoint api" },
-  { id: "ui", labelKey: "settingsUi", fallback: "界面", icon: Keyboard, keywords: "ui language terminal shell" },
+  { id: "ui", labelKey: "settingsUi", fallback: "界面", icon: Keyboard, keywords: "ui language terminal shell font 字体" },
   { id: "embedding", labelKey: "settingsEmbedding", fallback: "知识库 Embedding", icon: Layers, keywords: "embedding knowledge chunk" },
   { id: "tts", labelKey: "voice", fallback: "语音", icon: Mic, keywords: "tts voice audio" },
   { id: "memory", labelKey: "settingsMemory", fallback: "记忆", icon: Brain, keywords: "memory retention" },
@@ -354,7 +361,10 @@ export function SettingsPage() {
             />
           </>
         );
-      case "ui":
+      case "ui": {
+        const fontMin = Number(s.fontSizeMin) || UI_FONT_SIZE_MIN;
+        const fontMax = Number(s.fontSizeMax) || UI_FONT_SIZE_MAX;
+        const fontSize = clampUiFontSize(s.fontSize ?? UI_FONT_SIZE_DEFAULT);
         return (
           <>
             <div className="native-field">
@@ -380,8 +390,39 @@ export function SettingsPage() {
                 ))}
               </select>
             </div>
+            <div className="native-field">
+              <label className="native-range-label">
+                <span>{t("uiFontSize", "页面字体")}</span>
+                <span className="native-range-value">{fontSize}px</span>
+              </label>
+              <input
+                className="native-range"
+                type="range"
+                min={fontMin}
+                max={fontMax}
+                step={1}
+                value={fontSize}
+                aria-label={t("uiFontSize", "页面字体")}
+                onInput={(e) => {
+                  // Live preview while dragging (zoom + label), persist on change.
+                  const next = clampUiFontSize((e.target as HTMLInputElement).value);
+                  applyUiFontSize(next);
+                  settingsStore.mergeSnapshot({ fontSize: next });
+                }}
+                onChange={(e) => {
+                  const next = clampUiFontSize(e.target.value);
+                  applyUiFontSize(next);
+                  settingsStore.mergeSnapshot({ fontSize: next });
+                  patch({ fontSize: next });
+                }}
+              />
+              <p className="native-hint">
+                {t("uiFontSizeHint", "左右滑动即可调整；松手后写入配置，立刻作用于聊天与设置页。")}
+              </p>
+            </div>
           </>
         );
+      }
       case "embedding":
         return (
           <>

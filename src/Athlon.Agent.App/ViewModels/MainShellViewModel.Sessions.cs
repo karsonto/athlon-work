@@ -461,6 +461,7 @@ public partial class MainShellViewModel
         if (string.Equals(_appSettings.Ui.LastActiveSessionId, item.Id, StringComparison.Ordinal))
         {
             _appSettings.Ui.LastActiveSessionId = null;
+            _ = _storage.SaveSettingsAsync(_appSettings);
         }
 
         if (string.Equals(_session.Id, item.Id, StringComparison.Ordinal))
