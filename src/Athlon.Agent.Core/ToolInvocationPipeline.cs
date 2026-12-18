@@ -19,11 +19,20 @@ public sealed class ToolInvocationPipeline(
     Func<bool> isApprovalEnabled,
     IAppLogger logger,
     IEventManager? eventManager = null,
-    IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink = null!)
+    IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink = null!,
+    IToolApprovalGate? approvalGate = null)
 {
     private readonly IAppLogger _logger = logger.ForContext("ToolInvocationPipeline");
     private readonly IEventManager _eventManager = eventManager ?? NullEventManager.Instance;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
+
+    private ValueTask<bool> IsPreApprovedAsync(
+        ToolDefinition definition,
+        ToolCallArguments arguments,
+        CancellationToken cancellationToken) =>
+        approvalGate is null
+            ? ValueTask.FromResult(false)
+            : approvalGate.IsPreApprovedAsync(definition, arguments, cancellationToken);
 
     public async Task<ToolInvocationOutcome> InvokeCoreAsync(
         string sessionId,
@@ -173,6 +182,21 @@ public sealed class ToolInvocationPipeline(
             if (!isApprovalEnabled())
             {
                 approvalDecision = ToolApprovalDecision.Approved;
+            }
+            else if (await IsPreApprovedAsync(definition, normalizedArguments, cancellationToken).ConfigureAwait(false))
+            {
+                // The user already granted this target (for example a saved application grant), so
+                // re-asking would interrupt the same workflow on every action.
+                approvalDecision = ToolApprovalDecision.Approved;
+                _eventManager.Record(
+                    BehaviorEventIds.ToolApproval,
+                    BehaviorEventTypes.Event,
+                    BehaviorEventIds.ToolApproval,
+                    new Dictionary<string, object?>
+                    {
+                        ["tool_name"] = toolCall.Name,
+                        ["action"] = "pre_approved"
+                    });
             }
             else
             {

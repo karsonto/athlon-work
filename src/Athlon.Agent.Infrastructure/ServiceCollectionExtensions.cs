@@ -164,7 +164,8 @@ public static class ServiceCollectionExtensions
                 () => settings.ToolPermissions.ApprovalEnabled,
                 logger,
                 sp.GetService<IEventManager>(),
-                sp.GetRequiredService<IRuntimeDiagnosticEventSink>());
+                sp.GetRequiredService<IRuntimeDiagnosticEventSink>(),
+                sp.GetService<Athlon.Agent.Core.IToolApprovalGate>());
         });
         services.AddSingleton<AgentTurnCoordinator>();
         services.AddSingleton<AgentRuntime>(sp =>
@@ -329,6 +330,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.CuaHandleStore>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore>(
             _ => new Athlon.Agent.Infrastructure.ComputerUse.JsonCuaApplicationGrantStore());
+        services.AddSingleton<Athlon.Agent.Core.IToolApprovalGate,
+            Athlon.Agent.Infrastructure.ComputerUse.CuaApplicationApprovalGate>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaApiReferenceTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.ComputerUse.ComputerUseToolsPromptContributor>();
