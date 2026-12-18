@@ -186,7 +186,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<WorkspacePaneViewModel>(),
                 sp.GetRequiredService<Athlon.Agent.App.Services.Terminal.TerminalSessionRegistry>(),
                 sp.GetRequiredService<IAgentRunContextAccessor>()));
-        services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseOverlayRegistry>();
+        services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureGate>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IComputerUseDesktopCaptureSession,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseDesktopCaptureSession>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>();
@@ -219,7 +219,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseUiBackend>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseInputBackend>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseOverlayRegistry>(),
+                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureGate>(),
                 sp.GetRequiredService<IImageAttachmentStore>(),
                 sp.GetRequiredService<IAgentRunContextAccessor>(),
                 sp.GetRequiredService<AuditLogService>(),

@@ -553,16 +553,10 @@ public partial class MainShellViewModel
         _activeUi.Messages.CollectionChanged += OnMessagesCollectionChanged;
         OnPropertyChanged(nameof(Messages));
         OnPropertyChanged(nameof(HasChatMessages));
-        OnPropertyChanged(nameof(HasComputerUseTranscript));
         OnPropertyChanged(nameof(QueuedTurns));
         OnPropertyChanged(nameof(HasQueuedTurns));
         UpdateDisplayedBusyState();
         RefreshTeamComposerStatusForDisplayedSession();
-        if (IsComputerUseOverlayActive)
-        {
-            AttachComputerUseStatusMessageListeners();
-            RefreshComputerUseStatus();
-        }
 
         KnowledgePageVm.SetSession(_displayedSessionId);
         _ = ComposerKnowledge.LoadForSessionAsync(_displayedSessionId);

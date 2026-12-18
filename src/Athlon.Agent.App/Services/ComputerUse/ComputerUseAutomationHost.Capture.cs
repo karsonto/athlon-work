@@ -34,7 +34,7 @@ public sealed partial class ComputerUseAutomationHost
                     request.WindowProcessName);
 
         var captureStarted = ComputerUseTiming.Stamp();
-        var result = await overlayRegistry.RunWithOverlayHiddenAsync(
+        var result = await captureGate.RunHiddenFromCaptureAsync(
             ct => CaptureStateAsync(
                 request.IncludeUiTree,
                 maxDepth,

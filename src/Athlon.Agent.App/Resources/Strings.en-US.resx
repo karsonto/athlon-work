@@ -773,6 +773,12 @@ Hold to talk</value>
   <data name="ComputerUse_ApprovalTitle" xml:space="preserve">
     <value>Approval required to continue</value>
   </data>
+  <data name="ComputerUse_EnabledToast" xml:space="preserve">
+    <value>Computer Use is on: describe the task in the chat</value>
+  </data>
+  <data name="ComputerUse_DisabledToast" xml:space="preserve">
+    <value>Computer Use is off</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>Approve</value>
   </data>

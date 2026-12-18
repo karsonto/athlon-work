@@ -107,8 +107,8 @@ public sealed class WorkspaceBridgeHandler : IDisposable
                 case "changes" when _shell.OpenChangesWorkspaceTabCommand.CanExecute(null):
                     _shell.OpenChangesWorkspaceTabCommand.Execute(null);
                     break;
-                case "computeruse" when _shell.StartComputerUseOverlayCommand.CanExecute(null):
-                    _shell.StartComputerUseOverlayCommand.Execute(null);
+                case "computeruse" when _shell.ToggleComputerUseCommand.CanExecute(null):
+                    _shell.ToggleComputerUseCommand.Execute(null);
                     break;
             }
 
@@ -415,7 +415,7 @@ public sealed class WorkspaceBridgeHandler : IDisposable
             canMaximize = pane.CanMaximizeActiveTab,
             isNativeHosted = pane.IsNativeHostedTabActive,
             contentOnly = true,
-            computerUseActive = _shell.IsComputerUseOverlayActive,
+            computerUseActive = _shell.IsComputerUseActive,
             hasSessionWorkspace = _shell.HasSessionWorkspace,
             canAcceptRemoteUpload = _shell.CanAcceptRemoteFileDrop,
             activeTabId = activeTab?.Id.ToString(),

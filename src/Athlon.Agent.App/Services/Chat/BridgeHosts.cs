@@ -119,7 +119,7 @@ public interface IWorkspaceBridgeHost : INotifyPropertyChanged
     bool IsWorkspaceMaximized { get; }
     bool CanAcceptRemoteFileDrop { get; }
     /// <summary>Computer use is armed: the workspace entry shows it and turns green.</summary>
-    bool IsComputerUseOverlayActive { get; }
+    bool IsComputerUseActive { get; }
 
     WorkspacePaneViewModel WorkspacePane { get; }
     ContextSidebarViewModel Sidebar { get; }
@@ -127,7 +127,7 @@ public interface IWorkspaceBridgeHost : INotifyPropertyChanged
     IAsyncRelayCommand ConfigureWorkspaceCommand { get; }
     IRelayCommand OpenChangesWorkspaceTabCommand { get; }
     IRelayCommand ToggleWorkspaceMaximizedCommand { get; }
-    IRelayCommand StartComputerUseOverlayCommand { get; }
+    IRelayCommand ToggleComputerUseCommand { get; }
     IAsyncRelayCommand<WorkspaceTreeNodeViewModel?> OpenWorkspaceTreeNodeInEditorCommand { get; }
     IRelayCommand<WorkspaceTreeNodeViewModel?> OpenWorkspaceTreeNodeInExplorerCommand { get; }
     IAsyncRelayCommand<WorkspaceTreeNodeViewModel?> DownloadWorkspaceTreeNodeCommand { get; }

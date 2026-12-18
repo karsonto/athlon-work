@@ -95,6 +95,52 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
         </Style>
+
+        <!--
+            Computer Use is a switch, not a launcher: green means the chat composer is already
+            driving the desktop. The tint sits on the icon and label instead of the whole card so
+            the card keeps its normal hover and press states.
+        -->
+        <Style x:Key="ComputerUseRowIconStyle"
+               TargetType="materialDesign:PackIcon"
+               BasedOn="{StaticResource WorkspacePackIconStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComputerUseActive}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                    <Setter Property="Opacity" Value="1" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ComputerUseRowLabelStyle"
+               TargetType="TextBlock"
+               BasedOn="{StaticResource WorkspaceEmptyLabelStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComputerUseActive}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ComputerUseCardIconStyle"
+               TargetType="materialDesign:PackIcon"
+               BasedOn="{StaticResource WorkspaceLauncherIconStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComputerUseActive}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ComputerUseCardLabelStyle"
+               TargetType="TextBlock"
+               BasedOn="{StaticResource WorkspaceLauncherLabelStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComputerUseActive}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -327,7 +373,7 @@
                                                                FontSize="13" />
                                                 </Grid>
                                             </Button>
-                                            <Button Command="{Binding StartComputerUseOverlayCommand}"
+                                            <Button Command="{Binding ToggleComputerUseCommand}"
                                                     Style="{StaticResource WorkspaceEmptyRowStyle}"
                                                     Padding="10,9"
                                                     MinHeight="38"
@@ -338,10 +384,10 @@
                                                         <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
                                                     <materialDesign:PackIcon Kind="Monitor"
-                                                                             Style="{StaticResource WorkspacePackIconStyle}" />
+                                                                             Style="{StaticResource ComputerUseRowIconStyle}" />
                                                     <TextBlock Grid.Column="1"
                                                                Text="{loc:Localize Key=ComputerUse_MenuStart}"
-                                                               Style="{StaticResource WorkspaceEmptyLabelStyle}"
+                                                               Style="{StaticResource ComputerUseRowLabelStyle}"
                                                                FontSize="13" />
                                                 </Grid>
                                             </Button>
@@ -460,13 +506,13 @@
                 </Button>
                 <Button Grid.Row="2"
                         Grid.Column="2"
-                        Command="{Binding StartComputerUseOverlayCommand}"
+                        Command="{Binding ToggleComputerUseCommand}"
                         Style="{StaticResource WorkspaceLauncherCardStyle}">
                     <StackPanel>
                         <materialDesign:PackIcon Kind="Monitor"
-                                                 Style="{StaticResource WorkspaceLauncherIconStyle}" />
+                                                 Style="{StaticResource ComputerUseCardIconStyle}" />
                         <TextBlock Text="{loc:Localize Key=ComputerUse_MenuStart}"
-                                   Style="{StaticResource WorkspaceLauncherLabelStyle}" />
+                                   Style="{StaticResource ComputerUseCardLabelStyle}" />
                     </StackPanel>
                 </Button>
             </Grid>

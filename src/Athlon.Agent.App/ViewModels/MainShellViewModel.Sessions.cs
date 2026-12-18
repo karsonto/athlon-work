@@ -291,7 +291,6 @@ public partial class MainShellViewModel
     private void OnMessagesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         OnPropertyChanged(nameof(HasChatMessages));
-        OnPropertyChanged(nameof(HasComputerUseTranscript));
         ClearContextCommand.NotifyCanExecuteChanged();
         CompactContextCommand.NotifyCanExecuteChanged();
 
@@ -315,12 +314,6 @@ public partial class MainShellViewModel
         if (IsBusy && e.Action == NotifyCollectionChangedAction.Add)
         {
             _chatScroll.ScrollToBottom();
-        }
-
-        if (IsComputerUseOverlayActive)
-        {
-            SyncComputerUseStatusMessageSubscriptions(e);
-            RefreshComputerUseStatus();
         }
     }
 
@@ -686,22 +679,16 @@ public partial class MainShellViewModel
                 ContextOccupancy.ApplyOverflow();
                 ShowShellToast(_loc["Chat_OverflowRetrySkipped"], ShellToastKind.Info);
             });
-        ui.PendingApprovalsChanged += OnPendingApprovalsChanged;
         ui.TurnFilesPublished += OnTurnFilesPublished;
-        RefreshComputerUseApprovals();
         SessionUsageLine = SessionUsageFormatter.Format(_sessionUsageAccumulator.Get(_displayedSessionId));
         RefreshContextOccupancy();
     }
-
-    private void OnPendingApprovalsChanged(object? sender, EventArgs e) =>
-        RunOnUi(RefreshComputerUseApprovals);
 
     private void UnwireSessionUsageUi(SessionTurnUiController ui)
     {
         ui.OnUsageRecorded = null;
         ui.OnContextBudgetUpdated = null;
         ui.OnOverflowRetrySkipped = null;
-        ui.PendingApprovalsChanged -= OnPendingApprovalsChanged;
         ui.TurnFilesPublished -= OnTurnFilesPublished;
     }
 

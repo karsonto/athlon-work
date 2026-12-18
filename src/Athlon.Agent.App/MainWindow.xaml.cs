@@ -20,14 +20,12 @@ public partial class MainWindow : Window
     private readonly MainShellViewModel _viewModel;
     private readonly ChatTtsController _chatTtsController;
     private readonly MainWindowShutdownCoordinator _shutdownCoordinator;
-    private readonly Services.ComputerUse.ComputerUseOverlayRegistry _computerUseOverlayRegistry;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink;
     private readonly IAgentRunContextAccessor _runContextAccessor;
     private bool _shutdownInProgress;
     private readonly PropertyChangedEventHandler _viewModelPropertyChangedHandler;
     private readonly RoutedEventHandler _loadedHandler;
     private readonly CancelEventHandler _closingHandler;
-    private Windows.ComputerUseOverlayWindow? _computerUseOverlayWindow;
     private RecordWindowHost? _recordWindowHost;
 
     private ComposerBridgeHandler? _composerBridge;
@@ -46,7 +44,6 @@ public partial class MainWindow : Window
         MainShellViewModel viewModel,
         ClipboardImageAttachmentReader clipboardImageReader,
         MainWindowShutdownCoordinator shutdownCoordinator,
-        Services.ComputerUse.ComputerUseOverlayRegistry computerUseOverlayRegistry,
         IAgentRunContextAccessor runContextAccessor,
         IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink,
         ChatTtsController chatTtsController)
@@ -59,7 +56,6 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         _chatTtsController = chatTtsController;
         _shutdownCoordinator = shutdownCoordinator;
-        _computerUseOverlayRegistry = computerUseOverlayRegistry;
         _runContextAccessor = runContextAccessor;
         _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
         DataContext = _viewModel;
@@ -411,7 +407,6 @@ public partial class MainWindow : Window
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
         _viewModel.StopUpdatePolling();
-        CloseComputerUseOverlay(restoreMainWindow: false);
 
         UnifiedShellWebView.InitializationFailed -= OnChatWebViewInitializationFailed;
         UnifiedShellWebView.ScriptExecutionFailed -= OnChatWebViewScriptExecutionFailed;
@@ -482,97 +477,6 @@ public partial class MainWindow : Window
             ExecuteOnUiThread(SyncHostPageMode);
         }
 
-        if (e.PropertyName == nameof(MainShellViewModel.IsComputerUseOverlayActive))
-        {
-            ExecuteOnUiThread(SyncComputerUseOverlay);
-        }
-
-        if (e.PropertyName == nameof(MainShellViewModel.IsBusy)
-            && _viewModel.IsComputerUseOverlayActive
-            && !_viewModel.IsBusy)
-        {
-            ExecuteOnUiThread(() => _computerUseOverlayWindow?.FocusComposer());
-        }
-    }
-
-    private void SyncComputerUseOverlay()
-    {
-        if (_viewModel.IsComputerUseOverlayActive)
-        {
-            ShowComputerUseOverlay();
-            return;
-        }
-
-        CloseComputerUseOverlay(restoreMainWindow: false);
-    }
-
-    private void ShowComputerUseOverlay()
-    {
-        if (_computerUseOverlayWindow is { IsLoaded: true })
-        {
-            return;
-        }
-
-        // Computer use must not take the main window away. The user keeps typing in the chat
-        // timeline while the agent drives the desktop, so the main window stays exactly where
-        // it is: no minimize, no activation steal. Only a small non-activating preview window
-        // appears, showing what the agent is doing.
-        var overlay = new Windows.ComputerUseOverlayWindow(_viewModel);
-        overlay.PromptSubmitted += OnComputerUsePromptSubmitted;
-        overlay.Closed += OnComputerUseOverlayClosed;
-        _computerUseOverlayWindow = overlay;
-        _computerUseOverlayRegistry.Register(overlay);
-        overlay.Show();
-    }
-
-    private async void OnComputerUsePromptSubmitted(object? sender, string prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt))
-        {
-            return;
-        }
-
-        await _viewModel.SendComputerUseAsync(prompt).ConfigureAwait(true);
-    }
-
-    private void OnComputerUseOverlayClosed(object? sender, EventArgs e)
-    {
-        if (_computerUseOverlayWindow is not null)
-        {
-            _computerUseOverlayRegistry.Unregister(_computerUseOverlayWindow);
-            _computerUseOverlayWindow.PromptSubmitted -= OnComputerUsePromptSubmitted;
-            _computerUseOverlayWindow.Closed -= OnComputerUseOverlayClosed;
-            _computerUseOverlayWindow = null;
-        }
-
-        _viewModel.EndComputerUseOverlay();
-        if (_viewModel.IsBusy && _viewModel.StopCommand.CanExecute(null))
-        {
-            _viewModel.StopCommand.Execute(null);
-        }
-    }
-
-    private void CloseComputerUseOverlay(bool restoreMainWindow)
-    {
-        if (_computerUseOverlayWindow is null)
-        {
-            if (restoreMainWindow)
-            {
-                _viewModel.EndComputerUseOverlay();
-            }
-            return;
-        }
-
-        var window = _computerUseOverlayWindow;
-        _computerUseOverlayRegistry.Unregister(window);
-        window.PromptSubmitted -= OnComputerUsePromptSubmitted;
-        window.Closed -= OnComputerUseOverlayClosed;
-        _computerUseOverlayWindow = null;
-        window.Close();
-        if (restoreMainWindow)
-        {
-            _viewModel.EndComputerUseOverlay();
-        }
     }
 
 }

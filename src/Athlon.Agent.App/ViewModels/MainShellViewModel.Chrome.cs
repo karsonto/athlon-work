@@ -162,40 +162,34 @@ public partial class MainShellViewModel
     partial void OnIsWorkspaceMaximizedChanged(bool value) =>
         OnPropertyChanged(nameof(WorkspaceMaximizeToolTip));
 
+    /// <summary>
+    /// Arms or disarms computer use.
+    ///
+    /// The workspace entry is the whole switch: arming turns its icon green and leaves the user in
+    /// the chat composer, which is the only place a computer-use instruction is typed. Everything
+    /// else — status, tool approvals, the transcript — already lives in the chat timeline, so
+    /// opening a second window with a second input box only split the user's attention.
+    /// </summary>
     [RelayCommand]
-    private void StartComputerUseOverlay()
+    private void ToggleComputerUse()
     {
-        if (IsComputerUseOverlayActive)
-        {
-            return;
-        }
-
         WorkspacePane.IsAddMenuOpen = false;
-        IsComputerUseOverlayActive = true;
+        IsComputerUseActive = !IsComputerUseActive;
+        ShowShellToast(
+            IsComputerUseActive
+                ? _loc["ComputerUse_EnabledToast"]
+                : _loc["ComputerUse_DisabledToast"],
+            ShellToastKind.Info);
     }
 
-    public void EndComputerUseOverlay()
-    {
-        if (!IsComputerUseOverlayActive)
-        {
-            return;
-        }
-
-        IsComputerUseOverlayActive = false;
-    }
-
-    partial void OnIsComputerUseOverlayActiveChanged(bool value)
+    partial void OnIsComputerUseActiveChanged(bool value)
     {
         if (value)
         {
-            AttachComputerUseStatusMessageListeners();
+            // Arming means "the next thing I type is for the desktop", so put the caret where the
+            // user types instead of making them hunt for it.
+            ChatPage.RequestFocusComposer();
         }
-        else
-        {
-            DetachComputerUseStatusMessageListeners();
-        }
-
-        RefreshComputerUseStatus();
     }
 
     [RelayCommand]

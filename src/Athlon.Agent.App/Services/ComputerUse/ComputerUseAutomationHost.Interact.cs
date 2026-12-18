@@ -111,7 +111,7 @@ public sealed partial class ComputerUseAutomationHost
 
             var overlayHiddenAt = ComputerUseTiming.Stamp();
             var phaseTimings = new ComputerUsePhaseTimings();
-            var result = await overlayRegistry.RunWithOverlayHiddenAsync(async ct =>
+            var result = await captureGate.RunHiddenFromCaptureAsync(async ct =>
             {
                 ct.ThrowIfCancellationRequested();
                 phaseTimings.OverlayHideMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);

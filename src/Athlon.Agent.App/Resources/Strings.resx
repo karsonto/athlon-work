@@ -773,6 +773,12 @@
   <data name="ComputerUse_ApprovalTitle" xml:space="preserve">
     <value>需要授权才能继续</value>
   </data>
+  <data name="ComputerUse_EnabledToast" xml:space="preserve">
+    <value>Computer Use 已开启：直接在对话里说明要做什么</value>
+  </data>
+  <data name="ComputerUse_DisabledToast" xml:space="preserve">
+    <value>Computer Use 已关闭</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>允许</value>
   </data>

@@ -18,7 +18,7 @@ public sealed partial class ComputerUseAutomationHost
         {
             ValidateWaitRequest(request);
             var waitStarted = ComputerUseTiming.Stamp();
-            var result = await overlayRegistry.RunWithOverlayHiddenAsync(async ct =>
+            var result = await captureGate.RunHiddenFromCaptureAsync(async ct =>
             {
                 var timeout = TimeSpan.FromMilliseconds(Math.Clamp(request.TimeoutMs, 200, 30000));
                 var deadline = DateTimeOffset.UtcNow + timeout;

@@ -10,7 +10,7 @@ public sealed partial class ComputerUseAutomationHost(
     ComputerUseCaptureService captureService,
     IComputerUseUiBackend uiBackend,
     IComputerUseInputBackend inputService,
-    ComputerUseOverlayRegistry overlayRegistry,
+    ComputerUseCaptureGate captureGate,
     IImageAttachmentStore imageAttachmentStore,
     IAgentRunContextAccessor runContextAccessor,
     AuditLogService auditLog,
