@@ -16,6 +16,7 @@ public sealed class CuaTool(
     IComputerUseAutomationHost host,
     AppSettings settings,
     CuaHandleStore handles,
+    ICuaApplicationGrantStore grants,
     IAgentRunContextAccessor runContextAccessor) : IAgentTool, IComputerUseTool
 {
     /// <summary>Methods accepted by the single <c>cua</c> tool.</summary>
@@ -28,6 +29,13 @@ public sealed class CuaTool(
         "click", "typeText", "pressKey", "scroll", "drag",
         "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent"
     ];
+
+    /// <summary>Methods that reach the desktop for one application and therefore need consent.</summary>
+    private static readonly HashSet<string> DesktopMethods = new(StringComparer.Ordinal)
+    {
+        "getState", "screenshot", "invoke", "setValue", "performAction", "selectText",
+        "click", "typeText", "pressKey", "scroll", "drag"
+    };
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
 
@@ -65,8 +73,15 @@ public sealed class CuaTool(
         string method,
         JsonElement? parameters,
         CuaSessionHandles session,
-        CancellationToken cancellationToken) =>
-        method switch
+        CancellationToken cancellationToken)
+    {
+        if (DesktopMethods.Contains(method)
+            && await EnforceConsentAsync(parameters, session, cancellationToken).ConfigureAwait(false) is { } blocked)
+        {
+            return blocked;
+        }
+
+        return method switch
         {
             "getCapabilities" => ToolResult.Success("Capabilities", CapabilitiesJson()),
             "listApps" => ToolResult.Success("Applications", SerializeApps(session)),
@@ -87,6 +102,53 @@ public sealed class CuaTool(
             "drag" => await DragAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             _ => Unsupported(method)
         };
+    }
+
+    /// <summary>
+    /// Application-level consent, mirroring dsh: a refused application never reaches the desktop, and
+    /// the first approved use records a grant so the same app is not offered again.
+    /// </summary>
+    private async Task<ToolResult?> EnforceConsentAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var app = ResolveApp(parameters, session);
+        if (app is null)
+        {
+            // No application named: the host targets the display under the cursor.
+            return null;
+        }
+
+        var appKey = string.IsNullOrWhiteSpace(app.ProcessName) ? app.Title : app.ProcessName;
+        if (string.IsNullOrWhiteSpace(appKey))
+        {
+            return null;
+        }
+
+        var decision = await grants.DecideAsync(appKey, cancellationToken).ConfigureAwait(false);
+        if (decision == CuaGrantDecision.Denied)
+        {
+            return ToolResult.Failure(
+                "Computer Use blocked",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.app_denied",
+                    message = $"Application `{app.Title}` is refused for computer use.",
+                    hint = "Ask the user to re-enable it, then select the application again."
+                }));
+        }
+
+        if (decision == CuaGrantDecision.Unknown)
+        {
+            // The per-call approval card is the ask; recording its answer per application is what
+            // makes a refusal stick and stops the same app from being offered again.
+            await grants.RecordAsync(appKey, app.Title, CuaGrantDecision.Allowed, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return null;
+    }
 
     private static ToolResult Unsupported(string method) =>
         ToolResult.Failure(

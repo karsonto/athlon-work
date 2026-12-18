@@ -327,6 +327,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalReadTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Terminal.TerminalToolsPromptContributor>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.CuaHandleStore>();
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaApplicationGrantStore>(
+            _ => new Athlon.Agent.Infrastructure.ComputerUse.JsonCuaApplicationGrantStore());
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaApiReferenceTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.ComputerUse.ComputerUseToolsPromptContributor>();
