@@ -458,7 +458,7 @@ describe("TurnActivityCard", () => {
     expect(screen.getByText("beta")).toBeInTheDocument();
   });
 
-  it("keeps interleaved TURN_ACTIVITY folds and marks only the first Expand all", () => {
+  it("keeps interleaved TURN_ACTIVITY folds and puts one Expand all on the user rail", () => {
     const store = new TimelineStore();
     store.handleCommand(
       {
@@ -514,13 +514,23 @@ describe("TurnActivityCard", () => {
     const first = prepared[1] as TurnActivityEntry;
     const second = prepared[3] as TurnActivityEntry;
     const third = prepared[6] as TurnActivityEntry;
-    expect(first.showExpandAll).toBe(true);
+    // Expand all is forwarded to the user rail (see consolidateTurnActivities), so the
+    // activity folds themselves must not carry a second control.
+    const railExpand = (index: number) =>
+      Boolean((prepared[index] as { showExpandAll?: boolean }).showExpandAll);
+    const railTurnKey = (index: number) =>
+      (prepared[index] as { turnKey?: string }).turnKey;
+    expect(railExpand(0)).toBe(true);
+    expect(railTurnKey(0)).toBe(first.turnKey);
+    expect(first.showExpandAll).toBe(false);
     expect(second.showExpandAll).toBe(false);
     expect(first.turnKey).toBe(second.turnKey);
     expect(first.items).toHaveLength(1);
     expect(second.items).toHaveLength(1);
     expect(second.durationMs).toBe(18000);
-    expect(third.showExpandAll).toBe(true);
+    expect(railExpand(5)).toBe(true);
+    expect(railTurnKey(5)).toBe(third.turnKey);
+    expect(third.showExpandAll).toBe(false);
     expect(third.turnKey).not.toBe(first.turnKey);
     expect(third.durationMs).toBe(5000);
   });
