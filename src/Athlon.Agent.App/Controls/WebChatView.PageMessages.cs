@@ -13,7 +13,14 @@ namespace Athlon.Agent.App.Controls;
 /// <summary>Page → host timeline / shell message dispatch (non-RPC <c>type</c> registry).</summary>
 public partial class WebChatView
 {
+    /// <summary>Number of most recent unrecognized page message types retained for diagnostics.</summary>
+    internal const int UnknownPageMessageHistoryLimit = 16;
+
     private Dictionary<string, Action<JsonElement, CoreWebView2WebMessageReceivedEventArgs?>>? _pageMessageHandlers;
+
+    private readonly object _unknownPageMessageGate = new();
+    private int _unknownPageMessageCount;
+    private readonly Queue<string> _unknownPageMessageRecent = new();
 
     private Dictionary<string, Action<JsonElement, CoreWebView2WebMessageReceivedEventArgs?>> PageMessageHandlers =>
         _pageMessageHandlers ??= CreatePageMessageHandlers();
@@ -64,6 +71,36 @@ public partial class WebChatView
 
         ChatRenderTrace.Record("unknownPageMessage", $"type={type}");
         App.StartupTrace($"WebChatView ignored unknown page message type '{type}'.");
+        RecordUnknownPageMessage(type);
+    }
+
+    /// <summary>
+    /// Counts an unrecognized page message type and keeps the most recent ones for diagnostics.
+    /// Called on the WebView2 message callback thread, so it must stay thread-safe.
+    /// </summary>
+    private void RecordUnknownPageMessage(string type)
+    {
+        lock (_unknownPageMessageGate)
+        {
+            _unknownPageMessageCount++;
+            _unknownPageMessageRecent.Enqueue(type);
+            while (_unknownPageMessageRecent.Count > UnknownPageMessageHistoryLimit)
+            {
+                _unknownPageMessageRecent.Dequeue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Total unrecognized page message types seen by this view, plus the most recent ones
+    /// (oldest first, at most <see cref="UnknownPageMessageHistoryLimit"/> entries).
+    /// </summary>
+    internal (int Count, IReadOnlyList<string> Recent) GetUnknownPageMessageStats()
+    {
+        lock (_unknownPageMessageGate)
+        {
+            return (_unknownPageMessageCount, _unknownPageMessageRecent.ToArray());
+        }
     }
 
     private void HandleRpcRequestPageMessage(JsonElement root, CoreWebView2WebMessageReceivedEventArgs? e)

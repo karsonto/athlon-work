@@ -74,7 +74,8 @@ All `shell.*` RPC (layout, theme, sidebars, error banner, navigateChat, capture)
 `ShellLayoutBridgeHandler`. Layout `statePatch` owns chrome flags (theme, sidebar tooltips,
 workspace maximized); composer snapshots stay input/send focused.
 Timeline page `type`s dispatch via `WebChatView` page-message registry
-(`WebBridgePageMessages`); unknown types are logged.
+(`WebBridgePageMessages`); unknown types are traced, counted, and exposed via
+`GetUnknownPageMessageStats()`. See [Known debt](#known-debt-do-not-enlarge) for the remaining gap.
 
 ### Envelope B — timeline (same WebMessage pipe)
 
@@ -111,7 +112,12 @@ Room LAN stack lives under `Athlon.Agent.Infrastructure.Room`; App only register
 ## Known debt (do not enlarge)
 
 - `MainShellViewModel` (~10 partials) is still a facade god-object; bridges take the concrete type.
-- Dual protocol envelopes share one message pipe; unknown timeline `type`s are easy to drop silently.
+- Dual protocol envelopes share one message pipe. Unknown timeline `type`s are **not** dropped
+  silently: `WebChatView.DispatchPageMessage` traces `unknownPageMessage` via `ChatRenderTrace`
+  plus `App.StartupTrace`, and `GetUnknownPageMessageStats()` exposes a running count and the most
+  recent types for diagnostics. Contract tests in `WebChatViewPageMessageTests` guard constant
+  uniqueness and host wiring. The remaining gap is that `WebBridgePageMessages` (C#) and the TS
+  side have no compile-time sync — renaming a `type` still needs both sides edited by hand.
 
 Refactor slices: see the Cursor canvas *Athlon 架构改造计划* (Wave 1+). New chat styles go in the
 matching `src/styles/_*.css` feature file, not a second monolith.

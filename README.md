@@ -398,6 +398,7 @@ REPL commands: `/exit` quit · `/new` start a new conversation · `Ctrl+C` stop 
 | [Architecture](docs/architecture.md) | Layers, React shell, bridge protocol (source of truth) |
 | [AGENTS.md](AGENTS.md) | AI / agent edit rules and fallthrough locations |
 | [Session switch](docs/session-switch-architecture.md) | Session caches, switch path, rollback switches |
+| [Agent eval results](docs/eval-results/README.md) | Offline SFT evaluation snapshots (baseline vs fine-tuned models) |
 | [Theme & UI conventions](docs/development/theme-and-ui-conventions.md) | Color tokens, theme switch rules (for contributors & AI) |
 | [Context compaction](docs/features/context-compaction.md) | Dynamic compaction, hygiene, eviction |
 | [Training data flywheel](docs/development/training-data-flywheel.md) | Auto-extracting SFT/DPO training data from agent interactions |
