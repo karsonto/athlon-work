@@ -36,6 +36,15 @@ public static class CuaHelperMethods
     public const string ListWindows = "listWindows";
     public const string ActivateWindow = "activateWindow";
 
+    /// <summary>Raises a window over its peers without taking the foreground.</summary>
+    public const string ShowNoActivate = "showNoActivate";
+
+    /// <summary>Posts a click to a window's message queue, leaving the foreground alone.</summary>
+    public const string PostClick = "postClick";
+
+    /// <summary>Posts characters to a window's message queue, leaving the foreground alone.</summary>
+    public const string PostText = "postText";
+
     /// <summary>Walks the requested (or foreground) window and returns the accessibility tree.</summary>
     public const string CaptureUiTree = "captureUiTree";
 

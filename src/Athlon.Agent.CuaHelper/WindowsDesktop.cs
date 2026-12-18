@@ -12,6 +12,22 @@ internal static class WindowsDesktop
 {
     private const int SwRestore = 9;
     private const uint GaRoot = 2;
+    private const int SwShowNoActivate = 4;
+
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpShowWindow = 0x0040;
+
+    private const int WmMouseMove = 0x0200;
+    private const int WmLButtonDown = 0x0201;
+    private const int WmLButtonUp = 0x0202;
+    private const int WmRButtonDown = 0x0204;
+    private const int WmRButtonUp = 0x0205;
+    private const int WmChar = 0x0102;
+    private const int MkLButton = 0x0001;
+    private const int MkRButton = 0x0002;
 
     public sealed record WindowInfo(
         long Hwnd,
@@ -177,6 +193,106 @@ internal static class WindowsDesktop
             foreground == IntPtr.Zero ? string.Empty : ReadTitle(foreground));
     }
 
+    /// <summary>
+    /// Puts a window above its peers without making it the foreground window.
+    ///
+    /// This is the difference between "the agent is working on that window" and "the agent took my
+    /// desktop": the target becomes visible, every other window keeps its z-order relationship with
+    /// the agent's own UI, and the user's caret stays where it was.
+    /// </summary>
+    public static bool ShowNoActivate(long hwnd)
+    {
+        var handle = new IntPtr(hwnd);
+        if (handle == IntPtr.Zero || !IsWindow(handle))
+        {
+            return false;
+        }
+
+        if (IsIconic(handle))
+        {
+            ShowWindowAsync(handle, SwShowNoActivate);
+        }
+
+        return SetWindowPos(
+            handle,
+            HwndTop,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+    }
+
+    /// <summary>
+    /// Posts a click into a window's queue instead of injecting it at the cursor.
+    ///
+    /// <paramref name="screenX"/>/<paramref name="screenY"/> are desktop pixels; the window's own
+    /// client origin is subtracted here because posted messages carry client coordinates. Posting
+    /// bypasses the foreground rule SendInput obeys, at the price of some applications ignoring
+    /// synthetic messages — callers treat a false return as "this app needs the foreground".
+    /// </summary>
+    public static bool PostClick(long hwnd, int screenX, int screenY, bool rightButton)
+    {
+        var handle = new IntPtr(hwnd);
+        if (handle == IntPtr.Zero || !IsWindow(handle))
+        {
+            return false;
+        }
+
+        var point = new Point { X = screenX, Y = screenY };
+        if (!ScreenToClient(handle, ref point))
+        {
+            return false;
+        }
+
+        var packed = MakeLParam(point.X, point.Y);
+        var button = rightButton ? MkRButton : MkLButton;
+        return PostMessage(handle, WmMouseMove, IntPtr.Zero, (IntPtr)packed)
+            && PostMessage(handle, rightButton ? WmRButtonDown : WmLButtonDown, (IntPtr)button, (IntPtr)packed)
+            && PostMessage(handle, rightButton ? WmRButtonUp : WmLButtonUp, IntPtr.Zero, (IntPtr)packed);
+    }
+
+    /// <summary>
+    /// Posts characters to a window, one WM_CHAR each, so typing does not need the foreground.
+    ///
+    /// The message lands on the window's own focused control, which is only meaningful when the
+    /// target application already gave that control focus. Applications with custom text stacks
+    /// (Chromium canvases among them) may drop these; a false or partially applied result is the
+    /// caller's signal to fall back to foreground input.
+    /// </summary>
+    public static bool PostText(long hwnd, string text)
+    {
+        var handle = new IntPtr(hwnd);
+        if (handle == IntPtr.Zero || !IsWindow(handle) || string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (char.IsHighSurrogate(character) && index + 1 < text.Length)
+            {
+                if (!PostMessage(handle, WmChar, (IntPtr)char.ConvertToUtf32(character, text[index + 1]), (IntPtr)1))
+                {
+                    return false;
+                }
+
+                index++;
+                continue;
+            }
+
+            if (!PostMessage(handle, WmChar, (IntPtr)character, (IntPtr)1))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int MakeLParam(int x, int y) => ((y & 0xFFFF) << 16) | (x & 0xFFFF);
+
     private static string ReadTitle(IntPtr hwnd)
     {
         var length = GetWindowTextLength(hwnd);
@@ -271,4 +387,30 @@ internal static class WindowsDesktop
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr hwnd,
+        IntPtr insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref Point point);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 }

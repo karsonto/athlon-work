@@ -29,6 +29,7 @@ public sealed class CuaTool(
         "invoke", "setValue", "performAction", "selectText",
         "click", "typeText", "pressKey", "scroll", "drag",
         "mouseDown", "mouseUp", "keyDown", "keyUp", "releaseInputs",
+        "backgroundClick", "backgroundText",
         "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent",
         "runCode"
     ];
@@ -38,7 +39,8 @@ public sealed class CuaTool(
     {
         "getState", "screenshot", "invoke", "setValue", "performAction", "selectText",
         "click", "typeText", "pressKey", "scroll", "drag",
-        "mouseDown", "mouseUp", "keyDown", "keyUp"
+        "mouseDown", "mouseUp", "keyDown", "keyUp",
+        "backgroundClick", "backgroundText"
     };
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
@@ -94,6 +96,9 @@ public sealed class CuaTool(
             "listWindows" => await ListWindowsAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getWindow" => await GetWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "activate" => await ActivateWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "show" => await ShowNoActivateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "backgroundClick" => await BackgroundClickAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "backgroundText" => await BackgroundTextAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "invoke" => await ActAsync("click", parameters, session, cancellationToken).ConfigureAwait(false),
@@ -622,6 +627,180 @@ public sealed class CuaTool(
     /// <summary>Translates a session window handle into its native handle; 0 when it has none yet.</summary>
     private static long ResolveWindowHwnd(JsonElement? parameters, CuaSessionHandles session) =>
         ResolveWindow(parameters, session)?.Hwnd ?? 0;
+
+    /// <summary>
+    /// Raises a window above its peers without taking focus — dsh's "show, do not activate".
+    ///
+    /// The target becomes visible to the user while the agent's own window keeps the foreground, so
+    /// observing and screenshotting a background app no longer yanks the desktop away.
+    /// </summary>
+    private async Task<ToolResult> ShowNoActivateAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return Unsupported("show");
+        }
+
+        if (await ResolveTargetHwndAsync(parameters, session, cancellationToken).ConfigureAwait(false) is not { } hwnd)
+        {
+            return MissingTargetWindow("show");
+        }
+
+        var outcome = await helper
+            .CallAsync("showNoActivate", new { hwnd }, TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        return outcome.Success
+            ? ToolResult.Success("Window raised without focus", outcome.PayloadJson)
+            : ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+    }
+
+    /// <summary>
+    /// Clicks a window through its message queue instead of the cursor, so the foreground does not
+    /// move. <c>x</c>/<c>y</c> are desktop pixels (the same space as an observation's <c>desktop</c>
+    /// rect), not screenshot pixels.
+    /// </summary>
+    private async Task<ToolResult> BackgroundClickAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return Unsupported("backgroundClick");
+        }
+
+        if (await ResolveTargetHwndAsync(parameters, session, cancellationToken).ConfigureAwait(false) is not { } hwnd)
+        {
+            return MissingTargetWindow("backgroundClick");
+        }
+
+        var x = ParamInt(parameters, "x") ?? ParamInt(parameters, "screenX");
+        var y = ParamInt(parameters, "y") ?? ParamInt(parameters, "screenY");
+        if (x is null || y is null)
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("x"));
+        }
+
+        var outcome = await helper
+            .CallAsync(
+                "postClick",
+                new
+                {
+                    hwnd,
+                    screenX = x.Value,
+                    screenY = y.Value,
+                    button = ParamString(parameters, "mouseButton") ?? "left"
+                },
+                TimeSpan.FromSeconds(10),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!outcome.Success)
+        {
+            return ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+        }
+
+        return ReadFlag(outcome.PayloadJson, "clicked")
+            ? ToolResult.Success("Background click dispatched", outcome.PayloadJson)
+            : BackgroundInputRefused("backgroundClick", hwnd);
+    }
+
+    /// <summary>
+    /// Types into a window through its message queue, one WM_CHAR per character, leaving the
+    /// foreground alone. Reliable for Win32/WPF targets whose edit control already holds internal
+    /// focus; applications with their own text stack may drop it, which is what the fallback hint is
+    /// for.
+    /// </summary>
+    private async Task<ToolResult> BackgroundTextAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return Unsupported("backgroundText");
+        }
+
+        var text = ParamString(parameters, "text") ?? ParamString(parameters, "value");
+        if (string.IsNullOrEmpty(text))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("text"));
+        }
+
+        if (await ResolveTargetHwndAsync(parameters, session, cancellationToken).ConfigureAwait(false) is not { } hwnd)
+        {
+            return MissingTargetWindow("backgroundText");
+        }
+
+        var outcome = await helper
+            .CallAsync("postText", new { hwnd, text }, TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        if (!outcome.Success)
+        {
+            return ToolResult.Failure("Computer Use failed", outcome.PayloadJson);
+        }
+
+        return ReadFlag(outcome.PayloadJson, "typed")
+            ? ToolResult.Success("Background text dispatched", outcome.PayloadJson)
+            : BackgroundInputRefused("backgroundText", hwnd);
+    }
+
+    /// <summary>Native handle of whatever window the call named: hwnd parameter, session handle, or app.</summary>
+    private async Task<long?> ResolveTargetHwndAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        if (ParamHwnd(parameters) is { } explicitHwnd)
+        {
+            return explicitHwnd;
+        }
+
+        var window = await ResolveWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false);
+        return window is { Hwnd: > 0 } ? window.Hwnd : null;
+    }
+
+    private static bool ReadFlag(string payloadJson, string name)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static ToolResult MissingTargetWindow(string method) =>
+        ToolResult.Failure(
+            "Computer Use failed",
+            JsonSerializer.Serialize(new
+            {
+                code = "cua.missing_window",
+                message = $"{method} needs a window: pass hwnd, a windowId from listWindows, or an app selector.",
+                hint = "Call cua with method=listWindows, then repeat the call with that hwnd."
+            }));
+
+    /// <summary>
+    /// The message never reached the target's input stack. Posting is the cheaper, non-stealing path,
+    /// so the next move is the one that always works: foreground input.
+    /// </summary>
+    private static ToolResult BackgroundInputRefused(string method, long hwnd) =>
+        ToolResult.Failure(
+            "Computer Use failed",
+            JsonSerializer.Serialize(new
+            {
+                code = "cua.background_input_refused",
+                message = $"The application ignored a posted {method} message.",
+                hint = "Use activate (or show) on that hwnd, then click/typeText normally.",
+                hwnd
+            }));
 
     private static bool GetBool(JsonElement? parameters, string name) =>
         parameters is { ValueKind: JsonValueKind.Object } root
@@ -1294,6 +1473,10 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
                                                                 lists minimized/tray windows
           getWindow({ window })                              -> { windowId, title }
           activate({ window? | hwnd? })                      -> brings that window to the foreground
+          show({ window? | hwnd? })                          -> raises it WITHOUT taking focus
+          backgroundClick({ window? | hwnd?, x, y })         -> posts a click; foreground untouched
+          backgroundText({ window? | hwnd?, text })          -> posts characters; foreground untouched
+            backgroundClick x/y are desktop pixels, not screenshot pixels.
 
         Observation
           getState({ app?, window?, hwnd?, maxDepth?, maxElements? })
@@ -1330,6 +1513,9 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           - Use runCode when a task needs several steps in a row; it saves a round trip each.
           - After activate, observe again: the observation made before it is stale by definition.
           - Click into a window that is not in front only after activate reports activated=true.
+          - Prefer elementId actions and show/background* first: they never take the foreground, so
+            the user keeps working in the other window. Reach for activate when one of them is
+            refused or the app ignores posted input.
           - Not available in this build: show, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
         """;
 }

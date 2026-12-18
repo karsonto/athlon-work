@@ -132,6 +132,33 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                 Send(CuaHelperProtocol.Result(callId, WindowsDesktop.ActivateWindow(hwnd)));
                 break;
 
+            case CuaHelperMethods.ShowNoActivate:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    shown = WindowsDesktop.ShowNoActivate(ReadLong(inbound, "hwnd") ?? 0)
+                }));
+                break;
+
+            case CuaHelperMethods.PostClick:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    clicked = WindowsDesktop.PostClick(
+                        ReadLong(inbound, "hwnd") ?? 0,
+                        ReadInt(inbound, "screenX") ?? 0,
+                        ReadInt(inbound, "screenY") ?? 0,
+                        string.Equals(ReadString(inbound, "button"), "right", StringComparison.OrdinalIgnoreCase))
+                }));
+                break;
+
+            case CuaHelperMethods.PostText:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    typed = WindowsDesktop.PostText(
+                        ReadLong(inbound, "hwnd") ?? 0,
+                        ReadString(inbound, "text") ?? string.Empty)
+                }));
+                break;
+
             case CuaHelperMethods.CaptureUiTree:
                 var tree = uiAutomation.Capture(
                     ReadInt(inbound, "maxDepth") ?? 3,
