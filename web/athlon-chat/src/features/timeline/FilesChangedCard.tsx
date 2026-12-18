@@ -14,6 +14,9 @@ export const FilesChangedCard = memo(function FilesChangedCard({
 }) {
   const [showAll, setShowAll] = useState(false);
   const [openPaths, setOpenPaths] = useState<Record<string, boolean>>({});
+  // Collapsed by the same affordance the composer Tasks panel uses: a chevron header
+  // that hides the list but keeps the card's actions reachable.
+  const [collapsed, setCollapsed] = useState(false);
 
   const files = entry.files;
   const totalAdded = files.reduce((s, f) => s + (Number(f.added) || 0), 0);
@@ -28,16 +31,23 @@ export const FilesChangedCard = memo(function FilesChangedCard({
 
   return (
     <div className="message-row assistant files-changed-host">
-      <div className="files-changed-card">
+      <div className={`files-changed-card${collapsed ? " is-collapsed" : ""}`}>
         <div className="files-changed-header">
-          <div className="files-changed-title-wrap">
+          <button
+            type="button"
+            className="files-changed-title-wrap files-changed-toggle"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "Expand files" : "Collapse files"}
+            onClick={() => setCollapsed((prev) => !prev)}
+          >
+            <ChevronDown size={13} className="files-changed-chevron" aria-hidden="true" />
             <FileDiff size={14} className="files-changed-icon" />
             <span className="files-changed-title">{title}</span>
             <span className="turn-activity-counts">
               {totalAdded > 0 ? <span className="turn-activity-add">+{totalAdded}</span> : null}
               {totalRemoved > 0 ? <span className="turn-activity-del">-{totalRemoved}</span> : null}
             </span>
-          </div>
+          </button>
           <button
             type="button"
             className="files-changed-review-btn"
@@ -53,7 +63,8 @@ export const FilesChangedCard = memo(function FilesChangedCard({
           </button>
         </div>
 
-        <div className="files-changed-list">
+        {collapsed ? null : (
+          <div className="files-changed-list">
           {visible.map((file) => {
             const hasDiff = Boolean(file.lines && file.lines.length > 0);
             const open = Boolean(openPaths[file.path]);
@@ -123,6 +134,7 @@ export const FilesChangedCard = memo(function FilesChangedCard({
             </button>
           ) : null}
         </div>
+        )}
       </div>
     </div>
   );

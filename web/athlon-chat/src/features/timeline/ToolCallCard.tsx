@@ -90,15 +90,13 @@ export const ToolCallCard = memo(function ToolCallCard({
                   </button>
                 </div>
               </div>
-            ) : entry.approvalDecision ? (
-              <div className={`tool-approval-result ${entry.approvalDecision}`}>
-                {entry.approvalDecision === "approved"
-                  ? t("approved", "Approved")
-                  : t("denied", "Denied")}
-              </div>
             ) : null}
 
-            {entry.args ? <pre className="tool-pre tool-args">{entry.args}</pre> : null}
+            {/* The approval block already prints approvalArgs (the same payload), so expanding a
+                pending card must not print the arguments a second time. */}
+            {entry.args && (!entry.awaitingApproval || !entry.approvalArgs) ? (
+              <pre className="tool-pre tool-args">{entry.args}</pre>
+            ) : null}
             {entry.output ? <pre className="tool-pre tool-output">{entry.output}</pre> : null}
             {entry.resultMarkdown ? (
               <MarkdownContent

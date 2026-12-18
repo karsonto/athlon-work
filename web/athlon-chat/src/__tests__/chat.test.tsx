@@ -561,6 +561,52 @@ describe("ToolCallCard & PlanReadyCard", () => {
     });
   });
 
+  it("renders approval arguments once while awaiting approval", () => {
+    const entry: ToolCallEntry = {
+      kind: "toolCall",
+      key: "tool:t2",
+      seq: 1,
+      toolCallId: "t2",
+      toolName: "execute_command",
+      args: "rm -rf tmp",
+      output: "",
+      resultMarkdown: "",
+      resultHtml: "",
+      images: [],
+      status: "running",
+      awaitingApproval: true,
+      approvalArgs: "rm -rf tmp",
+    };
+    const { container } = render(<ToolCallCard entry={entry} themeVersion={0} />);
+    expect(container.querySelectorAll(".tool-approval-arguments")).toHaveLength(1);
+    expect(container.querySelectorAll(".tool-args")).toHaveLength(0);
+    expect(container.textContent?.match(/rm -rf tmp/g)).toHaveLength(1);
+  });
+
+  it("shows a resolved decision only in the summary badge", () => {
+    const entry: ToolCallEntry = {
+      kind: "toolCall",
+      key: "tool:t3",
+      seq: 1,
+      toolCallId: "t3",
+      toolName: "execute_command",
+      args: "rm -rf tmp",
+      output: "",
+      resultMarkdown: "",
+      resultHtml: "",
+      images: [],
+      status: "failed",
+      awaitingApproval: false,
+      approvalDecision: "denied",
+    };
+    const { container } = render(<ToolCallCard entry={entry} themeVersion={0} />);
+    // A resolved card is collapsed by default, so the body starts empty.
+    expect(container.querySelectorAll(".tool-args")).toHaveLength(0);
+    fireEvent.click(container.querySelector(".tool-card-summary") as Element);
+    expect(screen.getAllByText("Denied")).toHaveLength(1);
+    expect(container.querySelectorAll(".tool-args")).toHaveLength(1);
+  });
+
   it("posts planBuild on Build click", () => {
     const entry: PlanReadyEntry = {
       kind: "planReady",
@@ -623,6 +669,30 @@ describe("ToolCallCard & PlanReadyCard", () => {
       entryId: "files:turn-1",
       path: "src/a.ts",
     });
+  });
+
+  it("collapses and expands the files-changed list from the header", () => {
+    const entry: FilesChangedEntry = {
+      kind: "filesChanged",
+      key: "files:turn-2",
+      seq: 4,
+      files: [{ path: "src/a.ts", added: 2, removed: 1 }],
+    };
+    render(<FilesChangedCard entry={entry} />);
+
+    expect(screen.getByTitle("src/a.ts")).toBeInTheDocument();
+    const collapse = screen.getByRole("button", { name: "Collapse files" });
+    expect(collapse).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(collapse);
+    expect(screen.queryByTitle("src/a.ts")).toBeNull();
+    const expand = screen.getByRole("button", { name: "Expand files" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    // Review stays reachable while the list is folded away.
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+
+    fireEvent.click(expand);
+    expect(screen.getByTitle("src/a.ts")).toBeInTheDocument();
   });
 });
 

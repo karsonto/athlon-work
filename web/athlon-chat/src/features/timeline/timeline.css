@@ -1006,6 +1006,33 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* Header toggle mirrors the composer Tasks panel: chevron first, list folds away. */
+.files-changed-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.files-changed-toggle:hover {
+  background: var(--c-hover-tint);
+}
+.files-changed-chevron {
+  flex-shrink: 0;
+  color: var(--c-muted);
+  transition: transform 0.16s ease;
+}
+.files-changed-card.is-collapsed .files-changed-chevron {
+  transform: rotate(-90deg);
+}
+.files-changed-card.is-collapsed .files-changed-header {
+  border-bottom: 0;
+}
 .files-changed-review-btn {
   border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
   border-radius: 7px;
@@ -1266,16 +1293,6 @@
   border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
   background: transparent;
   color: var(--assistant-text);
-}
-.tool-approval-result {
-  font-size: 12px;
-  font-weight: 600;
-}
-.tool-approval-result.approved {
-  color: var(--c-success);
-}
-.tool-approval-result.denied {
-  color: var(--c-danger);
 }
 
 /* Plan cards */
