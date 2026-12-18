@@ -58,7 +58,7 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseObserveTarget? target = null)
     {
         var (desktop, rootHandle) = ResolveDesktopCapture(monitorX, monitorY, target);
-        var foreground = uiAutomationService.Capture(
+        var foreground = uiBackend.Capture(new ComputerUseUiCaptureRequest(
             includeUiTree ? maxDepth : 1,
             includeUiTree ? maxNodes : 1,
             desktop.Left,
@@ -67,13 +67,13 @@ public sealed partial class ComputerUseAutomationHost
             desktop.Height,
             desktop.ImageWidth,
             desktop.ImageHeight,
-            rootHandle);
+            rootHandle));
         var ui = includeUiTree
             ? foreground
             : foreground with
             {
                 Json = "[]",
-                Elements = new Dictionary<string, AutomationElement>()
+                ElementIds = Array.Empty<string>()
             };
         return new CapturedState(desktop, ui, target);
     }
@@ -273,7 +273,8 @@ public sealed partial class ComputerUseAutomationHost
             state.Ui.ForegroundProcessName,
             state.Ui.ForegroundWindowHandle,
             DateTimeOffset.UtcNow,
-            state.Ui.Elements,
+            state.Ui.Token,
+            state.Ui.ElementIds,
             state.ObserveTarget);
 
         return new ComputerUseObservation(

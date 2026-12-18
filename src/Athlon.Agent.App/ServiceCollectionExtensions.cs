@@ -36,8 +36,18 @@ namespace Athlon.Agent.App;
 
 
 public static class ServiceCollectionExtensions
-
 {
+    /// <summary>
+    /// True when Computer Use should drive UI Automation and input through the helper process:
+    /// enabled in settings <em>and</em> the helper binary was shipped next to the app. Both conditions
+    /// matter — the setting alone would turn a missing deployment into a hard failure instead of the
+    /// in-process fallback.
+    /// </summary>
+    internal static bool HasComputerUseHelper(IServiceProvider sp) =>
+        sp.GetRequiredService<AppSettings>().ComputerUse.UseHelperBackend
+        && System.IO.File.Exists(
+            Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient.DefaultHelperPath());
+
 
     public static IServiceCollection AddAthlonViewModels(this IServiceCollection services)
 
@@ -182,13 +192,30 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseUiAutomationService>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseInputService>();
+        // Computer Use runs its UI Automation and input in the helper process by default, so a hung
+        // target application cannot freeze the host UI thread. The in-process implementations stay
+        // registered as the fallback used when the helper executable was not deployed.
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseUiBackend>(sp =>
+            Athlon.Agent.App.ServiceCollectionExtensions.HasComputerUseHelper(sp)
+                ? new Athlon.Agent.Infrastructure.ComputerUse.HelperComputerUseUiBackend(
+                    sp.GetRequiredService<Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient>(),
+                    TimeSpan.FromMilliseconds(Math.Max(
+                        1000,
+                        sp.GetRequiredService<AppSettings>().ComputerUse.UiaCallTimeoutMs)))
+                : sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseUiAutomationService>());
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseInputBackend>(sp =>
+            Athlon.Agent.App.ServiceCollectionExtensions.HasComputerUseHelper(sp)
+                ? new Athlon.Agent.Infrastructure.ComputerUse.HelperComputerUseInputBackend(
+                    sp.GetRequiredService<Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient>(),
+                    sp.GetRequiredService<AppSettings>().ComputerUse)
+                : sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseInputService>());
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseAttachmentPruner>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseAutomationHost>(sp =>
             new Athlon.Agent.App.Services.ComputerUse.ComputerUseAutomationHost(
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseUiAutomationService>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseInputService>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseUiBackend>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseInputBackend>(),
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseOverlayRegistry>(),
                 sp.GetRequiredService<IImageAttachmentStore>(),
                 sp.GetRequiredService<IAgentRunContextAccessor>(),

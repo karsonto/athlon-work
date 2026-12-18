@@ -105,7 +105,7 @@ public sealed partial class ComputerUseAutomationHost
                 () => MatchesElement(request, expectAvailable: false),
                 cancellationToken).ConfigureAwait(false),
             "window_title" => await RunBoundedUiAutomationAsync(
-                () => uiAutomationService.GetForegroundWindowTitle()
+                () => uiBackend.GetForegroundWindowIdentity().Title
                     .Contains(
                         request.WindowTitle!,
                         StringComparison.OrdinalIgnoreCase),
@@ -128,18 +128,21 @@ public sealed partial class ComputerUseAutomationHost
                 || frame is null
                 || !string.Equals(run.SessionId, frame.SessionId, StringComparison.Ordinal)
                 || !string.Equals(run.RunId, frame.RunId, StringComparison.Ordinal)
-                || !frame.Elements.TryGetValue(request.ElementId, out var element))
+                || !frame.ElementIds.Contains(request.ElementId, StringComparer.Ordinal))
             {
                 throw new ComputerUseException(
                     "unknown_element",
                     $"Element_id '{request.ElementId}' is not available for the current Computer Use turn.");
             }
 
-            available = ComputerUseUiAutomationService.IsAvailable(element!);
+            available = uiBackend.IsElementAvailable(frame.UiToken, request.ElementId);
         }
         else
         {
-            available = uiAutomationService.MatchesCurrentDesktop(null, request.Name);
+            available = uiBackend.MatchesCurrentDesktop(
+                _latestFrame?.UiToken,
+                elementId: null,
+                request.Name);
         }
 
         return expectAvailable ? available : !available;

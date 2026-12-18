@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Windows-targeted because this process owns UI Automation (UIAutomationClient ships with the
+         Windows Desktop framework) and Win32 input. The host UI thread stays free. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Athlon.Agent.CuaHelper</AssemblyName>
@@ -12,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Athlon.Agent.CuaProtocol\Athlon.Agent.CuaProtocol.csproj" />
+    <ProjectReference Include="..\Athlon.Agent.Core\Athlon.Agent.Core.csproj" />
   </ItemGroup>
 
 </Project>

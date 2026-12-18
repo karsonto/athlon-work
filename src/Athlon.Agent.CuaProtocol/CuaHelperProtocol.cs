@@ -36,6 +36,27 @@ public static class CuaHelperMethods
     public const string ListWindows = "listWindows";
     public const string ActivateWindow = "activateWindow";
 
+    /// <summary>Walks the requested (or foreground) window and returns the accessibility tree.</summary>
+    public const string CaptureUiTree = "captureUiTree";
+
+    /// <summary>Resolves the clickable point of one element from a previous capture.</summary>
+    public const string ElementClickablePoint = "elementClickablePoint";
+
+    /// <summary>Drives an element through its own UI Automation pattern, without moving the pointer.</summary>
+    public const string ElementAction = "elementAction";
+
+    /// <summary>Reports whether an element from a previous capture still exists.</summary>
+    public const string ElementAvailable = "elementAvailable";
+
+    /// <summary>Name/element lookup used by the wait conditions.</summary>
+    public const string MatchesCurrentDesktop = "matchesCurrentDesktop";
+
+    /// <summary>Foreground window handle, title and process name.</summary>
+    public const string ForegroundWindowIdentity = "foregroundWindowIdentity";
+
+    /// <summary>Pointer and keyboard injection. Pointer actions pass through the prepare gate.</summary>
+    public const string InjectInput = "injectInput";
+
     /// <summary>
     /// Demonstrates the prepare-gate: the helper announces a pointer operation, waits for the host's
     /// acknowledgement, then reports what happened. Replaced by real pointer input in the native phase.

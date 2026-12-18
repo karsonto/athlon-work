@@ -17,6 +17,7 @@ var ackGate = new object();
 var pendingAcks = new Dictionary<string, TaskCompletionSource<bool>>(StringComparer.Ordinal);
 var operationSequence = 0;
 var shutdown = false;
+var uiAutomation = new UiAutomationTree();
 
 void Send(string line)
 {
@@ -102,6 +103,85 @@ while (!shutdown && Console.In.ReadLine() is { } line)
                 Send(CuaHelperProtocol.Result(callId, new { activated = WindowsDesktop.ActivateWindow(hwnd) }));
                 break;
 
+            case CuaHelperMethods.CaptureUiTree:
+                var tree = uiAutomation.Capture(
+                    ReadInt(inbound, "maxDepth") ?? 3,
+                    ReadInt(inbound, "maxNodes") ?? 40,
+                    ReadInt(inbound, "monitorLeft"),
+                    ReadInt(inbound, "monitorTop"),
+                    ReadInt(inbound, "monitorWidth"),
+                    ReadInt(inbound, "monitorHeight"),
+                    ReadInt(inbound, "imageWidth"),
+                    ReadInt(inbound, "imageHeight"),
+                    ReadLong(inbound, "rootHandle") ?? 0);
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    token = tree.Token,
+                    json = tree.Json,
+                    elementIds = tree.ElementIds,
+                    foregroundWindowTitle = tree.ForegroundWindowTitle,
+                    foregroundProcessName = tree.ForegroundProcessName,
+                    foregroundWindowHandle = tree.ForegroundWindowHandle
+                }));
+                break;
+
+            case CuaHelperMethods.ElementClickablePoint:
+                var pointToken = ReadString(inbound, "token") ?? string.Empty;
+                var pointElementId = ReadString(inbound, "elementId") ?? string.Empty;
+                var hasPoint = uiAutomation.TryGetClickablePoint(pointToken, pointElementId, out var px, out var py);
+                Send(CuaHelperProtocol.Result(callId, new { found = hasPoint, x = px, y = py }));
+                break;
+
+            case CuaHelperMethods.ElementAction:
+                var actionOutcome = uiAutomation.TryExecuteElementAction(
+                    ReadString(inbound, "token") ?? string.Empty,
+                    ReadString(inbound, "elementId") ?? string.Empty,
+                    ReadString(inbound, "elementAction") ?? string.Empty,
+                    ReadString(inbound, "key"),
+                    ReadInt(inbound, "scrollDelta") ?? 0,
+                    ReadString(inbound, "text"));
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    applied = actionOutcome.Applied,
+                    errorCode = actionOutcome.ErrorCode,
+                    detail = actionOutcome.Detail
+                }));
+                break;
+
+            case CuaHelperMethods.ElementAvailable:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    available = uiAutomation.IsElementAvailable(
+                        ReadString(inbound, "token") ?? string.Empty,
+                        ReadString(inbound, "elementId") ?? string.Empty)
+                }));
+                break;
+
+            case CuaHelperMethods.MatchesCurrentDesktop:
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    matched = uiAutomation.MatchesCurrentDesktop(
+                        ReadString(inbound, "token"),
+                        ReadString(inbound, "elementId"),
+                        ReadString(inbound, "name"))
+                }));
+                break;
+
+            case CuaHelperMethods.ForegroundWindowIdentity:
+                var identity = uiAutomation.GetForegroundWindowIdentity();
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    handle = identity.Handle,
+                    title = identity.Title,
+                    processName = identity.ProcessName
+                }));
+                break;
+
+            case CuaHelperMethods.InjectInput:
+                await InjectInputAsync(inbound).ConfigureAwait(false);
+                Send(CuaHelperProtocol.Result(callId, new { executed = true }));
+                break;
+
             case CuaHelperMethods.PointerProbe:
                 Send(CuaHelperProtocol.Result(callId, await ProbePointerAsync(inbound).ConfigureAwait(false)));
                 break;
@@ -154,4 +234,92 @@ async Task<object> ProbePointerAsync(CuaHelperInbound inbound)
     }
 
     return new { operationId, acknowledged };
+}
+
+static int? ReadInt(CuaHelperInbound inbound, string name) =>
+    inbound.Params.ValueKind == JsonValueKind.Object
+    && inbound.Params.TryGetProperty(name, out var value)
+    && value.ValueKind == JsonValueKind.Number
+    && value.TryGetInt32(out var parsed)
+        ? parsed
+        : null;
+
+static long? ReadLong(CuaHelperInbound inbound, string name) =>
+    inbound.Params.ValueKind == JsonValueKind.Object
+    && inbound.Params.TryGetProperty(name, out var value)
+    && value.ValueKind == JsonValueKind.Number
+    && value.TryGetInt64(out var parsed)
+        ? parsed
+        : null;
+
+static string? ReadString(CuaHelperInbound inbound, string name) =>
+    inbound.Params.ValueKind == JsonValueKind.Object
+    && inbound.Params.TryGetProperty(name, out var value)
+    && value.ValueKind == JsonValueKind.String
+        ? value.GetString()
+        : null;
+
+async Task InjectInputAsync(CuaHelperInbound inbound)
+{
+    var action = ReadString(inbound, "action") ?? string.Empty;
+
+    // Pointer input only lands after the host acknowledges, which is where it draws the click
+    // indicator or refuses the action outright. Keyboard input does not move the pointer, so it
+    // proceeds immediately.
+    if (NativeInput.IsPointerAction(action))
+    {
+        var operationId = NextOperationId();
+        Send(CuaHelperProtocol.Event(
+            CuaHelperEvents.OperationSubmit,
+            operationId,
+            waitsForAck: false,
+            payload: new { method = inbound.Method, input = "pointer", action }));
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (ackGate)
+        {
+            pendingAcks[operationId] = completion;
+        }
+
+        Send(CuaHelperProtocol.Event(
+            CuaHelperEvents.OperationPrepare,
+            operationId,
+            waitsForAck: true,
+            payload: new
+            {
+                method = inbound.Method,
+                action,
+                input = new { kind = "pointer", x = ReadInt(inbound, "x"), y = ReadInt(inbound, "y") }
+            }));
+
+        var acknowledged = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5)))
+            .ConfigureAwait(false) == completion.Task;
+
+        lock (ackGate)
+        {
+            pendingAcks.Remove(operationId);
+        }
+
+        if (!acknowledged)
+        {
+            // A refused prepare must not move the pointer.
+            throw new InvalidOperationException(
+                "The host did not acknowledge the pointer operation; input was not injected.");
+        }
+    }
+
+    await NativeInput.ExecuteAsync(
+        action,
+        ReadInt(inbound, "x") ?? 0,
+        ReadInt(inbound, "y") ?? 0,
+        ReadInt(inbound, "endX"),
+        ReadInt(inbound, "endY"),
+        ReadString(inbound, "text"),
+        ReadString(inbound, "key"),
+        ReadInt(inbound, "scrollDelta") ?? 0,
+        ReadInt(inbound, "doubleClickIntervalMs") ?? 80,
+        ReadInt(inbound, "dragArmDelayMs") ?? 120,
+        ReadInt(inbound, "dragSteps") ?? 16,
+        ReadInt(inbound, "dragStepDelayMs") ?? 16,
+        ReadInt(inbound, "dragHoldDelayMs") ?? 80).ConfigureAwait(false);
 }

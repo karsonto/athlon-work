@@ -4,7 +4,7 @@ using Athlon.Agent.Core.ComputerUse;
 
 namespace Athlon.Agent.App.Services.ComputerUse;
 
-public sealed class ComputerUseInputService(AppSettings settings)
+public sealed class ComputerUseInputService(AppSettings settings) : IComputerUseInputBackend
 {
     private readonly ComputerUseSettings _settings = settings.ComputerUse;
 

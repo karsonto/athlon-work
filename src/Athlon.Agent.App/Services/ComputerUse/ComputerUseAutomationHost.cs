@@ -8,8 +8,8 @@ namespace Athlon.Agent.App.Services.ComputerUse;
 
 public sealed partial class ComputerUseAutomationHost(
     ComputerUseCaptureService captureService,
-    ComputerUseUiAutomationService uiAutomationService,
-    ComputerUseInputService inputService,
+    IComputerUseUiBackend uiBackend,
+    IComputerUseInputBackend inputService,
     ComputerUseOverlayRegistry overlayRegistry,
     IImageAttachmentStore imageAttachmentStore,
     IAgentRunContextAccessor runContextAccessor,
@@ -67,7 +67,7 @@ public sealed partial class ComputerUseAutomationHost(
 
     private sealed record CapturedState(
         ComputerUseCapturedDesktop Desktop,
-        ComputerUseUiSnapshot Ui,
+        ComputerUseUiCaptureResult Ui,
         ComputerUseObserveTarget? ObserveTarget = null);
 
     private sealed record FrameState(
@@ -89,7 +89,8 @@ public sealed partial class ComputerUseAutomationHost(
         string ForegroundProcessName,
         nint ForegroundWindowHandle,
         DateTimeOffset CreatedAt,
-        IReadOnlyDictionary<string, AutomationElement> Elements,
+        string UiToken,
+        IReadOnlyCollection<string> ElementIds,
         ComputerUseObserveTarget? ObserveTarget = null);
 
     private sealed record ClickPoint(int X, int Y);

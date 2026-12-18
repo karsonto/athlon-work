@@ -55,6 +55,13 @@ public sealed class ComputerUseSettings
 
     // ---- UI Automation bounds (latency) -----------------------------------
 
+    /// <summary>
+    /// When true (default), UI Automation and input injection run in the out-of-process helper, so a
+    /// hung target application cannot block the host UI thread. The host falls back to its in-process
+    /// implementation automatically when the helper executable is not deployed.
+    /// </summary>
+    public bool UseHelperBackend { get; set; } = true;
+
     /// <summary>Timeout for a single bounded UI Automation call. 0 or less uses the default.</summary>
     public int UiaCallTimeoutMs { get; set; } = 5000;
 

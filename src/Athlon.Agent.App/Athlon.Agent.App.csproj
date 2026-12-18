@@ -160,7 +160,7 @@
 
   <Target Name="CopyCuaHelperToOutput" AfterTargets="Build">
     <ItemGroup>
-      <CuaHelperOutput Include="$(MSBuildThisFileDirectory)..\Athlon.Agent.CuaHelper\bin\$(Configuration)\net10.0\Athlon.Agent.CuaHelper.*" />
+      <CuaHelperOutput Include="$(MSBuildThisFileDirectory)..\Athlon.Agent.CuaHelper\bin\$(Configuration)\net10.0-windows\Athlon.Agent.CuaHelper.*" />
     </ItemGroup>
     <Copy SourceFiles="@(CuaHelperOutput)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

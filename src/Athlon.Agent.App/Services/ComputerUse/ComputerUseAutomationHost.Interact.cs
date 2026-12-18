@@ -40,22 +40,19 @@ public sealed partial class ComputerUseAutomationHost
             }
 
             var hasElementId = !string.IsNullOrWhiteSpace(request.ElementId);
-            AutomationElement? target = null;
-            if (hasElementId)
+            if (hasElementId
+                && !frame.ElementIds.Contains(request.ElementId!, StringComparer.Ordinal))
             {
-                if (!frame.Elements.TryGetValue(request.ElementId!, out target))
-                {
-                    throw new ComputerUseException(
-                        "unknown_element",
-                        $"Unknown element_id '{request.ElementId}' for frame '{request.FrameId}'.");
-                }
+                throw new ComputerUseException(
+                    "unknown_element",
+                    $"Unknown element_id '{request.ElementId}' for frame '{request.FrameId}'.");
             }
 
             var hasImagePoint = request.ImageX is not null && request.ImageY is not null;
             var hasPhysicalPoint = request.X is not null && request.Y is not null;
             var isPointerAction = request.Action is ("click" or "double_click" or "right_click" or "scroll" or "drag");
             if (isPointerAction
-                && target is null
+                && !hasElementId
                 && !hasImagePoint
                 && !hasPhysicalPoint)
             {
@@ -90,7 +87,7 @@ public sealed partial class ComputerUseAutomationHost
                 && ComputerUsePointerTargetPolicy.PreferElementClickablePoint(hasElementId, hasImagePoint);
             // Typing still focuses via element when available, even if image coords were also sent.
             var useElementForTyping = !isPointerAction
-                && target is not null
+                && hasElementId
                 && request.Action is "type_text" or "key" or "hotkey";
 
             // Pre-action telemetry: which channel the arguments imply before any UIA probe. The
@@ -123,7 +120,7 @@ public sealed partial class ComputerUseAutomationHost
                 var monitorY = frame.Top + Math.Max(0, frame.Height / 2);
                 var currentDisplay = captureService.ProbeAt(monitorX, monitorY);
                 var currentForeground = await RunBoundedUiAutomationAsync(
-                    uiAutomationService.GetForegroundWindowIdentity,
+                    uiBackend.GetForegroundWindowIdentity,
                     ct).ConfigureAwait(false);
                 // Window- and monitor-targeted frames intentionally point somewhere other than the
                 // cursor monitor, so the cursor-relative freshness gates are skipped for them.
@@ -168,7 +165,7 @@ public sealed partial class ComputerUseAutomationHost
                 // when the control exposes no usable pattern.
                 usedElementNative = await TryRunElementNativeAsync(
                     request,
-                    target,
+                    frame.UiToken,
                     hasElementId,
                     hasImagePoint,
                     hasPhysicalPoint,
@@ -182,11 +179,13 @@ public sealed partial class ComputerUseAutomationHost
                 }
 
                 if ((useElementForPointer || useElementForTyping)
-                    && target is not null)
+                    && hasElementId)
                 {
                     // Resolve the click point after the overlay is hidden so focus/geometry are stable.
+                    var uiToken = frame.UiToken;
+                    var elementId = request.ElementId!;
                     var point = await RunBoundedUiAutomationAsync(
-                        () => uiAutomationService.TryGetClickablePoint(target, out var px, out var py)
+                        () => uiBackend.TryGetClickablePoint(uiToken, elementId, out var px, out var py)
                             ? new ClickPoint(px, py)
                             : null,
                         ct).ConfigureAwait(false);
@@ -401,14 +400,14 @@ public sealed partial class ComputerUseAutomationHost
     /// </summary>
     private async Task<bool> TryRunElementNativeAsync(
         ComputerUseInteractRequest request,
-        AutomationElement? target,
+        string uiToken,
         bool hasElementId,
         bool hasImagePoint,
         bool hasPhysicalPoint,
         bool isPointerAction,
         CancellationToken cancellationToken)
     {
-        if (target is null || hasImagePoint)
+        if (!hasElementId || hasImagePoint)
         {
             return false;
         }
@@ -430,8 +429,9 @@ public sealed partial class ComputerUseAutomationHost
         }
 
         var outcome = await RunBoundedUiAutomationAsync(
-            () => uiAutomationService.TryExecuteElementAction(
-                target,
+            () => uiBackend.TryExecuteElementAction(
+                uiToken,
+                request.ElementId!,
                 request.Action,
                 request.Key,
                 request.ScrollDelta,

@@ -1,36 +1,75 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 using System.Windows.Automation;
 using Athlon.Agent.Core.ComputerUse;
 
 namespace Athlon.Agent.App.Services.ComputerUse;
 
-public sealed record ComputerUseUiSnapshot(
-    string Json,
-    IReadOnlyDictionary<string, AutomationElement> Elements,
-    string ForegroundWindowTitle,
-    string ForegroundProcessName,
-    nint ForegroundWindowHandle);
-
-public sealed record ComputerUseForegroundWindow(
-    nint Handle,
-    string Title,
-    string ProcessName);
-
-public sealed class ComputerUseUiAutomationService
+/// <summary>
+/// In-process {@link IComputerUseUiBackend}: owns the live <see cref="AutomationElement"/> objects and
+/// hands the rest of the app only a capture token plus element ids.
+///
+/// This is the reference implementation of the seam. <see cref="HelperComputerUseUiBackend"/> offers
+/// the same contract from the helper process; keeping the element handles private here is what makes
+/// the two interchangeable, because a COM object can never cross a process boundary.
+/// </summary>
+public sealed class ComputerUseUiAutomationService : IComputerUseUiBackend
 {
-    public ComputerUseUiSnapshot Capture(
+    /// <summary>
+    /// Captures retained for action replay. A frame is only actionable while a newer capture has not
+    /// invalidated it, but the model may hold several apps open, so the last few tokens stay alive.
+    /// </summary>
+    private const int RetainedTokens = 8;
+
+    private readonly ConcurrentDictionary<string, RetainedCapture> _captures = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _captureOrder = new();
+    private long _nextToken;
+
+    private sealed record RetainedCapture(IReadOnlyDictionary<string, AutomationElement> Elements);
+
+    private sealed record RawSnapshot(
+        string Json,
+        IReadOnlyDictionary<string, AutomationElement> Elements,
+        string ForegroundWindowTitle,
+        string ForegroundProcessName,
+        nint ForegroundWindowHandle);
+
+    public ComputerUseUiCaptureResult Capture(ComputerUseUiCaptureRequest request)
+    {
+        var raw = CaptureRaw(
+            request.MaxDepth,
+            request.MaxNodes,
+            request.MonitorLeft,
+            request.MonitorTop,
+            request.MonitorWidth,
+            request.MonitorHeight,
+            request.ImageWidth,
+            request.ImageHeight,
+            request.RootHandle);
+
+        var token = $"ui-{Interlocked.Increment(ref _nextToken)}";
+        Remember(token, raw.Elements);
+        return new ComputerUseUiCaptureResult(
+            token,
+            raw.Json,
+            raw.Elements.Keys.ToArray(),
+            raw.ForegroundWindowTitle,
+            raw.ForegroundProcessName,
+            raw.ForegroundWindowHandle);
+    }
+
+    private RawSnapshot CaptureRaw(
         int maxDepth,
         int maxNodes,
-        int? monitorLeft = null,
-        int? monitorTop = null,
-        int? monitorWidth = null,
-        int? monitorHeight = null,
-        int? imageWidth = null,
-        int? imageHeight = null,
-        nint rootHandle = default)
+        int? monitorLeft,
+        int? monitorTop,
+        int? monitorWidth,
+        int? monitorHeight,
+        int? imageWidth,
+        int? imageHeight,
+        nint rootHandle)
     {
         // A window-targeted observation walks the requested window; everything else follows the
         // foreground window as before.
@@ -139,7 +178,7 @@ public sealed class ComputerUseUiAutomationService
         var json = nodeCount == 0
             ? "[]"
             : $"[{nodes}\n]";
-        return new ComputerUseUiSnapshot(
+        return new RawSnapshot(
             json,
             elements,
             SafeCurrent(root, static current => current.Name),
@@ -147,10 +186,15 @@ public sealed class ComputerUseUiAutomationService
             foreground);
     }
 
-    public bool TryGetClickablePoint(AutomationElement element, out int x, out int y)
+    public bool TryGetClickablePoint(string token, string elementId, out int x, out int y)
     {
         x = 0;
         y = 0;
+        if (!TryResolve(token, elementId, out var element))
+        {
+            return false;
+        }
+
         try
         {
             if (element.TryGetClickablePoint(out var point))
@@ -186,13 +230,18 @@ public sealed class ComputerUseUiAutomationService
     /// reason instead of throwing so the caller can fall back to coordinate input.
     /// </remarks>
     public ComputerUseElementActionResult TryExecuteElementAction(
-        AutomationElement element,
+        string token,
+        string elementId,
         string action,
         string? key,
         int scrollDelta,
         string? text)
     {
-        ArgumentNullException.ThrowIfNull(element);
+        if (!TryResolve(token, elementId, out var element))
+        {
+            return ComputerUseElementActionResult.Unavailable();
+        }
+
         var patterns = ComputerUseElementActionResolver.CandidatePatterns(action, key);
         if (patterns.Count == 0)
         {
@@ -313,10 +362,14 @@ public sealed class ComputerUseUiAutomationService
         }
     }
 
-    public bool MatchesCurrentDesktop(string? elementId, string? name)
+    public bool IsElementAvailable(string token, string elementId) =>
+        TryResolve(token, elementId, out var element) && IsAvailable(element);
+
+    public bool MatchesCurrentDesktop(string? token, string? elementId, string? name)
     {
-        var snapshot = Capture(maxDepth: 8, maxNodes: 600);
-        if (!string.IsNullOrWhiteSpace(elementId) && snapshot.Elements.ContainsKey(elementId))
+        if (!string.IsNullOrWhiteSpace(token)
+            && !string.IsNullOrWhiteSpace(elementId)
+            && IsElementAvailable(token!, elementId!))
         {
             return true;
         }
@@ -326,6 +379,9 @@ public sealed class ComputerUseUiAutomationService
             return false;
         }
 
+        // Name lookups deliberately take a fresh shallow capture: the caller is waiting for a
+        // control that may not have existed when the retained token was produced.
+        var snapshot = CaptureRaw(maxDepth: 8, maxNodes: 600, null, null, null, null, null, null, 0);
         foreach (var element in snapshot.Elements.Values)
         {
             try
@@ -356,30 +412,52 @@ public sealed class ComputerUseUiAutomationService
         }
     }
 
-    public string GetForegroundWindowTitle()
-        => GetForegroundWindowIdentity().Title;
+    public string GetForegroundWindowTitle() => GetForegroundWindowIdentity().Title;
 
-    public ComputerUseForegroundWindow GetForegroundWindowIdentity()
+    public ComputerUseForegroundWindowInfo GetForegroundWindowIdentity()
     {
         var handle = GetForegroundWindow();
         if (handle == IntPtr.Zero)
         {
-            return new ComputerUseForegroundWindow(0, string.Empty, string.Empty);
+            return new ComputerUseForegroundWindowInfo(0, string.Empty, string.Empty);
         }
 
         try
         {
             var element = AutomationElement.FromHandle(handle);
             return element is null
-                ? new ComputerUseForegroundWindow(handle, string.Empty, string.Empty)
-                : new ComputerUseForegroundWindow(
+                ? new ComputerUseForegroundWindowInfo(handle, string.Empty, string.Empty)
+                : new ComputerUseForegroundWindowInfo(
                     handle,
                     SafeCurrent(element, static current => current.Name),
                     ResolveProcessName(element));
         }
         catch (ElementNotAvailableException)
         {
-            return new ComputerUseForegroundWindow(handle, string.Empty, string.Empty);
+            return new ComputerUseForegroundWindowInfo(handle, string.Empty, string.Empty);
+        }
+    }
+
+    private bool TryResolve(string token, string elementId, out AutomationElement element)
+    {
+        element = null!;
+        if (string.IsNullOrWhiteSpace(token)
+            || string.IsNullOrWhiteSpace(elementId)
+            || !_captures.TryGetValue(token, out var capture))
+        {
+            return false;
+        }
+
+        return capture.Elements.TryGetValue(elementId, out element!);
+    }
+
+    private void Remember(string token, IReadOnlyDictionary<string, AutomationElement> elements)
+    {
+        _captures[token] = new RetainedCapture(elements);
+        _captureOrder.Enqueue(token);
+        while (_captureOrder.Count > RetainedTokens && _captureOrder.TryDequeue(out var stale))
+        {
+            _captures.TryRemove(stale, out _);
         }
     }
 
@@ -414,7 +492,7 @@ public sealed class ComputerUseUiAutomationService
         }
     }
 
-    private static ComputerUseUiSnapshot EmptySnapshot() =>
+    private static RawSnapshot EmptySnapshot() =>
         new("[]", new Dictionary<string, AutomationElement>(), string.Empty, string.Empty, 0);
 
     [DllImport("user32.dll")]
