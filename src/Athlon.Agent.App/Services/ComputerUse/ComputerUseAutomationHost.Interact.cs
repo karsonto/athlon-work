@@ -267,7 +267,17 @@ public sealed partial class ComputerUseAutomationHost
                 resolvedEndY = endY;
 
                 // Burn the frame only after freshness checks pass so false stale checks can retry.
-                _latestFrame = null;
+                //
+                // Layout-neutral actions (typing, single keys, scrolling) are the exception: they
+                // deliberately return no screenshot to save tokens, and BuildObservationAsync then
+                // reuses the previous frame's geometry so the model can chain keystrokes. Burning the
+                // frame here meant that reuse found nothing, so every second type_text died with
+                // "stale_frame: No previous frame is available" — which is exactly how a run ended
+                // up reporting Done while leaving the composer empty.
+                if (!IsLayoutNeutralAction(request.Action))
+                {
+                    _latestFrame = null;
+                }
 
                 // Everything from here moves the real pointer or types into an application. Refusal
                 // happens before the indicator so a suspended pointer never looks like it may act.
@@ -382,9 +392,10 @@ public sealed partial class ComputerUseAutomationHost
 
                     phaseTimings.SettleMs = ComputerUseTiming.ElapsedMs(settleStarted);
 
-                    // Keyboard-only actions do not reflow the window, so the model can usually predict
-                    // the outcome. Returning a screenshot for every keystroke is pure token cost; offer
-                    // computer_observe for callers that need visual confirmation.
+                    // Keyboard-only actions do not reflow the window, so skipping their screenshot saves
+                    // tokens — but it also hid a silent failure: the frame was burned and the action
+                    // reported success while the composer stayed empty. Default off; callers that
+                    // measured the token cost can still opt in.
                     if (_settings.SkipScreenshotForKeyboardActions
                         && request.Action is "type_text" or "key" or "hotkey")
                     {

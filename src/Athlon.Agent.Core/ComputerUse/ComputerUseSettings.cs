@@ -42,6 +42,10 @@ public sealed class ComputerUseSettings
     /// <summary>
     /// When true, keyboard-only actions (type_text / key / hotkey) skip the post-action
     /// screenshot and let the model call computer_observe when it needs to verify.
+    ///
+    /// Default off: skipping the screenshot both saves tokens and hides silent failures — a typed
+    /// message that never reached the control still reported success, and the run continued on an
+    /// image the action had already invalidated. Opt in only when the token cost is measured.
     /// </summary>
     public bool SkipScreenshotForKeyboardActions { get; set; }
 
