@@ -214,14 +214,16 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseInputService>());
         // Window-scoped capture runs in the helper: rendering the target window there keeps the
         // preview on the application being operated and never raises it to take a picture.
-        services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture?>(sp =>
+        // Optional: when the helper exe is missing the factory returns null. Use GetService below —
+        // GetRequiredService treats a null instance as "not registered" and aborts startup.
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture>(sp =>
             Athlon.Agent.App.ServiceCollectionExtensions.HasComputerUseHelper(sp)
                 ? new Athlon.Agent.Infrastructure.ComputerUse.HelperComputerUseWindowCapture(
                     sp.GetRequiredService<Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient>(),
                     TimeSpan.FromMilliseconds(Math.Max(
                         1000,
                         sp.GetRequiredService<AppSettings>().ComputerUse.UiaCallTimeoutMs)))
-                : null);
+                : null!);
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseAttachmentPruner>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter,
@@ -245,7 +247,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>(),
-                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture?>()));
+                sp.GetService<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture>()));
 
         services.AddSingleton(sp => new KnowledgeViewModel(
             sp.GetRequiredService<IKnowledgeStore>(),
