@@ -6,17 +6,36 @@ public sealed record ComputerUseObserveRequest(
     int MaxNodes = ComputerUseSettingsDefaults.DefaultMaxNodes,
     int? MonitorIndex = null,
     string? WindowTitle = null,
-    string? WindowProcessName = null);
+    string? WindowProcessName = null,
+    long? WindowHandle = null);
 
 /// <summary>
 /// Optional capture target for <see cref="ComputerUseObserveRequest"/>. Without a target the host
 /// captures whichever monitor holds the cursor, which forced the model to move the real pointer and
 /// raise the window it wanted before it could see it.
+///
+/// <para>
+/// <see cref="WindowHandle"/> exists because a title is an inference, and an inference that fails
+/// silently is worse than no target at all. A caller that already holds the native handle — every
+/// <c>listWindows</c> or <c>activate</c> result carries one — names the window exactly, while the
+/// title route has to re-find it by substring, and the process route has to re-identify it by name.
+/// When neither can be resolved the observation used to fall through to the cursor monitor, so the
+/// caller received a correct picture of the wrong window: the agent's own shell, sitting on top.
+/// Nothing in that frame says "this is not your target", and the coordinates described a different
+/// window. Preferring the handle removes the guess.
+/// </para>
 /// </summary>
 public sealed record ComputerUseObserveTarget(
     int? MonitorIndex = null,
     string? WindowTitle = null,
-    string? WindowProcessName = null);
+    string? WindowProcessName = null,
+    long? WindowHandle = null)
+{
+    /// <summary>True when this target names a window by handle, title or process rather than a monitor.</summary>
+    public bool TargetsWindow => WindowHandle is not null
+        || !string.IsNullOrWhiteSpace(WindowTitle)
+        || !string.IsNullOrWhiteSpace(WindowProcessName);
+}
 
 public sealed record ComputerUseObservation(
     string FrameId,

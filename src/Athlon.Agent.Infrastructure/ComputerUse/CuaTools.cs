@@ -947,7 +947,13 @@ public sealed class CuaTool(
                     ComputerUse.ObserveNodeCap),
                 app?.MonitorIndex,
                 title,
-                string.IsNullOrWhiteSpace(processName) ? null : processName),
+                string.IsNullOrWhiteSpace(processName) ? null : processName,
+                // The handle the caller named, independent of whether it could be resolved into a
+                // session window. Passing it is what keeps `getState(hwnd: …)` aimed at that window:
+                // the host prefers the handle over the title, so an unresolved title no longer drops
+                // the observation onto the cursor monitor — the frame that showed the agent's own
+                // shell while the model believed it was looking at the target app.
+                WindowHandle: ParamHwnd(parameters)),
             cancellationToken).ConfigureAwait(false);
 
         var snapshot = session.SetSnapshot(

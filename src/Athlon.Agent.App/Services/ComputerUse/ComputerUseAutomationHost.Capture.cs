@@ -126,6 +126,34 @@ public sealed partial class ComputerUseAutomationHost
     {
         if (target is not null)
         {
+            // The handle wins over the title. A caller that passed an hwnd names the window exactly,
+            // while the title route has to re-find it by substring and can match a different window
+            // of the same app — or none, which used to fall through to the cursor monitor and hand
+            // back a picture of the agent's own shell.
+            if (target.WindowHandle is { } targetHandle && targetHandle != 0)
+            {
+                if (!ComputerUseCaptureService.TryGetWindowBoundsByHandle(
+                        targetHandle,
+                        out var handleBounds,
+                        out var handleWindow))
+                {
+                    throw new ComputerUseException(
+                        ComputerUseCaptureService.IsWindowMinimized(targetHandle)
+                            ? ComputerUseErrorCodes.WindowMinimized
+                            : ComputerUseErrorCodes.WindowNotFound,
+                        ComputerUseCaptureService.IsWindowMinimized(targetHandle)
+                            ? $"Window {targetHandle} is minimized, so it has no frame to capture."
+                            : $"Window {targetHandle} has no usable bounds.",
+                        "Call cua with method=show (or activate) on that window, then observe again.");
+                }
+
+                return RenderTargetWindow(
+                    target,
+                    handleBounds,
+                    handleWindow,
+                    $"{target.WindowTitle ?? "window"} (hwnd {targetHandle})");
+            }
+
             if (!string.IsNullOrWhiteSpace(target.WindowTitle))
             {
                 if (!ComputerUseCaptureService.TryFindWindowBounds(
@@ -139,90 +167,7 @@ public sealed partial class ComputerUseAutomationHost
                         DescribeWindowMiss(target.WindowTitle!, target.WindowProcessName));
                 }
 
-                // Render the window itself first: a desktop rectangle would show whichever window is
-                // on top — usually the agent shell — and raising the target to fix the picture takes
-                // the user's focus. The window render keeps everything where the user put it.
-                string? captureFailure = null;
-                if (windowCapture is not { IsAvailable: true })
-                {
-                    captureFailure = "no window-capture implementation is available";
-                }
-                else
-                {
-                    ComputerUseWindowCaptureResult? frame = null;
-                    try
-                    {
-                        frame = windowCapture
-                            .CaptureAsync(windowHandle, cancellationToken: CancellationToken.None)
-                            .GetAwaiter()
-                            .GetResult();
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        captureFailure = ex.Message;
-                    }
-
-                    if (frame is { Width: > 0, Height: > 0 })
-                    {
-                        return (
-                            captureService.CaptureWindowFrame(
-                                frame.ImageBytes,
-                                frame.Left,
-                                frame.Top,
-                                frame.Width,
-                                frame.Height,
-                                ResolveMonitorDpiScale(new ComputerUseMonitorBounds(
-                                    frame.Left,
-                                    frame.Top,
-                                    frame.Left + frame.Width,
-                                    frame.Top + frame.Height)),
-                                null,
-                                null),
-                            windowHandle);
-                    }
-
-                    captureFailure ??= "the window returned no pixels";
-                }
-
-                // The backend knows exactly why it produced nothing — minimized, no usable size, no
-                // composited frame, PrintWindow refused. Fold that into the reason so the model gets
-                // a distinct situation per cause instead of one sentence that reads the same every
-                // time and invites the same retry.
-                if (windowCapture?.LastFailureReason is { Length: > 0 } backendReason)
-                {
-                    captureFailure = $"{captureFailure}; {backendReason}";
-                }
-
-                // No silent desktop fallback: a desktop rectangle shows whichever window is on top, so
-                // the model used to receive a perfectly plausible picture of the *agent* while
-                // believing it was looking at the target. A wrong frame is worse than an error — the
-                // caller then acts on coordinates that describe a different window.
-                if (!_settings.AllowDesktopFallbackForWindowTargets)
-                {
-                    // Report the cause as a distinct code, not one bucket. A minimized window needs
-                    // Level 3 `show`; a version mismatch needs a rebuild; only a genuine "no frame
-                    // arrived" is worth observing again. Collapsing them into one code is what made
-                    // the model retry a dead end until the run ended.
-                    var cause = ComputerUseWindowCaptureFailure.Classify(captureFailure);
-                    throw new ComputerUseException(
-                        cause == ComputerUseWindowCaptureCause.Minimized
-                            ? ComputerUseErrorCodes.WindowMinimized
-                            : ComputerUseErrorCodes.WindowCaptureUnavailable,
-                        $"Could not render window '{target.WindowTitle}' ({captureFailure}).",
-                        DescribeCaptureRemedy(target.WindowTitle!, captureFailure));
-                }
-
-                // DPI is only used for reporting; a window rect is already in physical pixels.
-                return (
-                    captureService.CaptureRect(
-                        windowBounds.Left,
-                        windowBounds.Top,
-                        windowBounds.Width,
-                        windowBounds.Height,
-                        ResolveMonitorDpiScale(windowBounds),
-                        null,
-                        null),
-                    windowHandle);
+                return RenderTargetWindow(target, windowBounds, windowHandle, target.WindowTitle!);
             }
 
             if (target.MonitorIndex is int index)
@@ -236,6 +181,99 @@ public sealed partial class ComputerUseAutomationHost
                 ? captureService.CaptureAt(x, y)
                 : captureService.CaptureCursorMonitor(),
             IntPtr.Zero);
+
+        // Render the window itself rather than a desktop rectangle: a rectangle shows whichever
+        // window is on top — usually the agent shell — and raising the target to fix the picture
+        // takes the user's focus. Shared by the handle and title routes so a capture failure is
+        // reported the same way whichever one named the window.
+        (ComputerUseCapturedDesktop Desktop, nint RootHandle) RenderTargetWindow(
+            ComputerUseObserveTarget resolvedTarget,
+            ComputerUseMonitorBounds windowBounds,
+            IntPtr windowHandle,
+            string describeAs)
+        {
+            string? captureFailure = null;
+            if (windowCapture is not { IsAvailable: true })
+            {
+                captureFailure = "no window-capture implementation is available";
+            }
+            else
+            {
+                ComputerUseWindowCaptureResult? frame = null;
+                try
+                {
+                    frame = windowCapture
+                        .CaptureAsync(windowHandle, cancellationToken: CancellationToken.None)
+                        .GetAwaiter()
+                        .GetResult();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    captureFailure = ex.Message;
+                }
+
+                if (frame is { Width: > 0, Height: > 0 })
+                {
+                    return (
+                        captureService.CaptureWindowFrame(
+                            frame.ImageBytes,
+                            frame.Left,
+                            frame.Top,
+                            frame.Width,
+                            frame.Height,
+                            ResolveMonitorDpiScale(new ComputerUseMonitorBounds(
+                                frame.Left,
+                                frame.Top,
+                                frame.Left + frame.Width,
+                                frame.Top + frame.Height)),
+                            null,
+                            null),
+                        windowHandle);
+                }
+
+                captureFailure ??= "the window returned no pixels";
+            }
+
+            // The backend knows exactly why it produced nothing — minimized, no usable size, no
+            // composited frame, PrintWindow refused. Fold that into the reason so the model gets
+            // a distinct situation per cause instead of one sentence that reads the same every
+            // time and invites the same retry.
+            if (windowCapture?.LastFailureReason is { Length: > 0 } backendReason)
+            {
+                captureFailure = $"{captureFailure}; {backendReason}";
+            }
+
+            // No silent desktop fallback: a desktop rectangle shows whichever window is on top, so
+            // the model used to receive a perfectly plausible picture of the *agent* while
+            // believing it was looking at the target. A wrong frame is worse than an error — the
+            // caller then acts on coordinates that describe a different window.
+            if (!_settings.AllowDesktopFallbackForWindowTargets)
+            {
+                // Report the cause as a distinct code, not one bucket. A minimized window needs
+                // Level 3 `show`; a version mismatch needs a rebuild; only a genuine "no frame
+                // arrived" is worth observing again. Collapsing them into one code is what made
+                // the model retry a dead end until the run ended.
+                var cause = ComputerUseWindowCaptureFailure.Classify(captureFailure);
+                throw new ComputerUseException(
+                    cause == ComputerUseWindowCaptureCause.Minimized
+                        ? ComputerUseErrorCodes.WindowMinimized
+                        : ComputerUseErrorCodes.WindowCaptureUnavailable,
+                    $"Could not render window '{describeAs}' ({captureFailure}).",
+                    DescribeCaptureRemedy(resolvedTarget.WindowTitle ?? describeAs, captureFailure));
+            }
+
+            // DPI is only used for reporting; a window rect is already in physical pixels.
+            return (
+                captureService.CaptureRect(
+                    windowBounds.Left,
+                    windowBounds.Top,
+                    windowBounds.Width,
+                    windowBounds.Height,
+                    ResolveMonitorDpiScale(windowBounds),
+                    null,
+                    null),
+                windowHandle);
+        }
     }
 
     private static double ResolveMonitorDpiScale(ComputerUseMonitorBounds bounds)

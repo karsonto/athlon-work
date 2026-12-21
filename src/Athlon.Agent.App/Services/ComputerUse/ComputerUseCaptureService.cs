@@ -291,6 +291,58 @@ public sealed class ComputerUseCaptureService(
     }
 
     /// <summary>
+    /// Resolves a window by its native handle.
+    ///
+    /// The title route re-finds a window by substring and the process route re-identifies it by name;
+    /// both are inferences that can quietly pick the wrong window or none at all. A caller that
+    /// already has a handle — from <c>listWindows</c>, <c>activate</c>, or any window it just drove —
+    /// names the window exactly, so the observation cannot drift onto a different one. Visibility is
+    /// deliberately not required: a covered window is still the right target, and refusing it here
+    /// was what pushed observations back onto the cursor monitor, i.e. onto the agent's own shell.
+    ///
+    /// <para>
+    /// A minimized window has no usable frame and reports <c>false</c>, because the callers render
+    /// the window instead of a desktop rectangle and a minimized window renders as nothing. Callers
+    /// distinguish that case from an invalid handle with <see cref="TryGetWindowRect"/>'s sibling
+    /// <see cref="IsWindowMinimized"/>.
+    /// </para>
+    /// </summary>
+    public static bool TryGetWindowBoundsByHandle(
+        long handle,
+        out ComputerUseMonitorBounds bounds,
+        out IntPtr windowHandle)
+    {
+        bounds = default;
+        windowHandle = IntPtr.Zero;
+
+        if (handle == 0)
+        {
+            return false;
+        }
+
+        var window = new IntPtr(handle);
+        if (!IsWindow(window) || IsIconic(window))
+        {
+            return false;
+        }
+
+        if (!TryGetWindowRect(window, out var rect)
+            || rect.Right <= rect.Left
+            || rect.Bottom <= rect.Top)
+        {
+            return false;
+        }
+
+        bounds = new ComputerUseMonitorBounds(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        windowHandle = window;
+        return true;
+    }
+
+    /// <summary>Whether a native handle names a window that exists but is minimized.</summary>
+    public static bool IsWindowMinimized(long handle) =>
+        handle != 0 && IsWindow(new IntPtr(handle)) && IsIconic(new IntPtr(handle));
+
+    /// <summary>
     /// Resolves a visible top-level window by title substring (optionally narrowed by process name).
     /// Targeting a window lets the agent work on a specific app without the user first bringing it
     /// to the foreground, which was the only way to steer Computer Use before.
@@ -681,6 +733,10 @@ public sealed class ComputerUseCaptureService(
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr window);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

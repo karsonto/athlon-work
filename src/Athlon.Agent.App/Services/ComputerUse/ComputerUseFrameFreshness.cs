@@ -31,12 +31,29 @@ internal static class ComputerUseFrameFreshness
             actual ?? string.Empty,
             StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether the observation still describes the window that is in front.
+    ///
+    /// An observation that recorded no foreground window at all — handle 0 and no process name —
+    /// carries no information to contradict, so it must not be treated as a change. Doing so turned
+    /// an ordinary click into "the foreground window changed since observation": the frame was taken
+    /// while the desktop was in front, the target was then brought forward, and the click was
+    /// rejected on a comparison that had nothing to compare. Missing evidence is not evidence of a
+    /// change; only two comparable identities that disagree count as one.
+    /// </summary>
     internal static bool MatchesForegroundWindow(
         nint expectedHandle,
         nint actualHandle,
         string? expectedProcess,
         string? actualProcess)
     {
+        if (expectedHandle == 0 && string.IsNullOrWhiteSpace(expectedProcess))
+        {
+            // Nothing was observed, so nothing can have changed. The click still lands where the
+            // caller asked; the monitor and coordinate gates remain the guards that matter.
+            return true;
+        }
+
         if (expectedHandle != 0 && actualHandle != 0)
         {
             return expectedHandle == actualHandle

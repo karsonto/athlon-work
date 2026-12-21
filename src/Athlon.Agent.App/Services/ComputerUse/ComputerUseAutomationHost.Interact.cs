@@ -480,7 +480,19 @@ public sealed partial class ComputerUseAutomationHost
                     }
 
                     // Nothing visibly changed: skip the redundant frame instead of shipping it.
-                    if (beforeSignature is { } previous
+                    //
+                    // Only when a frame still exists to reuse. The frame is burned before input lands
+                    // (see the layout-neutral note above), so by this point _latestFrame is null for
+                    // every pointer and layout-changing action. Returning null then fed a null state
+                    // into BuildObservationAsync, which found nothing to reuse and reported
+                    // "stale_frame: No previous frame is available" — even though the click had been
+                    // delivered and only its pixels were identical. Signature sampling looks at one
+                    // point (the frame centre), so a click that changes anything elsewhere also lands
+                    // here. An unchanged desktop is not a missing frame: capture one and let the caller
+                    // decide what to do with it.
+                    var hasReusableFrame = _latestFrame is not null;
+                    if (hasReusableFrame
+                        && beforeSignature is { } previous
                         && captureService.CaptureSignatureAt(monitorX, monitorY) == previous)
                     {
                         return null;

@@ -43,7 +43,27 @@ public sealed class ComputerUseFrameFreshnessTests
     {
         Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 456, "chrome", "Chrome"));
         Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(123, 0, "chrome", "Chrome"));
-        Assert.False(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 0, string.Empty, string.Empty));
+    }
+
+    [Fact]
+    public void MatchesForegroundWindow_TreatsUnobservedForegroundAsNoChange()
+    {
+        // An observation that recorded no foreground window (handle 0, no process) has nothing to
+        // contradict. Rejecting the action there is what turned an ordinary click into "the foreground
+        // window changed since observation": the frame was taken while the desktop was in front, the
+        // target was then brought forward, and every click failed a comparison with no evidence.
+        Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 0, string.Empty, string.Empty));
+        Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 0, null, null));
+        Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 456, null, "工银e办公"));
+        Assert.True(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 0, "   ", "chrome"));
+    }
+
+    [Fact]
+    public void MatchesForegroundWindow_StillRejectsTwoDisagreeingIdentities()
+    {
+        // The gate keeps doing its job whenever there is something real to compare.
+        Assert.False(ComputerUseFrameFreshness.MatchesForegroundWindow(123, 456, "chrome", "explorer"));
+        Assert.False(ComputerUseFrameFreshness.MatchesForegroundWindow(0, 456, "chrome", "explorer"));
     }
 
     [Fact]
