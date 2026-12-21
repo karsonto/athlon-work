@@ -180,8 +180,9 @@ public sealed partial class ConversationCompactor(
             // via Overflow retain budgets when the projection is still high.
             if (handoffMessage is null)
             {
-                var projected = ProjectUtilizationAfter(split, handoffMessage, runtimeBudget, cfg, multiplier);
-                if (projected >= cfg.DynamicCompaction.TargetUtilization)
+                var projectedUtilization = ProjectUtilizationAfter(
+                    split, handoffMessage, runtimeBudget, cfg, multiplier);
+                if (projectedUtilization >= cfg.DynamicCompaction.TargetUtilization)
                 {
                     var tighterRetainBudget = CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
                         cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget);
@@ -205,7 +206,8 @@ public sealed partial class ConversationCompactor(
                             reason: "compaction_ineffective",
                             pressure: pressure,
                             tokensBefore: estimatedTokens,
-                            projectedAfter: (int)(Math.Min(projected, tighterProjected) * runtimeBudget.UsablePromptWindow),
+                            projectedAfter: (int)(Math.Min(projectedUtilization, tighterProjected)
+                                * runtimeBudget.UsablePromptWindow),
                             keepBudget: retainBudget);
                         return new ConversationCompactResult(session, false);
                     }
