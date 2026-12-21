@@ -16,9 +16,10 @@ public sealed class ComputerUseBackgroundInputPreferenceTests
     }
 
     [Fact]
-    public void BlockSystemInput_DefaultsToTrue()
+    public void BlockSystemInput_DefaultsToFalse_AndStillHidesWhenBlocked()
     {
-        Assert.True(new ComputerUseSettings().BlockSystemInput);
+        Assert.False(new ComputerUseSettings().BlockSystemInput);
+        Assert.True(ComputerUseDisturbancePolicy.AdvertisesSystemInput(blockSystemInput: false));
         Assert.False(ComputerUseDisturbancePolicy.AdvertisesSystemInput(blockSystemInput: true));
     }
 

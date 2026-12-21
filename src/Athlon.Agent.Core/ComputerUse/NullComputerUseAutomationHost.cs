@@ -35,6 +35,11 @@ public sealed class NullComputerUseAutomationHost : IComputerUseAutomationHost
         // Nothing to interrupt.
     }
 
+    public void KeepAgentInForeground()
+    {
+        // No shell window in this host.
+    }
+
     private static InvalidOperationException Unavailable() =>
         new("Computer Use automation is unavailable in this host.");
 }

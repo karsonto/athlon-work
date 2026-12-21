@@ -293,6 +293,24 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                 }));
                 break;
 
+            case CuaHelperMethods.ElementIdentity:
+                var described = uiAutomation.TryDescribeElement(
+                    ReadString(inbound, "token") ?? string.Empty,
+                    ReadString(inbound, "elementId") ?? string.Empty,
+                    out var describedIdentity);
+                Send(CuaHelperProtocol.Result(callId, new
+                {
+                    found = described,
+                    role = describedIdentity.Role,
+                    name = describedIdentity.Name,
+                    x = describedIdentity.X,
+                    y = describedIdentity.Y,
+                    width = describedIdentity.Width,
+                    height = describedIdentity.Height,
+                    hasBounds = describedIdentity.HasBounds
+                }));
+                break;
+
             case CuaHelperMethods.ElementBounds:
                 var hasBounds = uiAutomation.TryGetElementBounds(
                     ReadString(inbound, "token") ?? string.Empty,

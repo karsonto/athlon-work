@@ -13,7 +13,9 @@ public sealed class ComputerUseP0P1AlignmentTests
     [Fact]
     public void Methods_DoNotAdvertiseUnimplementedApis()
     {
-        Assert.DoesNotContain("launchApp", CuaTool.Methods);
+        // launchApp is implemented: exclusive CU mode has no shell tool, and taskbar clicks need
+        // system input which is blocked by default — so opening Edge requires Process.Start.
+        Assert.Contains("launchApp", CuaTool.Methods);
         Assert.DoesNotContain("mouseMove", CuaTool.Methods);
         Assert.DoesNotContain("toggleMouse", CuaTool.Methods);
         Assert.DoesNotContain("paste", CuaTool.Methods);
@@ -106,6 +108,35 @@ public sealed class ComputerUseP0P1AlignmentTests
 
         await gate.OnApprovalDecisionAsync(definition, args!, ToolApprovalDecision.Denied);
         Assert.Equal(CuaGrantDecision.Denied, await store.DecideAsync(@"C:\Windows\System32\notepad.exe"));
+    }
+
+    [Fact]
+    public async Task ApprovalGate_RiskConfirmationDoesNotChangeTheAppGrant()
+    {
+        var store = new InMemoryCuaApplicationGrantStore();
+        var gate = new CuaApplicationApprovalGate(store);
+        var definition = new ToolDefinition(
+            "cua",
+            "test",
+            ToolSchema.Object().Build(),
+            RequiresApproval: true);
+        Assert.True(ToolCallArguments.TryParse(
+            """{"method":"getState","params":{"selector":"Notepad","processName":"notepad","executablePath":"C:\\Windows\\System32\\notepad.exe"}}""",
+            out var allowed,
+            out _));
+        await gate.OnApprovalDecisionAsync(definition, allowed!, ToolApprovalDecision.Approved);
+
+        Assert.True(ToolCallArguments.TryParse(
+            """{"method":"click","params":{"selector":"Notepad","confirmRisk":true}}""",
+            out var risky,
+            out _));
+
+        // A saved allowance must not skip the card for this call.
+        Assert.False(await gate.IsPreApprovedAsync(definition, risky!));
+
+        // Denying the irreversible action must not ban Notepad.
+        await gate.OnApprovalDecisionAsync(definition, risky!, ToolApprovalDecision.Denied);
+        Assert.Equal(CuaGrantDecision.Allowed, await store.DecideAsync(@"C:\Windows\System32\notepad.exe"));
     }
 
     [Fact]

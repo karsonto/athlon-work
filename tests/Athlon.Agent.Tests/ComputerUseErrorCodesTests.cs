@@ -19,6 +19,7 @@ public sealed class ComputerUseErrorCodesTests
         foreach (var code in new[]
                  {
                      ComputerUseErrorCodes.StaleFrame,
+                     ComputerUseErrorCodes.StaleTarget,
                      ComputerUseErrorCodes.WindowChanged,
                      ComputerUseErrorCodes.ScreenshotRequired,
                      ComputerUseErrorCodes.UiaTimeout,
@@ -39,7 +40,9 @@ public sealed class ComputerUseErrorCodesTests
                      ComputerUseErrorCodes.WindowMinimized,
                      ComputerUseErrorCodes.WindowCaptureUnavailable,
                      ComputerUseErrorCodes.WindowNotFound,
+                     ComputerUseErrorCodes.SelfChromeTargeted,
                      ComputerUseErrorCodes.SystemInputBlocked,
+                     ComputerUseErrorCodes.ConfirmationRequired,
                      ComputerUseErrorCodes.AppAccessDenied,
                      ComputerUseErrorCodes.InvalidArgs
                  })
@@ -63,9 +66,12 @@ public sealed class ComputerUseErrorCodesTests
         var codes = new[]
         {
             ComputerUseErrorCodes.WindowNotFound,
+            ComputerUseErrorCodes.SelfChromeTargeted,
             ComputerUseErrorCodes.WindowMinimized,
             ComputerUseErrorCodes.WindowCaptureUnavailable,
             ComputerUseErrorCodes.StaleFrame,
+            ComputerUseErrorCodes.StaleTarget,
+            ComputerUseErrorCodes.ConfirmationRequired,
             ComputerUseErrorCodes.WindowChanged,
             ComputerUseErrorCodes.ScreenshotRequired,
             ComputerUseErrorCodes.CoordinateSpaceChanged,

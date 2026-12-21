@@ -16,6 +16,8 @@ public sealed partial class ComputerUseAutomationHost
         using var linked = LinkWithAbort(cancellationToken);
         var operationToken = linked.Token;
         await _operationGate.WaitAsync(operationToken).ConfigureAwait(false);
+        // Declared outside try so finally can skip KeepAgentInForeground after system input.
+        var usedSystemInput = false;
         try
         {
             var run = runContextAccessor.Current
@@ -40,7 +42,7 @@ public sealed partial class ComputerUseAutomationHost
             var assumedSpace = ComputerUseCoordinateSpaces.Describe(frame.ObserveTarget);
             if (!ComputerUseCoordinateSpaces.IsCompatible(frameSpace, assumedSpace))
             {
-                _latestFrame = null;
+                ForgetFrame();
                 throw new ComputerUseException(
                     ComputerUseErrorCodes.CoordinateSpaceChanged,
                     $"This frame describes {frameSpace} but the coordinates were about to be applied "
@@ -50,7 +52,7 @@ public sealed partial class ComputerUseAutomationHost
 
             if (!ComputerUseFrameFreshness.IsWithinAge(frame.CreatedAt, DateTimeOffset.UtcNow))
             {
-                _latestFrame = null;
+                ForgetFrame();
                 throw new ComputerUseException(
                     ComputerUseErrorCodes.StaleFrame,
                     "The observation expired.");
@@ -146,9 +148,10 @@ public sealed partial class ComputerUseAutomationHost
 
             var overlayHiddenAt = ComputerUseTiming.Stamp();
             var phaseTimings = new ComputerUsePhaseTimings();
-            // Frame-centre signature taken before any input lands. The element-native path returns
-            // early and leaves it null, so the "nothing changed" test simply does not apply there.
+            // Signature of the observed rectangle, taken before input on every path including
+            // element-native. Compared after settle so an unchanged target does not become a new JPEG.
             ulong? beforeSignature = null;
+            var screenUnchanged = false;
             var result = await captureGate.RunHiddenFromCaptureAsync(async ct =>
             {
                 // ct is already linked to the turn + Abort token via operationToken.
@@ -176,7 +179,7 @@ public sealed partial class ComputerUseAutomationHost
                         currentDisplay.Width,
                         currentDisplay.Height))
                 {
-                    _latestFrame = null;
+                    ForgetFrame();
                     throw new ComputerUseException(
                         ComputerUseErrorCodes.WindowChanged,
                         "The visible desktop changed since observation.");
@@ -189,13 +192,16 @@ public sealed partial class ComputerUseAutomationHost
                         frame.ForegroundProcessName,
                         currentForeground.ProcessName))
                 {
-                    _latestFrame = null;
+                    ForgetFrame();
                     throw new ComputerUseException(
                         ComputerUseErrorCodes.WindowChanged,
                         $"The foreground window changed since observation (observed "
                         + $"'{DescribeWindow(frame.ForegroundProcessName, frame.ForegroundWindowHandle)}', now "
-                        + $"'{DescribeWindow(currentForeground.ProcessName, currentForeground.Handle)}').");
+                        +                         $"'{DescribeWindow(currentForeground.ProcessName, currentForeground.Handle)}').");
                 }
+
+                await GuardBeforeActionAsync(request, frame, ct).ConfigureAwait(false);
+                beforeSignature = SampleFrameSignature();
 
                 var x = 0;
                 var y = 0;
@@ -342,12 +348,9 @@ public sealed partial class ComputerUseAutomationHost
 
                 await ShowActivityHintAsync(request, frame, hasElementId, x, y, ct).ConfigureAwait(false);
 
-                // Sampled before the input lands. When the pixels are identical afterwards, the
-                // post-action screenshot carries nothing the model can act on — a click that only
-                // moved focus, a caret twitch — and returning that identical image costs tokens on
-                // every step of a long run.
-                beforeSignature = captureService.CaptureSignatureAt(monitorX, monitorY);
-
+                // beforeSignature was taken before the element-native attempt. The coordinate path
+                // must not sample again after a click that already ran; element-native returns
+                // earlier and never reaches here.
                 ct.ThrowIfCancellationRequested();
                 var inputStarted = ComputerUseTiming.Stamp();
                 try
@@ -385,40 +388,45 @@ public sealed partial class ComputerUseAutomationHost
 
                     if (!posted)
                     {
-                        // Helper present but the target ignored synthetic messages: fall through to
-                        // system input (documented). The refuse-instead-of-lying path above only
-                        // covers backends that cannot post at all.
-                        if (useElementForTyping)
+                        // SendInput activates whatever sits under the cursor (Edge, games, …). With
+                        // BlockSystemInput on, that Level 1 fallthrough used to fire anyway after a
+                        // refused PostMessage — which is exactly how a "background" Edge run stole
+                        // the foreground. Refuse here so the model escalates via invoke/setValue or
+                        // an explicit useSystemInput instead of quietly yanking focus.
+                        if (!forceSystem && _settings.BlockSystemInput)
                         {
-                            await inputService.ExecuteAsync(
-                                "click",
-                                x,
-                                y,
-                                null,
-                                null,
-                                null,
-                                null,
-                                0,
-                                ct).ConfigureAwait(false);
+                            throw new ComputerUseException(
+                                ComputerUseErrorCodes.SystemInputBlocked,
+                                wantBackground
+                                    ? "The target ignored background window input, and system input is disabled."
+                                    : "System pointer/keyboard input is disabled in Computer Use settings.",
+                                "Prefer invoke/setValue on an elementId, or backgroundClick/backgroundText. "
+                                + "Enable system input in Computer Use settings (allow system mouse/keyboard) "
+                                + "and pass useSystemInput:true when the app must take the foreground.");
                         }
 
-                        var systemAction = request.Action == "invoke" ? "click" : request.Action;
-                        await inputService.ExecuteAsync(
-                            systemAction,
+                        await ExecuteSystemInputAsync(
+                            request,
+                            targetHwnd,
                             x,
                             y,
                             endX,
                             endY,
-                            request.Text,
-                            request.Key,
-                            request.ScrollDelta,
+                            useElementForTyping,
                             ct).ConfigureAwait(false);
+                        usedSystemInput = true;
                     }
 
                     if (request.Action == "invoke" && !usedElementNative)
                     {
                         actualStrategy = ComputerUseResolveStrategy.ElementPoint;
                     }
+                }
+                catch (ComputerUseException)
+                {
+                    // Policy refusals (system input blocked, background unavailable, …) must keep
+                    // their code so the model escalates correctly instead of retrying getState.
+                    throw;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -481,23 +489,64 @@ public sealed partial class ComputerUseAutomationHost
                         return null;
                     }
 
-                    // Nothing visibly changed: skip the redundant frame instead of shipping it.
-                    //
-                    // Only when a frame still exists to reuse. The frame is burned before input lands
-                    // (see the layout-neutral note above), so by this point _latestFrame is null for
-                    // every pointer and layout-changing action. Returning null then fed a null state
-                    // into BuildObservationAsync, which found nothing to reuse and reported
-                    // "stale_frame: No previous frame is available" — even though the click had been
-                    // delivered and only its pixels were identical. Signature sampling looks at one
-                    // point (the frame centre), so a click that changes anything elsewhere also lands
-                    // here. An unchanged desktop is not a missing frame: capture one and let the caller
-                    // decide what to do with it.
-                    var hasReusableFrame = _latestFrame is not null;
-                    if (hasReusableFrame
-                        && beforeSignature is { } previous
-                        && captureService.CaptureSignatureAt(monitorX, monitorY) == previous)
+                    // Nothing visibly changed inside the observed rectangle: do not encode another
+                    // JPEG. The caller reports step_status=unchanged and keeps the previous picture.
+                    // When the coordinate path already burned _latestFrame, the delivered picture is
+                    // what gets restored — a matching signature is not a missing frame.
+                    var afterSignature = SampleFrameSignature();
+                    if (beforeSignature is { } previous && afterSignature == previous)
                     {
-                        return null;
+                        // Soft post often returns true while CEF/Steam/games ignore WM_*: pixels stay
+                        // put. Escalate once to real system input so "control the desktop" does not
+                        // stop at a polite no-op.
+                        if (usedBackgroundInput
+                            && !request.ForceSystemInput
+                            && !_settings.BlockSystemInput
+                            && _settings.AutoEscalateUnchangedBackground
+                            && frame.TargetWindowHandle != 0)
+                        {
+                            await ExecuteSystemInputAsync(
+                                request,
+                                frame.TargetWindowHandle,
+                                x,
+                                y,
+                                endX,
+                                endY,
+                                useElementForTyping,
+                                ct).ConfigureAwait(false);
+                            usedBackgroundInput = false;
+                            usedSystemInput = true;
+
+                            try
+                            {
+                                await Task.Delay(
+                                        IsLayoutNeutralAction(request.Action)
+                                            ? Math.Min(80, _settings.SettleFallbackDelayMs)
+                                            : Math.Min(200, _settings.SettleFallbackDelayMs),
+                                        ct)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                throw;
+                            }
+
+                            afterSignature = SampleFrameSignature();
+                        }
+
+                        if (beforeSignature is { } still && afterSignature == still)
+                        {
+                            if (_delivered is not null)
+                            {
+                                screenUnchanged = true;
+                                return null;
+                            }
+
+                            if (_latestFrame is not null)
+                            {
+                                return null;
+                            }
+                        }
                     }
 
                     // Return a fresh screenshot + frame only. A shallow post-action UI tree pushed
@@ -525,8 +574,9 @@ public sealed partial class ComputerUseAutomationHost
 
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);
 
-            var disturbance = ComputerUseDisturbancePolicy.ForInteraction(request.ForceSystemInput);
-            if (usedElementNative || usedBackgroundInput)
+            var disturbance = ComputerUseDisturbancePolicy.ForInteraction(
+                request.ForceSystemInput || usedSystemInput);
+            if (!usedSystemInput && (usedElementNative || usedBackgroundInput))
             {
                 disturbance = ComputerUseDisturbanceLevel.Level4WindowTargeted;
             }
@@ -554,13 +604,45 @@ public sealed partial class ComputerUseAutomationHost
                     resolved_via = viaWire,
                     background_input = usedBackgroundInput,
                     level = ComputerUseDisturbancePolicy.ToWireValue(disturbance),
-                    force_system_input = request.ForceSystemInput,
+                    force_system_input = request.ForceSystemInput || usedSystemInput,
+                    auto_escalated = usedSystemInput && !request.ForceSystemInput,
                     target_hwnd = (long)frame.TargetWindowHandle,
                     foreground_window = result?.Ui.ForegroundWindowTitle ?? frame.ForegroundWindowTitle,
                     timings = phaseTimings.ToPayload()
                 },
                 operationToken).ConfigureAwait(false);
 
+            var writeConfirmed = usedElementNative
+                && request.Action is "set_value" or "type_text";
+            if (screenUnchanged && _delivered is { } delivered)
+            {
+                if (_latestFrame is null)
+                {
+                    _latestFrame = delivered.Frame;
+                }
+
+                delivered.VerifiedAt = DateTimeOffset.UtcNow;
+                // A verified value write can leave the sparse pixel hash unchanged (one caret, or
+                // text the grid missed). step_done is that read-back, so it must not be reported
+                // as "the action did not land".
+                return ObservationFromDelivered(
+                    delivered,
+                    appliedAction: request.Action,
+                    usedElementId: usedElementId,
+                    resolvedX: usedElementNative ? null : resolvedX,
+                    resolvedY: usedElementNative ? null : resolvedY,
+                    resolvedVia: viaWire,
+                    disturbanceLevel: ComputerUseDisturbancePolicy.ToWireValue(disturbance),
+                    backgroundInput: usedBackgroundInput || usedElementNative,
+                    screenChanged: writeConfirmed ? null : false,
+                    frameUnchanged: true,
+                    stepStatus: writeConfirmed
+                        ? ComputerUseStepStatus.Settled
+                        : ComputerUseStepStatus.Unchanged,
+                    stepDone: writeConfirmed ? true : false);
+            }
+
+            var screenChanged = result is not null;
             return await BuildObservationAsync(
                 result,
                 operationToken,
@@ -570,13 +652,79 @@ public sealed partial class ComputerUseAutomationHost
                 resolvedY: usedElementNative ? null : resolvedY,
                 resolvedVia: viaWire,
                 disturbanceLevel: ComputerUseDisturbancePolicy.ToWireValue(disturbance),
-                backgroundInput: usedBackgroundInput || usedElementNative)
+                backgroundInput: usedBackgroundInput || usedElementNative,
+                screenChanged: screenChanged ? true : null,
+                stepStatus: screenChanged ? ComputerUseStepStatus.Settled : null,
+                stepDone: screenChanged && writeConfirmed ? true : null)
                 .ConfigureAwait(false);
+
+            ulong? SampleFrameSignature() =>
+                captureService.TryCaptureSignatureRect(
+                    frame.Left,
+                    frame.Top,
+                    frame.Width,
+                    frame.Height,
+                    out var signature)
+                    ? signature
+                    : null;
         }
         finally
         {
+            // System input leaves the target in front on purpose (Steam, games, CEF). Yanking Athlon
+            // back mid-task undoes the activate and makes the next click miss.
+            if (!usedSystemInput)
+            {
+                KeepAgentInForeground();
+            }
+
             _operationGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Activates the observed target (when known) then drives the real mouse/keyboard queue.
+    /// Shared by the post-refused fallthrough and the unchanged-frame auto-escalation path.
+    /// </summary>
+    private async Task ExecuteSystemInputAsync(
+        ComputerUseInteractRequest request,
+        nint targetHwnd,
+        int x,
+        int y,
+        int? endX,
+        int? endY,
+        bool useElementForTyping,
+        CancellationToken ct)
+    {
+        if (targetHwnd != 0)
+        {
+            ComputerUseAgentForeground.BringHandleToFront(targetHwnd);
+        }
+
+        if (useElementForTyping)
+        {
+            await inputService.ExecuteAsync(
+                "click",
+                x,
+                y,
+                null,
+                null,
+                null,
+                null,
+                0,
+                ct).ConfigureAwait(false);
+        }
+
+        var systemAction = request.Action == "invoke" ? "click" : request.Action;
+        await inputService.ExecuteAsync(
+            systemAction,
+            x,
+            y,
+            endX,
+            endY,
+            request.Text,
+            request.Key,
+            request.ScrollDelta,
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -610,7 +758,7 @@ public sealed partial class ComputerUseAutomationHost
             if (!entered)
             {
                 // Interact still owns the gate; Abort already cancelled it and released held input.
-                _latestFrame = null;
+                ForgetFrame();
                 return;
             }
 
@@ -634,7 +782,56 @@ public sealed partial class ComputerUseAutomationHost
         }
 
         // A release changes no layout, but the frame no longer describes the desktop truthfully.
+        ForgetFrame();
+    }
+
+    private void ForgetFrame()
+    {
         _latestFrame = null;
+        _delivered = null;
+    }
+
+    /// <summary>
+    /// Drift-checks an element id against the snapshot, then refuses send/delete/pay/password
+    /// actions until the call carries <c>confirmRisk</c>. Neither check moves the pointer.
+    /// </summary>
+    private async Task GuardBeforeActionAsync(
+        ComputerUseInteractRequest request,
+        FrameState frame,
+        CancellationToken cancellationToken)
+    {
+        string? label = null;
+        if (!string.IsNullOrWhiteSpace(request.ElementId)
+            && frame.Elements is { } elements
+            && elements.TryGetValue(request.ElementId, out var expected))
+        {
+            label = expected.Name;
+            var token = frame.UiToken;
+            var elementId = request.ElementId;
+            var live = await RunBoundedUiAutomationAsync(
+                () => uiBackend.TryDescribeElement(token, elementId, out var identity)
+                    ? identity
+                    : (ComputerUseElementIdentity?)null,
+                cancellationToken).ConfigureAwait(false);
+            var why = ComputerUseElementDrift.Changed(expected, live);
+            if (why is not null)
+            {
+                throw new ComputerUseException(
+                    ComputerUseErrorCodes.StaleTarget,
+                    $"Element '{elementId}' changed before the action ({why}).",
+                    "Call getState and use the new element id. Do not retry this id.");
+            }
+        }
+
+        var risk = ComputerUseActionRisk.Classify(request.Action, label, request.Key);
+        if (risk != ComputerUseRiskClass.None && !request.ConfirmRisk)
+        {
+            throw new ComputerUseException(
+                ComputerUseErrorCodes.ConfirmationRequired,
+                $"Refused to {request.Action}: it looks like a {ComputerUseActionRisk.ToWireValue(risk)} action.",
+                "Call the same method again with confirmRisk:true so the user gets an approval card. "
+                + "Do not set confirmRisk until this refusal, and do not claim the action ran.");
+        }
     }
 
     /// <summary>

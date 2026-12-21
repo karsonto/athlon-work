@@ -35,6 +35,9 @@ internal static class WindowsDesktop
     private const uint CwpSkipInvisible = 0x0001;
     private const uint CwpSkipDisabled = 0x0002;
     private const uint CwpSkipTransparent = 0x0004;
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const int MinUsefulArea = 200 * 200;
 
     public sealed record WindowInfo(
         long Hwnd,
@@ -93,6 +96,13 @@ internal static class WindowsDesktop
                 return true;
             }
 
+            // Tip / IME / ghost hosts (HintWnd, Sogou_TSF_UI, …) are WS_EX_TOOLWINDOW or tiny.
+            // Listing them made getApp latch onto msedge's IME frame while no browser existed.
+            if ((GetWindowLongPtr(hwnd, GwlExStyle).ToInt64() & WsExToolWindow) != 0)
+            {
+                return true;
+            }
+
             if (foregroundOnly && hwnd != foreground)
             {
                 return true;
@@ -101,6 +111,12 @@ internal static class WindowsDesktop
             GetWindowThreadProcessId(hwnd, out var pid);
             var (processName, actualPid, executablePath) = ReadProcessIdentity((int)pid);
             var bounds = ReadBounds(hwnd);
+            if (bounds.Width > 0
+                && bounds.Height > 0
+                && bounds.Width * bounds.Height < MinUsefulArea)
+            {
+                return true;
+            }
 
             results.Add(new WindowInfo(
                 hwnd.ToInt64(),
@@ -489,6 +505,9 @@ internal static class WindowsDesktop
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);

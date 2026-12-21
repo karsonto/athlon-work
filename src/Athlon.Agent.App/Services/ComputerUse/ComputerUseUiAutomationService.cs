@@ -423,6 +423,45 @@ public sealed class ComputerUseUiAutomationService : IComputerUseUiBackend
         }
     }
 
+    /// <inheritdoc />
+    public bool TryDescribeElement(string token, string elementId, out ComputerUseElementIdentity identity)
+    {
+        identity = new ComputerUseElementIdentity(string.Empty, string.Empty, 0, 0, 0, 0, false);
+        if (!TryResolve(token, elementId, out var element))
+        {
+            return false;
+        }
+
+        try
+        {
+            var current = element.Current;
+            var role = NormalizeControlType(current.ControlType);
+            // Accessible name only. Reading Value here would make a text field look drifted as soon
+            // as the caller typed into it.
+            var name = current.Name ?? string.Empty;
+            var bounds = current.BoundingRectangle;
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                identity = new ComputerUseElementIdentity(role, name, 0, 0, 0, 0, false);
+                return true;
+            }
+
+            identity = new ComputerUseElementIdentity(
+                role,
+                name,
+                (int)Math.Round(bounds.Left),
+                (int)Math.Round(bounds.Top),
+                (int)Math.Round(bounds.Width),
+                (int)Math.Round(bounds.Height),
+                true);
+            return true;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
+    }
+
     public bool MatchesCurrentDesktop(string? token, string? elementId, string? name)
     {
         if (!string.IsNullOrWhiteSpace(token)

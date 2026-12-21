@@ -4,16 +4,19 @@ using Athlon.Agent.Core;
 namespace Athlon.Agent.App.Services.ComputerUse;
 
 /// <summary>
-/// Hides the Computer Use monitor around a desktop capture.
+/// Optionally hides the Computer Use monitor around a desktop capture or input.
 ///
-/// The monitor floats over everything, so without this it lands in the very screenshot the model
-/// reasons from — the model then "sees" its own preview and clicks into it. The gate hides it, waits
-/// one frame, lets the capture run, and puts it back.
+/// The monitor floats over everything, so a cursor-monitor BitBlt used to include the preview in
+/// the screenshot the model reasoned from. Window-targeted Graphics Capture does not, so hiding
+/// is off by default (<see cref="ComputerUseSettings.HideMonitorDuringCapture"/>) — the Hide/Show
+/// cycle looked like the monitor was closing on every step.
 /// </summary>
 public sealed class ComputerUseCaptureGate(AppSettings settings)
 {
     private readonly object _gate = new();
     private Window? _window;
+
+    private bool HideDuringCapture => settings.ComputerUse.HideMonitorDuringCapture;
 
     private int HideDelayMs => Math.Max(0, settings.ComputerUse.OverlayHideDelayMs);
 
@@ -40,6 +43,12 @@ public sealed class ComputerUseCaptureGate(AppSettings settings)
         Func<CancellationToken, Task<T>> action,
         CancellationToken cancellationToken)
     {
+        if (!HideDuringCapture)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return await action(cancellationToken).ConfigureAwait(false);
+        }
+
         var window = Current();
         var restore = window is { IsVisible: true };
         if (restore)

@@ -563,6 +563,22 @@ public sealed class SettingsBridgeHandler : IDisposable
             s.ComputerUse.SkipScreenshotForKeyboardActions = cuSkip;
         }
 
+        // cuAllowSystemInput is the user-facing inverse of BlockSystemInput.
+        if (TryGetBool(p, "cuAllowSystemInput", out var cuAllowSystem))
+        {
+            s.ComputerUse.BlockSystemInput = !cuAllowSystem;
+        }
+
+        if (TryGetBool(p, "cuAutoEscalateSystemInput", out var cuAutoEscalate))
+        {
+            s.ComputerUse.AutoEscalateUnchangedBackground = cuAutoEscalate;
+        }
+
+        if (TryGetBool(p, "cuKeepAgentInForeground", out var cuKeepFg))
+        {
+            s.ComputerUse.KeepAgentInForeground = cuKeepFg;
+        }
+
         // Power: apply immediately so the toggle takes effect without restarting the app.
         var powerTouched = false;
         if (TryGetBool(p, "keepAwakeWhileRunning", out var keepAwakeWhileRunning))
@@ -670,6 +686,9 @@ public sealed class SettingsBridgeHandler : IDisposable
             cuPruneHistoricalUiTree = Vm.ComputerUsePruneHistoricalUiTree,
             cuScreenshotRetentionMinutes = Vm.ComputerUseScreenshotRetentionMinutesText,
             cuSkipScreenshotForKeyboard = s.ComputerUse.SkipScreenshotForKeyboardActions,
+            cuAllowSystemInput = !s.ComputerUse.BlockSystemInput,
+            cuAutoEscalateSystemInput = s.ComputerUse.AutoEscalateUnchangedBackground,
+            cuKeepAgentInForeground = s.ComputerUse.KeepAgentInForeground,
             keepAwakeWhileRunning = s.Power.KeepAwakeWhileRunning,
             keepDisplayOn = s.Power.KeepDisplayOn,
             preventSleepOnLidClose = s.Power.PreventSleepOnLidClose,

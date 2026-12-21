@@ -70,6 +70,9 @@ public static class CuaHelperMethods
     /// <summary>Physical desktop bounds of one element, used to outline it before acting.</summary>
     public const string ElementBounds = "elementBounds";
 
+    /// <summary>Live role, accessible name and bounds. The name is not the control value.</summary>
+    public const string ElementIdentity = "elementIdentity";
+
     /// <summary>Name/element lookup used by the wait conditions.</summary>
     public const string MatchesCurrentDesktop = "matchesCurrentDesktop";
 

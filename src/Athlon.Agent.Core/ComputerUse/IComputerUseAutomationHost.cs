@@ -87,7 +87,21 @@ public sealed record ComputerUseObservation(
     /// <summary>Wire value from <see cref="ComputerUseDisturbancePolicy.ToWireValue"/> when an action ran.</summary>
     string? DisturbanceLevel = null,
     /// <summary>True when the action used posted window messages instead of the system input queue.</summary>
-    bool? BackgroundInput = null);
+    bool? BackgroundInput = null,
+    /// <summary>True when the action's target rectangle changed pixels. Null on a plain observe.</summary>
+    bool? ScreenChanged = null,
+    /// <summary>
+    /// True when this observe repeated the previous frame because the target's pixels matched.
+    /// The screenshot is omitted; the previous snapshot's picture still applies.
+    /// </summary>
+    bool? FrameUnchanged = null,
+    /// <summary>One of <see cref="ComputerUseStepStatus"/> when an action just ran.</summary>
+    string? StepStatus = null,
+    /// <summary>
+    /// True when a value write was applied and read back. False when the screen did not move.
+    /// Null when this result is not a completion verdict.
+    /// </summary>
+    bool? StepDone = null);
 
 public sealed record ComputerUseInteractRequest(
     string FrameId,
@@ -108,7 +122,12 @@ public sealed record ComputerUseInteractRequest(
     /// Level 1: skip posted window messages and drive the real system mouse/keyboard queue.
     /// The tool layer must already have allowed this; the host only honours the request.
     /// </summary>
-    bool ForceSystemInput = false);
+    bool ForceSystemInput = false,
+    /// <summary>
+    /// The user approved this call after <see cref="ComputerUseErrorCodes.ConfirmationRequired"/>.
+    /// An application grant is not this flag: irreversible actions stay gated until it is set.
+    /// </summary>
+    bool ConfirmRisk = false);
 
 public sealed record ComputerUseWaitRequest(
     string Condition,
@@ -147,4 +166,10 @@ public interface IComputerUseAutomationHost
     /// helper inject are still running. Does not wait on the operation gate.
     /// </summary>
     void Abort();
+
+    /// <summary>
+    /// Brings the Athlon shell above apps Computer Use just touched (Edge after launchApp, …).
+    /// No-op when <see cref="ComputerUseSettings.KeepAgentInForeground"/> is off.
+    /// </summary>
+    void KeepAgentInForeground();
 }

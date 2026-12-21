@@ -27,6 +27,13 @@ public sealed class CuaApplicationApprovalGate(ICuaApplicationGrantStore grants)
             return false;
         }
 
+        // Send / delete / pay / password confirmation is one call, not an application grant.
+        // A saved allowance must not skip the card, or the model could confirm itself.
+        if (RequestsRiskConfirmation(arguments))
+        {
+            return false;
+        }
+
         var target = ExtractTarget(arguments);
         if (string.IsNullOrWhiteSpace(target))
         {
@@ -46,6 +53,13 @@ public sealed class CuaApplicationApprovalGate(ICuaApplicationGrantStore grants)
         CancellationToken cancellationToken = default)
     {
         if (!string.Equals(definition.Name, "cua", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // Denying one irreversible action must not ban the application, and approving it must
+        // not be recorded as a blanket allowance. The grant store is only for app identity.
+        if (RequestsRiskConfirmation(arguments))
         {
             return;
         }
@@ -175,6 +189,59 @@ public sealed class CuaApplicationApprovalGate(ICuaApplicationGrantStore grants)
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// True when this call is the user-facing confirmation of an irreversible action.
+    /// Checked on the top-level params and on each <c>runCode</c> step.
+    /// </summary>
+    private static bool RequestsRiskConfirmation(ToolCallArguments arguments)
+    {
+        var raw = arguments.GetRawJson("params");
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            return ContainsConfirmRisk(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ContainsConfirmRisk(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (root.TryGetProperty("confirmRisk", out var flag) && flag.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        if (!root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var step in steps.EnumerateArray())
+        {
+            if (step.ValueKind == JsonValueKind.Object
+                && step.TryGetProperty("params", out var parameters)
+                && ContainsConfirmRisk(parameters))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool LooksLikeHandleId(string text) =>

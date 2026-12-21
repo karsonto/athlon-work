@@ -652,6 +652,34 @@ export function SettingsPage() {
         return (
           <>
             <ComputerUseGrantsPanel />
+            <Check
+              label={t("allowSystemInput", "允许系统键鼠（全桌面控制）")}
+              checked={bool("cuAllowSystemInput")}
+              field="cuAllowSystemInput"
+              hint={t(
+                "allowSystemInputHint",
+                "开启后可用真实鼠标/键盘操作 Steam、游戏、CEF 等忽略后台消息的应用；仍优先后台点击，无效时自动升级"
+              )}
+            />
+            <Check
+              label={t("autoEscalateSystemInput", "后台无效时自动升级系统键鼠")}
+              checked={bool("cuAutoEscalateSystemInput")}
+              field="cuAutoEscalateSystemInput"
+              disabled={!bool("cuAllowSystemInput")}
+              hint={t(
+                "autoEscalateSystemInputHint",
+                "后台 PostMessage 声称成功但画面未变时，自动激活目标窗并改用系统输入再试一次"
+              )}
+            />
+            <Check
+              label={t("keepAgentForeground", "操作后把灵枢拉回前台")}
+              checked={bool("cuKeepAgentInForeground")}
+              field="cuKeepAgentInForeground"
+              hint={t(
+                "keepAgentForegroundHint",
+                "系统键鼠步骤会跳过拉回，避免打断连续操作；纯后台步骤仍可拉回聊天窗"
+              )}
+            />
             <Field
               label={t("screenshotEdge", "截图最长边")}
               value={str("cuScreenshotLongestEdge")}

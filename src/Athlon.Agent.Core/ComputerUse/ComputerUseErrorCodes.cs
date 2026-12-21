@@ -17,6 +17,12 @@ public static class ComputerUseErrorCodes
     public const string WindowNotFound = "window_not_found";
 
     /// <summary>
+    /// The request named Athlon's own Computer Use floating monitor/overlay — distinct from
+    /// <see cref="WindowNotFound"/> so the model stops retrying title variants of the mode name.
+    /// </summary>
+    public const string SelfChromeTargeted = "self_chrome_targeted";
+
+    /// <summary>
     /// The window exists but has no composited frames because it is minimized. Distinct from
     /// <see cref="WindowCaptureUnavailable"/> so the caller can escalate to Level 3 <c>show</c>
     /// instead of retrying a capture that cannot succeed by construction.
@@ -48,6 +54,18 @@ public static class ComputerUseErrorCodes
 
     /// <summary>The element id does not belong to the frame the request named.</summary>
     public const string UnknownElement = "unknown_element";
+
+    /// <summary>
+    /// The live control no longer matches the snapshot: its role, label or bounds moved. The id must
+    /// not be acted on. A fresh getState assigns new ids.
+    /// </summary>
+    public const string StaleTarget = "stale_target";
+
+    /// <summary>
+    /// The action looks like a send, delete, purchase or password entry. It did not run. The same
+    /// call with <c>confirmRisk:true</c> asks the user; an app grant does not cover it.
+    /// </summary>
+    public const string ConfirmationRequired = "confirmation_required";
 
     // ---- permissions and gating -------------------------------------------
 
@@ -84,5 +102,5 @@ public static class ComputerUseErrorCodes
     /// <see cref="StaleFrame"/> just needs a fresh frame.
     /// </summary>
     public static bool IsRetryable(string? code) => code is
-        StaleFrame or WindowChanged or ScreenshotRequired or UiaTimeout or ElementGone;
+        StaleFrame or StaleTarget or WindowChanged or ScreenshotRequired or UiaTimeout or ElementGone;
 }

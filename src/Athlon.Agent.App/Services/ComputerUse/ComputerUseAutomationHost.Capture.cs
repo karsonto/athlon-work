@@ -29,6 +29,13 @@ public sealed partial class ComputerUseAutomationHost
         // just because title was empty — that path used to BitBlt the cursor monitor and feed the
         // floating preview the topmost surface instead of the background target window.
         var target = ComputerUseObserveTarget.FromRequest(request);
+        var reused = TryReuseUnchanged(target);
+        if (reused is not null)
+        {
+            phaseTimings.UiTreeChars = reused.UiTreeJson.Length;
+            phaseTimings.UiTreeNodes = ComputerUseUiTreeMetrics.CountNodes(reused.UiTreeJson);
+            return reused;
+        }
 
         var captureStarted = ComputerUseTiming.Stamp();
         var result = await captureGate.RunHiddenFromCaptureAsync(
@@ -129,42 +136,198 @@ public sealed partial class ComputerUseAutomationHost
             // back a picture of the agent's own shell.
             if (target.WindowHandle is { } targetHandle && targetHandle != 0)
             {
-                if (!ComputerUseCaptureService.TryGetWindowBoundsByHandle(
+                if (ComputerUseCaptureService.TryGetWindowBoundsByHandle(
                         targetHandle,
                         out var handleBounds,
                         out var handleWindow))
                 {
-                    throw new ComputerUseException(
-                        ComputerUseCaptureService.IsWindowMinimized(targetHandle)
-                            ? ComputerUseErrorCodes.WindowMinimized
-                            : ComputerUseErrorCodes.WindowNotFound,
-                        ComputerUseCaptureService.IsWindowMinimized(targetHandle)
-                            ? $"Window {targetHandle} is minimized, so it has no frame to capture."
-                            : $"Window {targetHandle} has no usable bounds.",
-                        "Call cua with method=show (or activate) on that window, then observe again.");
+                    // listWindows can still hand back the floating monitor's hwnd; refuse it by
+                    // identity before rendering so the model does not operate Athlon's own chrome.
+                    if (ComputerUseCaptureService.TryGetWindowTitle(handleWindow, out var handleTitle)
+                        && ComputerUseSelfChrome.IsTarget(
+                            handleTitle,
+                            ComputerUseCaptureService.TryGetProcessName(handleWindow, out var handleProcess)
+                                ? handleProcess
+                                : target.WindowProcessName))
+                    {
+                        throw new ComputerUseException(
+                            ComputerUseErrorCodes.SelfChromeTargeted,
+                            ComputerUseSelfChrome.RejectionMessage,
+                            ComputerUseSelfChrome.RejectionHint);
+                    }
+
+                    // Tip/IME hosts under msedge sometimes still carry a live hwnd with empty
+                    // client area after first-run; prefer a real frame of the same process.
+                    if (ComputerUseCaptureService.TryGetWindowTitle(handleWindow, out var noiseTitle)
+                        && ComputerUseWindowNoise.IsNoiseTitle(noiseTitle)
+                        && !string.IsNullOrWhiteSpace(target.WindowProcessName)
+                        && ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                            target.WindowProcessName!,
+                            out var noiseBounds,
+                            out var noiseHandle))
+                    {
+                        return RenderTargetWindow(
+                            target,
+                            noiseBounds,
+                            noiseHandle,
+                            $"{target.WindowProcessName} (replaced noise hwnd {targetHandle})");
+                    }
+
+                    return RenderTargetWindow(
+                        target,
+                        handleBounds,
+                        handleWindow,
+                        $"{target.WindowTitle ?? "window"} (hwnd {targetHandle})");
                 }
 
-                return RenderTargetWindow(
-                    target,
-                    handleBounds,
-                    handleWindow,
-                    $"{target.WindowTitle ?? "window"} (hwnd {targetHandle})");
+                // Mid-create / destroyed splash hwnd (common right after launchApp): fall back to
+                // process or title before throwing — "Window N has no usable bounds" stranded Edge
+                // runs that already had a real browser frame under a new hwnd.
+                if (!string.IsNullOrWhiteSpace(target.WindowProcessName)
+                    && ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                        target.WindowProcessName!,
+                        out var processFallbackBounds,
+                        out var processFallbackHandle))
+                {
+                    return RenderTargetWindow(
+                        target,
+                        processFallbackBounds,
+                        processFallbackHandle,
+                        $"{target.WindowProcessName} (hwnd {targetHandle} had no bounds)");
+                }
+
+                if (!string.IsNullOrWhiteSpace(target.WindowTitle)
+                    && !ComputerUseWindowNoise.IsNoiseTitle(target.WindowTitle)
+                    && ComputerUseCaptureService.TryFindWindowBounds(
+                        target.WindowTitle!,
+                        target.WindowProcessName,
+                        out var titleFallbackBounds,
+                        out var titleFallbackHandle))
+                {
+                    return RenderTargetWindow(
+                        target,
+                        titleFallbackBounds,
+                        titleFallbackHandle,
+                        $"{target.WindowTitle} (hwnd {targetHandle} had no bounds)");
+                }
+
+                // Named hwnd is minimized: restore once before giving up — observe already targeted it.
+                if (ComputerUseCaptureService.IsWindowMinimized(targetHandle)
+                    && ComputerUseCaptureService.TryRestoreWindowHandle(targetHandle)
+                    && ComputerUseCaptureService.TryGetWindowBoundsByHandle(
+                        targetHandle,
+                        out var restoredBounds,
+                        out var restoredWindow))
+                {
+                    return RenderTargetWindow(
+                        target,
+                        restoredBounds,
+                        restoredWindow,
+                        $"{target.WindowTitle ?? "window"} (restored hwnd {targetHandle})");
+                }
+
+                throw new ComputerUseException(
+                    ComputerUseCaptureService.IsWindowMinimized(targetHandle)
+                        ? ComputerUseErrorCodes.WindowMinimized
+                        : ComputerUseErrorCodes.WindowNotFound,
+                    ComputerUseCaptureService.IsWindowMinimized(targetHandle)
+                        ? $"Window {targetHandle} is minimized, so it has no frame to capture."
+                        : $"Window {targetHandle} has no usable bounds.",
+                    string.IsNullOrWhiteSpace(target.WindowProcessName)
+                        ? "Call cua with method=show (or activate) on that window, then observe again."
+                        : "Call cua with method=launchApp or listWindows to refresh the hwnd, then getState again.");
             }
 
             if (!string.IsNullOrWhiteSpace(target.WindowTitle))
             {
+                // Athlon's floating monitor shares this title. Reject it by name before EnumWindows
+                // so the model gets a corrective next step instead of a typo-hunt miss list.
+                if (ComputerUseSelfChrome.IsTarget(target.WindowTitle, target.WindowProcessName))
+                {
+                    throw new ComputerUseException(
+                        ComputerUseErrorCodes.SelfChromeTargeted,
+                        ComputerUseSelfChrome.RejectionMessage,
+                        ComputerUseSelfChrome.RejectionHint);
+                }
+
+                // Edge tip windows (HintWnd) and similar noise: try the largest real frame of that
+                // process before failing — the model often latches onto the tip title from listWindows.
+                if (ComputerUseWindowNoise.IsNoiseTitle(target.WindowTitle)
+                    && !string.IsNullOrWhiteSpace(target.WindowProcessName)
+                    && ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                        target.WindowProcessName!,
+                        out var noiseFallbackBounds,
+                        out var noiseFallbackHandle))
+                {
+                    return RenderTargetWindow(
+                        target,
+                        noiseFallbackBounds,
+                        noiseFallbackHandle,
+                        $"{target.WindowProcessName} (replaced noise title '{target.WindowTitle}')");
+                }
+
                 if (!ComputerUseCaptureService.TryFindWindowBounds(
                         target.WindowTitle!,
                         target.WindowProcessName,
                         out var windowBounds,
                         out var windowHandle))
                 {
+                    // Title miss with a process name: last chance — largest useful window of that process
+                    // (and related helpers: steam ↔ steamwebhelper).
+                    if (!string.IsNullOrWhiteSpace(target.WindowProcessName)
+                        && ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                            target.WindowProcessName!,
+                            out windowBounds,
+                            out windowHandle))
+                    {
+                        return RenderTargetWindow(
+                            target,
+                            windowBounds,
+                            windowHandle,
+                            $"{target.WindowProcessName} (title '{target.WindowTitle}' not found)");
+                    }
+
+                    if (TryRestoreThenFind(
+                            target.WindowTitle,
+                            target.WindowProcessName,
+                            out windowBounds,
+                            out windowHandle,
+                            out var restoredAs))
+                    {
+                        return RenderTargetWindow(target, windowBounds, windowHandle, restoredAs);
+                    }
+
                     throw new ComputerUseException(
                         ComputerUseErrorCodes.WindowNotFound,
                         DescribeWindowMiss(target.WindowTitle!, target.WindowProcessName));
                 }
 
                 return RenderTargetWindow(target, windowBounds, windowHandle, target.WindowTitle!);
+            }
+
+            // Title omitted but process named: capture the largest useful window of that process.
+            if (!string.IsNullOrWhiteSpace(target.WindowProcessName)
+                && ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                    target.WindowProcessName!,
+                    out var processBounds,
+                    out var processHandle))
+            {
+                return RenderTargetWindow(
+                    target,
+                    processBounds,
+                    processHandle,
+                    target.WindowProcessName!);
+            }
+
+            if (!string.IsNullOrWhiteSpace(target.WindowProcessName)
+                && TryRestoreThenFind(
+                    null,
+                    target.WindowProcessName,
+                    out processBounds,
+                    out processHandle,
+                    out var processRestoredAs))
+            {
+                return RenderTargetWindow(target, processBounds, processHandle, processRestoredAs);
             }
 
             if (target.MonitorIndex is int index)
@@ -288,6 +451,62 @@ public sealed partial class ComputerUseAutomationHost
     }
 
     /// <summary>
+    /// Restores a minimized / tray match once, then re-runs the visible search. If restore cannot
+    /// produce a capturable frame, emit <c>window_minimized</c> with a show/launch hint instead of
+    /// an unrelated visible-window miss list.
+    /// </summary>
+    private static bool TryRestoreThenFind(
+        string? title,
+        string? processName,
+        out ComputerUseMonitorBounds bounds,
+        out IntPtr handle,
+        out string describeAs)
+    {
+        bounds = default;
+        handle = IntPtr.Zero;
+        describeAs = string.Empty;
+
+        if (!ComputerUseCaptureService.TryRestoreMatchingWindow(title, processName, out var hwnd))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(title)
+            && ComputerUseCaptureService.TryFindWindowBounds(title!, processName, out bounds, out handle))
+        {
+            describeAs = $"{title} (restored hwnd {hwnd})";
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(processName)
+            && ComputerUseCaptureService.TryFindLargestWindowByProcess(processName!, out bounds, out handle))
+        {
+            describeAs = $"{processName} (restored hwnd {hwnd})";
+            return true;
+        }
+
+        // Restore did not yield a visible frame (true tray-only / cloaked). Steer to show/launchApp.
+        ComputerUseCaptureService.TryFindNonCapturableMatchingWindow(
+            title,
+            processName,
+            out var stillHwnd,
+            out var matchedTitle,
+            out var matchedProcess,
+            out var isMinimized);
+        var label = !string.IsNullOrWhiteSpace(matchedTitle)
+            ? $"'{matchedTitle}'"
+            : !string.IsNullOrWhiteSpace(title)
+                ? $"'{title}'"
+                : $"process '{matchedProcess}'";
+        var state = isMinimized ? "minimized" : "hidden (tray/cloaked)";
+        throw new ComputerUseException(
+            ComputerUseErrorCodes.WindowMinimized,
+            $"Window {label} [{matchedProcess}] hwnd {stillHwnd} is {state}, so it has no frame to capture.",
+            "Call cua with method=show (or activate) on that window, then observe / getState again. "
+            + "If show fails, call launchApp for the same app.");
+    }
+
+    /// <summary>
     /// Explains a failed window lookup by naming what is actually on screen.
     ///
     /// "No visible window matching 'OA'" tells the caller nothing it can act on: the title may be a
@@ -297,6 +516,41 @@ public sealed partial class ComputerUseAutomationHost
     /// </summary>
     private static string DescribeWindowMiss(string title, string? processName)
     {
+        // Prefer the dedicated self-chrome code path; this branch only fires if that check was
+        // skipped (e.g. an older host) so the miss text still steers away from the mode name.
+        if (ComputerUseSelfChrome.IsTarget(title, processName))
+        {
+            return ComputerUseSelfChrome.RejectionMessage;
+        }
+
+        // msedge running with only IME/tip hosts (Sogou_TSF_UI, HintWnd) is not a browser window.
+        // Tell the model to launchApp instead of retrying junk titles.
+        if (!string.IsNullOrWhiteSpace(processName)
+            && ComputerUseLaunchTargets.IsMainProcess(processName, processName)
+            && (ComputerUseWindowNoise.IsNoiseTitle(title)
+                || ComputerUseBackgroundApps.PreferStayBackground(processName)))
+        {
+            var hasUseful = false;
+            try
+            {
+                hasUseful = ComputerUseCaptureService.TryFindLargestWindowByProcess(
+                    processName!,
+                    out _,
+                    out _);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+            }
+
+            if (!hasUseful)
+            {
+                return $"No usable '{processName}' application window is visible "
+                    + $"(title '{title}' is an IME/tip host, not the app). "
+                    + "Call cua with method=launchApp and name matching that app "
+                    + "(for Edge: launchApp({{ name: \"edge\" }})), or open it once from the taskbar.";
+            }
+        }
+
         var asked = string.IsNullOrWhiteSpace(processName)
             ? $"'{title}'"
             : $"'{title}' (process '{processName}')";
@@ -361,7 +615,7 @@ public sealed partial class ComputerUseAutomationHost
     {
         var score = 0;
         if (!string.IsNullOrWhiteSpace(wantedProcess)
-            && candidateProcess.Contains(wantedProcess, StringComparison.OrdinalIgnoreCase))
+            && ComputerUseWindowQuery.MatchesProcessName(candidateProcess, wantedProcess))
         {
             score += 2;
         }
@@ -460,7 +714,10 @@ public sealed partial class ComputerUseAutomationHost
         int? resolvedY = null,
         string? resolvedVia = null,
         string? disturbanceLevel = null,
-        bool? backgroundInput = null)
+        bool? backgroundInput = null,
+        bool? screenChanged = null,
+        string? stepStatus = null,
+        bool? stepDone = null)
     {
         var sessionId = runContextAccessor.Current?.SessionId;
         var runId = runContextAccessor.Current?.RunId;
@@ -507,7 +764,10 @@ public sealed partial class ComputerUseAutomationHost
                 // state dereferenced null on this path, which exists precisely because state is null.
                 CoordinateSpace: previous.CoordinateSpace,
                 DisturbanceLevel: disturbanceLevel,
-                BackgroundInput: backgroundInput);
+                BackgroundInput: backgroundInput,
+                ScreenChanged: screenChanged,
+                StepStatus: stepStatus,
+                StepDone: stepDone);
         }
 
         var frameId = $"frame_{Guid.NewGuid():N}";
@@ -521,6 +781,15 @@ public sealed partial class ComputerUseAutomationHost
             state.Desktop.ImageBytes);
         // Frame screenshots accumulate one file per observation; trim old ones opportunistically.
         await attachmentPruner.PruneAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        ulong? signature = captureService.TryCaptureSignatureRect(
+            state.Desktop.Left,
+            state.Desktop.Top,
+            state.Desktop.Width,
+            state.Desktop.Height,
+            out var sampled)
+            ? sampled
+            : null;
+        var elements = ComputerUseElementDrift.Index(state.Ui.Json);
         _latestFrame = new FrameState(
             frameId,
             sessionId,
@@ -548,7 +817,23 @@ public sealed partial class ComputerUseAutomationHost
             // caller received. The default already says so; stated explicitly because the field's
             // meaning is "the model has seen this picture", not "a capture was attempted".
             HasScreenshot: true,
-            TargetWindowHandle: state.TargetWindowHandle);
+            TargetWindowHandle: state.TargetWindowHandle,
+            Elements: elements,
+            Signature: signature);
+        if (signature is ulong deliveredSignature && _latestFrame is { } deliveredFrame)
+        {
+            _delivered = new DeliveredFrame
+            {
+                Frame = deliveredFrame,
+                Screenshot = screenshot,
+                UiTreeJson = state.Ui.Json,
+                Signature = deliveredSignature,
+                VerifiedAt = DateTimeOffset.UtcNow,
+                UiTreeError = state.UiTreeError,
+                UiTreePartial = state.UiTreePartial,
+                CaptureVia = state.Desktop.Via
+            };
+        }
 
         return new ComputerUseObservation(
             frameId,
@@ -575,6 +860,134 @@ public sealed partial class ComputerUseAutomationHost
             UiTreeError: state.UiTreeError,
             UiTreePartial: state.UiTreePartial,
             DisturbanceLevel: disturbanceLevel,
-            BackgroundInput: backgroundInput);
+            BackgroundInput: backgroundInput,
+            ScreenChanged: screenChanged,
+            StepStatus: stepStatus,
+            StepDone: stepDone);
+    }
+
+    /// <summary>
+    /// Returns the previous snapshot when the observed rectangle still hashes to the delivered
+    /// signature. Cursor-relative frames are reused only while the pointer is still inside them.
+    /// </summary>
+    private ComputerUseObservation? TryReuseUnchanged(ComputerUseObserveTarget? target)
+    {
+        var delivered = _delivered;
+        var frame = _latestFrame;
+        if (delivered is null || frame is null || !ReferenceEquals(delivered.Frame, frame))
+        {
+            return null;
+        }
+
+        if (!ComputerUseFrameReuse.SameTarget(frame.ObserveTarget, frame.TargetWindowHandle, target))
+        {
+            return null;
+        }
+
+        if (frame.ObserveTarget is null)
+        {
+            ComputerUseDisplayState display;
+            try
+            {
+                display = captureService.ProbeAt(frame.Left, frame.Top);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+
+            if (!ComputerUseFrameFreshness.ContainsPoint(
+                    frame.Left,
+                    frame.Top,
+                    frame.Width,
+                    frame.Height,
+                    display.CursorX,
+                    display.CursorY))
+            {
+                return null;
+            }
+        }
+
+        if (!captureService.TryCaptureSignatureRect(
+                frame.Left,
+                frame.Top,
+                frame.Width,
+                frame.Height,
+                out var sampled)
+            || !ComputerUseFrameReuse.ShouldReuse(
+                frame.Signature,
+                sampled,
+                delivered.VerifiedAt,
+                DateTimeOffset.UtcNow))
+        {
+            return null;
+        }
+
+        delivered.VerifiedAt = DateTimeOffset.UtcNow;
+        return ObservationFromDelivered(
+            delivered,
+            appliedAction: null,
+            usedElementId: null,
+            resolvedX: null,
+            resolvedY: null,
+            resolvedVia: null,
+            disturbanceLevel: null,
+            backgroundInput: null,
+            screenChanged: false,
+            frameUnchanged: true,
+            stepStatus: null,
+            stepDone: null);
+    }
+
+    /// <summary>
+    /// Rebuilds an observation from the picture already delivered. No new file is written.
+    /// The screenshot is left off when <paramref name="frameUnchanged"/> is set, so the model is
+    /// not charged for the same image twice; the tree is kept so element ids survive history trimming.
+    /// </summary>
+    private ComputerUseObservation ObservationFromDelivered(
+        DeliveredFrame delivered,
+        string? appliedAction,
+        string? usedElementId,
+        int? resolvedX,
+        int? resolvedY,
+        string? resolvedVia,
+        string? disturbanceLevel,
+        bool? backgroundInput,
+        bool? screenChanged,
+        bool? frameUnchanged,
+        string? stepStatus,
+        bool? stepDone)
+    {
+        var frame = delivered.Frame;
+        return new ComputerUseObservation(
+            frame.FrameId,
+            frameUnchanged == true ? null : delivered.Screenshot,
+            frame.Left,
+            frame.Top,
+            frame.Width,
+            frame.Height,
+            frame.DpiScale,
+            frame.CursorX,
+            frame.CursorY,
+            frame.ForegroundWindowTitle,
+            frame.ForegroundProcessName,
+            delivered.UiTreeJson,
+            frame.ImageWidth,
+            frame.ImageHeight,
+            appliedAction,
+            usedElementId,
+            resolvedX,
+            resolvedY,
+            resolvedVia,
+            CoordinateSpace: frame.CoordinateSpace,
+            CaptureVia: delivered.CaptureVia,
+            UiTreeError: delivered.UiTreeError,
+            UiTreePartial: delivered.UiTreePartial,
+            DisturbanceLevel: disturbanceLevel,
+            BackgroundInput: backgroundInput,
+            ScreenChanged: screenChanged,
+            FrameUnchanged: frameUnchanged,
+            StepStatus: stepStatus,
+            StepDone: stepDone);
     }
 }

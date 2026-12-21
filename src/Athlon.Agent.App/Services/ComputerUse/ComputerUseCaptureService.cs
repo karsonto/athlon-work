@@ -342,6 +342,46 @@ public sealed class ComputerUseCaptureService(
     public static bool IsWindowMinimized(long handle) =>
         handle != 0 && IsWindow(new IntPtr(handle)) && IsIconic(new IntPtr(handle));
 
+    /// <summary>Reads the top-level window title for identity checks (self-chrome rejection).</summary>
+    public static bool TryGetWindowTitle(IntPtr window, out string title)
+    {
+        title = string.Empty;
+        if (window == IntPtr.Zero || !IsWindow(window))
+        {
+            return false;
+        }
+
+        var length = GetWindowTextLength(window);
+        if (length <= 0)
+        {
+            return false;
+        }
+
+        var buffer = new StringBuilder(length + 1);
+        if (GetWindowText(window, buffer, buffer.Capacity) <= 0)
+        {
+            return false;
+        }
+
+        title = buffer.ToString();
+        return !string.IsNullOrWhiteSpace(title);
+    }
+
+    /// <summary>Process name for the window's owning process, when the PID is still alive.</summary>
+    public static bool TryGetProcessName(IntPtr window, out string processName)
+    {
+        processName = string.Empty;
+        if (window == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        GetWindowThreadProcessId(window, out var processId);
+        var pid = unchecked((int)processId);
+        processName = ResolveProcessNameSafely(pid);
+        return !string.IsNullOrWhiteSpace(processName);
+    }
+
     /// <summary>
     /// Resolves a visible top-level window by title substring (optionally narrowed by process name).
     /// Targeting a window lets the agent work on a specific app without the user first bringing it
@@ -355,6 +395,21 @@ public sealed class ComputerUseCaptureService(
     {
         if (string.IsNullOrWhiteSpace(title))
         {
+            bounds = default;
+            handle = IntPtr.Zero;
+            return false;
+        }
+
+        // Noise titles (HintWnd, IME, …) are never the app the model meant — fall through to the
+        // process-sized search when a process name is available instead of Prefer-smallest tip HWND.
+        if (ComputerUseWindowNoise.IsNoiseTitle(title))
+        {
+            if (!string.IsNullOrWhiteSpace(processName)
+                && TryFindLargestWindowByProcess(processName!, out bounds, out handle))
+            {
+                return true;
+            }
+
             bounds = default;
             handle = IntPtr.Zero;
             return false;
@@ -384,7 +439,13 @@ public sealed class ComputerUseCaptureService(
                 return true;
             }
 
-            if (buffer.ToString().IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0)
+            var windowTitle = buffer.ToString();
+            if (ComputerUseWindowNoise.IsNoiseTitle(windowTitle))
+            {
+                return true;
+            }
+
+            if (windowTitle.IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0)
             {
                 return true;
             }
@@ -400,10 +461,81 @@ public sealed class ComputerUseCaptureService(
                 return true;
             }
 
-            // Prefer the smallest matching window: a title substring often also matches a
-            // taskbar/owned host window wrapping the real frame.
             var area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+            if (ComputerUseWindowNoise.IsTinyFrame(rect.Right - rect.Left, rect.Bottom - rect.Top))
+            {
+                return true;
+            }
+
+            // Prefer the smallest *useful* matching window: a title substring often also matches a
+            // taskbar/owned host window wrapping the real frame, but tip HWNDs are already excluded.
             if (area < bestArea)
+            {
+                bestArea = area;
+                bestBounds = new ComputerUseMonitorBounds(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                bestHandle = window;
+                found = true;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        bounds = bestBounds;
+        handle = bestHandle;
+        return found;
+    }
+
+    /// <summary>
+    /// Largest visible top-level window owned by <paramref name="processName"/>, skipping tip/IME
+    /// noise. Used when the model latched onto a junk title (HintWnd) but the real app is running.
+    /// </summary>
+    public static bool TryFindLargestWindowByProcess(
+        string processName,
+        out ComputerUseMonitorBounds bounds,
+        out IntPtr handle)
+    {
+        bounds = default;
+        handle = IntPtr.Zero;
+        if (string.IsNullOrWhiteSpace(processName))
+        {
+            return false;
+        }
+
+        var found = false;
+        var bestArea = 0L;
+        var bestBounds = default(ComputerUseMonitorBounds);
+        var bestHandle = IntPtr.Zero;
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window) || IsIconic(window))
+            {
+                return true;
+            }
+
+            if (!MatchesProcess(window, processName))
+            {
+                return true;
+            }
+
+            if (TryGetWindowTitle(window, out var title) && ComputerUseWindowNoise.IsNoiseTitle(title))
+            {
+                return true;
+            }
+
+            if (!TryGetWindowRect(window, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            {
+                return true;
+            }
+
+            var width = rect.Right - rect.Left;
+            var height = rect.Bottom - rect.Top;
+            if (ComputerUseWindowNoise.IsTinyFrame(width, height))
+            {
+                return true;
+            }
+
+            var area = (long)width * height;
+            if (area > bestArea)
             {
                 bestArea = area;
                 bestBounds = new ComputerUseMonitorBounds(rect.Left, rect.Top, rect.Right, rect.Bottom);
@@ -430,12 +562,171 @@ public sealed class ComputerUseCaptureService(
             }
 
             using var process = System.Diagnostics.Process.GetProcessById((int)processId);
-            return process.ProcessName.Contains(processName, StringComparison.OrdinalIgnoreCase);
+            return ComputerUseWindowQuery.MatchesProcessName(process.ProcessName, processName);
         }
         catch
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Finds a top-level window that matches title/process but is minimized or otherwise not a
+    /// capturable frame (tray / cloaked). Used after the visible search fails so the host can emit
+    /// <c>window_minimized</c> with a <c>show</c> hint instead of a dead-end miss list.
+    /// </summary>
+    public static bool TryFindNonCapturableMatchingWindow(
+        string? title,
+        string? processName,
+        out long hwnd,
+        out string matchedTitle,
+        out string matchedProcess,
+        out bool isMinimized)
+    {
+        hwnd = 0;
+        matchedTitle = string.Empty;
+        matchedProcess = string.Empty;
+        isMinimized = false;
+
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(processName))
+        {
+            return false;
+        }
+
+        var found = false;
+        var bestMinimized = false;
+        var bestHwnd = 0L;
+        var bestTitle = string.Empty;
+        var bestProcess = string.Empty;
+        // Prefer minimized (still "owned" by the user) over fully hidden; among equals prefer a
+        // titled match over process-only.
+        var bestScore = -1;
+
+        EnumWindows((window, _) =>
+        {
+            var iconic = IsIconic(window);
+            var visible = IsWindowVisible(window);
+            // Visible + not iconic is the capturable path; skip those here.
+            if (visible && !iconic)
+            {
+                return true;
+            }
+
+            var length = GetWindowTextLength(window);
+            string windowTitle;
+            if (length > 0)
+            {
+                var buffer = new StringBuilder(length + 1);
+                if (GetWindowText(window, buffer, buffer.Capacity) <= 0)
+                {
+                    return true;
+                }
+
+                windowTitle = buffer.ToString();
+            }
+            else
+            {
+                windowTitle = string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(windowTitle) && ComputerUseWindowNoise.IsNoiseTitle(windowTitle))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(processName) && !MatchesProcess(window, processName!))
+            {
+                return true;
+            }
+
+            var titleHits = !string.IsNullOrWhiteSpace(title)
+                && !string.IsNullOrWhiteSpace(windowTitle)
+                && windowTitle.IndexOf(title!, StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!string.IsNullOrWhiteSpace(title))
+            {
+                // Title asked: require a substring hit, or a blank-titled process match (tray hosts).
+                if (!titleHits
+                    && !(string.IsNullOrWhiteSpace(windowTitle) && !string.IsNullOrWhiteSpace(processName)))
+                {
+                    return true;
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(processName))
+            {
+                return true;
+            }
+
+            GetWindowThreadProcessId(window, out var processId);
+            var pid = unchecked((int)processId);
+            var process = ResolveProcessNameSafely(pid);
+            var score = (iconic ? 2 : 1)
+                + (!string.IsNullOrWhiteSpace(windowTitle) ? 2 : 0)
+                + (titleHits ? 2 : 0);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestHwnd = window.ToInt64();
+                bestTitle = windowTitle;
+                bestProcess = process;
+                bestMinimized = iconic;
+                found = true;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        if (!found)
+        {
+            return false;
+        }
+
+        hwnd = bestHwnd;
+        matchedTitle = bestTitle;
+        matchedProcess = bestProcess;
+        isMinimized = bestMinimized;
+        return true;
+    }
+
+    /// <summary>
+    /// Restores a minimized / tray-matched window so a subsequent visible search can capture it.
+    /// The caller already named this app as the observe target; leaving it iconic only produced
+    /// <c>window_not_found</c> miss lists of unrelated shells.
+    /// </summary>
+    public static bool TryRestoreMatchingWindow(string? title, string? processName, out long hwnd)
+    {
+        hwnd = 0;
+        if (!TryFindNonCapturableMatchingWindow(
+                title,
+                processName,
+                out hwnd,
+                out _,
+                out _,
+                out _))
+        {
+            return false;
+        }
+
+        return TryRestoreWindowHandle(hwnd);
+    }
+
+    /// <summary>SW_RESTORE on a known hwnd (no-op when the handle is gone).</summary>
+    public static bool TryRestoreWindowHandle(long hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return false;
+        }
+
+        var window = new IntPtr(hwnd);
+        if (!IsWindow(window))
+        {
+            return false;
+        }
+
+        // SW_RESTORE un-minimizes; SW_SHOWNOACTIVATE alone leaves iconic frames unrestored.
+        _ = ShowWindow(window, SwRestore);
+        return true;
     }
 
     /// <summary>One visible top-level window, as reported to a caller that failed to find its target.</summary>
@@ -563,16 +854,36 @@ public sealed class ComputerUseCaptureService(
 
     public ulong CaptureSignatureAt(int x, int y)
     {
+        var display = ResolveAt(x, y).State;
+        if (!TryCaptureSignatureRect(display.Left, display.Top, display.Width, display.Height, out var hash))
+        {
+            throw new InvalidOperationException("Unable to sample desktop pixels.");
+        }
+
+        return hash;
+    }
+
+    /// <summary>
+    /// Sparse hash of one rectangle. False when the rectangle is empty or the desktop DC cannot be
+    /// read, so a change-check can fall through to a full capture instead of failing the observe.
+    /// </summary>
+    public bool TryCaptureSignatureRect(int left, int top, int width, int height, out ulong signature)
+    {
         const int columns = 24;
         const int rows = 14;
         const ulong offset = 14695981039346656037;
         const ulong prime = 1099511628211;
 
-        var display = ResolveAt(x, y).State;
+        signature = 0;
+        if (width <= 1 || height <= 1)
+        {
+            return false;
+        }
+
         var screenDc = GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero)
         {
-            throw new InvalidOperationException("Unable to acquire the desktop device context.");
+            return false;
         }
 
         try
@@ -581,12 +892,10 @@ public sealed class ComputerUseCaptureService(
             var validSamples = 0;
             for (var row = 0; row < rows; row++)
             {
-                var sampleY = display.Top
-                    + Math.Clamp((row * display.Height + display.Height / 2) / rows, 0, display.Height - 1);
+                var sampleY = top + Math.Clamp((row * height + height / 2) / rows, 0, height - 1);
                 for (var column = 0; column < columns; column++)
                 {
-                    var sampleX = display.Left
-                        + Math.Clamp((column * display.Width + display.Width / 2) / columns, 0, display.Width - 1);
+                    var sampleX = left + Math.Clamp((column * width + width / 2) / columns, 0, width - 1);
                     var color = GetPixel(screenDc, sampleX, sampleY);
                     if (color == InvalidColor)
                     {
@@ -604,10 +913,11 @@ public sealed class ComputerUseCaptureService(
 
             if (validSamples == 0)
             {
-                throw new InvalidOperationException("Unable to sample desktop pixels.");
+                return false;
             }
 
-            return hash;
+            signature = hash;
+            return true;
         }
         finally
         {
@@ -741,6 +1051,12 @@ public sealed class ComputerUseCaptureService(
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr window);
+
+    private const int SwRestore = 9;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr window, int command);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextLength(IntPtr window);

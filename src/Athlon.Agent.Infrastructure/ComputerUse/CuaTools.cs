@@ -1,9 +1,12 @@
 using System.Buffers;
+using System.Diagnostics;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.ComputerUse;
 using Athlon.Agent.Core.Tools;
+using Athlon.Agent.CuaProtocol;
 
 namespace Athlon.Agent.Infrastructure.ComputerUse;
 
@@ -32,6 +35,7 @@ public sealed class CuaTool(
         "mouseDown", "mouseUp", "keyDown", "keyUp", "releaseInputs",
         "backgroundClick", "backgroundText",
         "show", "activate",
+        "launchApp",
         "runCode"
     ];
 
@@ -43,6 +47,8 @@ public sealed class CuaTool(
         "mouseDown", "mouseUp", "keyDown", "keyUp",
         "backgroundClick", "backgroundText",
         "show", "activate"
+        // launchApp resolves its own target then checks grants — it is not in this set because
+        // consent keys off appHandle/windowId, which do not exist until after the launch.
     };
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
@@ -70,6 +76,7 @@ public sealed class CuaTool(
             return new ToolDefinition(
                 "cua",
                 "Observe and operate desktop applications. Call cua_get_api_reference once for the method list. "
+                + "To open an app (Edge, Notepad, …) call launchApp — do not click the taskbar. "
                 + "Select an application with getApp, read its accessibility tree with getState, then act on that "
                 + "snapshot's element ids (invoke/setValue/click/typeText/pressKey/scroll/drag). Re-read getState "
                 + "after an action instead of reusing stale element ids.",
@@ -77,7 +84,8 @@ public sealed class CuaTool(
                     .Object(
                         "params",
                         "Method parameters: app, window, snapshot, elementId, x, y, toX/toY, text, key, modifiers, "
-                        + "mouseButton, clickCount, deltaLinesX, deltaLinesY, query, selector, maxElements, maxDepth.",
+                        + "mouseButton, clickCount, deltaLinesX, deltaLinesY, query, selector, name, path, "
+                        + "maxElements, maxDepth.",
                         ToolSchema.Object(additionalProperties: true).Build())
                     .Build(),
                 RequiresApproval: true,
@@ -154,6 +162,7 @@ public sealed class CuaTool(
             "getWindow" => await GetWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "activate" => await ActivateWindowAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "show" => await ShowNoActivateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
+            "launchApp" => await LaunchAppAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "backgroundClick" => await BackgroundClickAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "backgroundText" => await BackgroundTextAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
@@ -256,12 +265,30 @@ public sealed class CuaTool(
         await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
 
         var matches = session.Apps
-            .Where(app => MatchesWindowQuery(app.Title, app.ProcessName, query))
-            .Select(app => new { id = app.Id, displayName = app.Title, processName = app.ProcessName })
+            .Where(app =>
+                !ComputerUseSelfChrome.IsTarget(app.Title, app.ProcessName)
+                && ComputerUseWindowQuery.Matches(app.Title, app.ProcessName, query))
+            .Select(app => new
+            {
+                id = app.Id,
+                displayName = app.Title,
+                processName = app.ProcessName,
+                executablePath = app.ExecutablePath
+            })
             .ToArray();
 
         return ToolResult.Success("Applications found", JsonSerializer.Serialize(matches));
     }
+
+    private static ToolResult RejectSelfChrome() =>
+        ToolResult.Failure(
+            "Computer Use failed",
+            JsonSerializer.Serialize(new
+            {
+                code = ComputerUseErrorCodes.SelfChromeTargeted,
+                message = ComputerUseSelfChrome.RejectionMessage,
+                hint = ComputerUseSelfChrome.RejectionHint
+            }));
 
     private async Task<ToolResult> GetAppAsync(
         JsonElement? parameters,
@@ -274,14 +301,49 @@ public sealed class CuaTool(
             return ToolResult.Failure("Computer Use failed", MissingParameter("selector"));
         }
 
+        var processFilter = ParamString(parameters, "processName");
+
+        // getApp("Computer Use") / Athlon.Agent.App always looks like a win — then every getState
+        // aims at Athlon's own chrome. Refuse at selection so the mistake stays here.
+        if (ComputerUseSelfChrome.IsTarget(selector, processFilter))
+        {
+            return RejectSelfChrome();
+        }
+
+        // Session handles from listApps / a prior getApp: treat app-N as an id, not a title.
+        if (session.FindApp(selector) is { } byHandle)
+        {
+            if (ComputerUseSelfChrome.IsTarget(byHandle.Title, byHandle.ProcessName))
+            {
+                return RejectSelfChrome();
+            }
+
+            var handleWindow = session.GetOrAddWindow(byHandle);
+            return SelectedAppResult(byHandle, handleWindow);
+        }
+
         var refreshed = await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
         if (refreshed)
         {
+            // Handle may have been registered by the refresh (same id reused for the same target).
+            if (session.FindApp(selector) is { } afterRefresh)
+            {
+                if (ComputerUseSelfChrome.IsTarget(afterRefresh.Title, afterRefresh.ProcessName))
+                {
+                    return RejectSelfChrome();
+                }
+
+                return SelectedAppResult(afterRefresh, session.GetOrAddWindow(afterRefresh));
+            }
+
             var match = session.Apps.FirstOrDefault(app =>
-                MatchesWindowQuery(app.Title, app.ProcessName, selector));
+                !ComputerUseSelfChrome.IsTarget(app.Title, app.ProcessName)
+                && MatchesProcessFilter(app.ProcessName, processFilter)
+                && ComputerUseWindowQuery.Matches(app.Title, app.ProcessName, selector));
             if (match is null)
             {
                 var known = session.Apps
+                    .Where(app => !ComputerUseSelfChrome.IsTarget(app.Title, app.ProcessName))
                     .Select(app => app.Title)
                     .Where(title => !string.IsNullOrWhiteSpace(title))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -299,38 +361,39 @@ public sealed class CuaTool(
                     }));
             }
 
-            var matchedWindow = session.GetOrAddWindow(match);
-            return ToolResult.Success(
-                "Application selected",
-                JsonSerializer.Serialize(new
-                {
-                    appHandle = match.Id,
-                    displayName = match.Title,
-                    processName = match.ProcessName,
-                    windowId = matchedWindow.Id
-                }));
+            return SelectedAppResult(match, session.GetOrAddWindow(match));
         }
 
         // No helper: fall back to the logical handle so window-targeted observation still works when
         // the target is named exactly (the resolution then happens against the live desktop).
-        var processName = ParamString(parameters, "processName") ?? string.Empty;
+        var processName = processFilter ?? string.Empty;
+        if (ComputerUseSelfChrome.IsTarget(selector, processName))
+        {
+            return RejectSelfChrome();
+        }
+
         var monitor = ParamInt(parameters, "monitorIndex");
         var app = session.GetOrAddApp(selector.Trim(), processName, monitor);
         var window = session.GetOrAddWindow(app);
-        return ToolResult.Success(
+        return SelectedAppResult(app, window);
+    }
+
+    private static ToolResult SelectedAppResult(CuaAppHandle app, CuaWindowHandle window) =>
+        ToolResult.Success(
             "Application selected",
             JsonSerializer.Serialize(new
             {
                 appHandle = app.Id,
                 displayName = app.Title,
                 processName = app.ProcessName,
-                windowId = window.Id
+                windowId = window.Id,
+                hwnd = window.Hwnd == 0 ? null : (long?)window.Hwnd,
+                executablePath = app.ExecutablePath
             }));
-    }
 
-    private static bool MatchesWindowQuery(string? title, string? processName, string query) =>
-        (title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-        || (processName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+    private static bool MatchesProcessFilter(string? processName, string? processFilter) =>
+        string.IsNullOrWhiteSpace(processFilter)
+        || ComputerUseWindowQuery.MatchesProcessName(processName, processFilter);
 
     private static ToolResult ListWindows(JsonElement? parameters, CuaSessionHandles session)
     {
@@ -454,8 +517,9 @@ public sealed class CuaTool(
                     .ConfigureAwait(false);
                 if (outcome.Success)
                 {
-                    RegisterHelperWindows(outcome.PayloadJson, session);
-                    return ToolResult.Success("Windows", outcome.PayloadJson);
+                    var filtered = FilterSelectableWindowsPayload(outcome.PayloadJson);
+                    RegisterHelperWindows(filtered, session);
+                    return ToolResult.Success("Windows", filtered);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -496,12 +560,93 @@ public sealed class CuaTool(
                 return false;
             }
 
-            RegisterHelperWindows(outcome.PayloadJson, session);
+            RegisterHelperWindows(
+                FilterSelectableWindowsPayload(outcome.PayloadJson),
+                session);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Drops Athlon's Computer Use chrome and tip/IME noise (HintWnd, tiny frames, …) from a helper
+    /// <c>listWindows</c> payload so getApp/launchApp cannot latch onto a non-app HWND.
+    /// </summary>
+    private static string FilterSelectableWindowsPayload(string payloadJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            if (!document.RootElement.TryGetProperty("windows", out var windows)
+                || windows.ValueKind != JsonValueKind.Array)
+            {
+                return payloadJson;
+            }
+
+            var kept = new List<JsonElement>();
+            foreach (var window in windows.EnumerateArray())
+            {
+                if (window.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var title = ReadString(window, "title");
+                var processName = ReadString(window, "processName");
+                if (ComputerUseSelfChrome.IsTarget(title, processName))
+                {
+                    continue;
+                }
+
+                var width = (int)ReadInt64(window, "width");
+                var height = (int)ReadInt64(window, "height");
+                if (ComputerUseWindowNoise.ShouldHideFromSelection(title, width, height))
+                {
+                    continue;
+                }
+
+                kept.Add(window.Clone());
+            }
+
+            if (kept.Count == windows.GetArrayLength())
+            {
+                return payloadJson;
+            }
+
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                writer.WriteStartObject();
+                foreach (var property in document.RootElement.EnumerateObject())
+                {
+                    if (property.NameEquals("windows"))
+                    {
+                        writer.WritePropertyName(property.Name);
+                        writer.WriteStartArray();
+                        foreach (var window in kept)
+                        {
+                            window.WriteTo(writer);
+                        }
+
+                        writer.WriteEndArray();
+                    }
+                    else
+                    {
+                        property.WriteTo(writer);
+                    }
+                }
+
+                writer.WriteEndObject();
+            }
+
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        catch (JsonException)
+        {
+            return payloadJson;
         }
     }
 
@@ -533,9 +678,23 @@ public sealed class CuaTool(
                     continue;
                 }
 
+                var title = ReadString(window, "title") ?? string.Empty;
+                var processName = ReadString(window, "processName") ?? string.Empty;
+                if (ComputerUseSelfChrome.IsTarget(title, processName))
+                {
+                    continue;
+                }
+
+                var width = (int)ReadInt64(window, "width");
+                var height = (int)ReadInt64(window, "height");
+                if (ComputerUseWindowNoise.ShouldHideFromSelection(title, width, height))
+                {
+                    continue;
+                }
+
                 var app = session.GetOrAddApp(
-                    ReadString(window, "title") ?? string.Empty,
-                    ReadString(window, "processName") ?? string.Empty,
+                    title,
+                    processName,
                     monitorIndex: null,
                     executablePath: ReadString(window, "executablePath"));
                 session.GetOrAddWindow(app, hwnd, (int)ReadInt64(window, "processId"));
@@ -593,6 +752,422 @@ public sealed class CuaTool(
             : 0;
 
     /// <summary>
+    /// Starts an application by name or path without SendInput.
+    ///
+    /// Computer Use exclusive mode has no shell tool, and system pointer input is blocked by
+    /// default — so "打开 Edge" cannot mean clicking the taskbar. Launching the executable is the
+    /// Level-4 way to open an app. If it is already running, the existing window is selected and
+    /// left in the background (no activate).
+    /// </summary>
+    private async Task<ToolResult> LaunchAppAsync(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        CancellationToken cancellationToken)
+    {
+        var request = ParamString(parameters, "name")
+            ?? ParamString(parameters, "app")
+            ?? ParamString(parameters, "selector")
+            ?? ParamString(parameters, "path")
+            ?? ParamString(parameters, "query");
+        if (string.IsNullOrWhiteSpace(request))
+        {
+            return ToolResult.Failure("Computer Use failed", MissingParameter("name"));
+        }
+
+        if (!ComputerUseLaunchTargets.TryResolve(
+                request,
+                out var fileName,
+                out var arguments,
+                out var processHint,
+                out var forceNewWindow))
+        {
+            return ToolResult.Failure(
+                "Computer Use failed",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.launch_unresolved",
+                    message = $"Could not resolve `{request}` to an executable.",
+                    hint = "Pass a known app name (edge, chrome, notepad, …), a process name on PATH, "
+                        + "or a full path to an .exe."
+                }));
+        }
+
+        var grantKey = fileName;
+        var decision = await grants.DecideAsync(grantKey, cancellationToken).ConfigureAwait(false);
+        if (decision == CuaGrantDecision.Denied)
+        {
+            return ToolResult.Failure(
+                "Computer Use blocked",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.app_denied",
+                    message = $"Application `{request}` is refused for computer use.",
+                    hint = "Ask the user to re-enable it from Settings → Computer Use grants, then launch again."
+                }));
+        }
+
+        await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
+        // Only reuse a real top-level window of the main process (msedge), never msedgewebview2.
+        if (FindLaunchedPair(session, processHint) is { } already)
+        {
+            var observedAlready = await TryObserveLaunchedAsync(
+                    session,
+                    already.App,
+                    already.Window,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            host.KeepAgentInForeground();
+            return LaunchSuccess(
+                launched: false,
+                alreadyRunning: true,
+                already.App,
+                already.Window,
+                observedAlready.SnapshotId,
+                observedAlready.Observed);
+        }
+
+        // Remember who had focus so Edge/Chrome can be pushed back after ShellExecute steals it.
+        var previousForeground = await TryReadForegroundHwndAsync(cancellationToken).ConfigureAwait(false);
+
+        if (await TryStartProcessAsync(fileName, arguments, cancellationToken).ConfigureAwait(false) is { } startFailure)
+        {
+            return startFailure;
+        }
+
+        // Chromium can take a few seconds after --new-window before the frame is enumerable.
+        var appeared = await WaitForLaunchedPairAsync(session, processHint, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Startup-boost Edge often swallows a bare start; one more --new-window usually forces a frame.
+        if (appeared is null && forceNewWindow)
+        {
+            var retryArgs = string.IsNullOrWhiteSpace(arguments)
+                ? ComputerUseLaunchTargets.ChromiumNewWindowArgs
+                : arguments;
+            if (await TryStartProcessAsync(fileName, retryArgs, cancellationToken).ConfigureAwait(false) is { } retryFailure)
+            {
+                return retryFailure;
+            }
+
+            appeared = await WaitForLaunchedPairAsync(session, processHint, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (appeared is null)
+        {
+            var pending = session.GetOrAddApp(request.Trim(), processHint, monitorIndex: null);
+            var pendingWindow = session.GetOrAddWindow(pending);
+            return ToolResult.Failure(
+                "Computer Use failed",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.launch_no_window",
+                    message = $"Started `{fileName}` but no visible `{processHint}` browser window appeared. "
+                        + "Background msedge/msedgewebview2 processes do not count.",
+                    hint = "Retry launchApp once. If it still fails, open Edge once from the taskbar so "
+                        + "Windows finishes first-run, then ask again.",
+                    processName = processHint,
+                    appHandle = pending.Id,
+                    windowId = pendingWindow.Id
+                }));
+        }
+
+        // Put the user's previous window back on top so the browser stays in the background.
+        if (previousForeground is > 0
+            && previousForeground != appeared.Window.Hwnd)
+        {
+            await TryRestoreForegroundAsync(previousForeground.Value, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var observed = await TryObserveLaunchedAsync(
+                session,
+                appeared.App,
+                appeared.Window,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        // Observe may leave Edge in front; always put 灵枢 back after launch capture.
+        host.KeepAgentInForeground();
+
+        return LaunchSuccess(
+            launched: true,
+            alreadyRunning: false,
+            appeared.App,
+            appeared.Window,
+            observed.SnapshotId,
+            observed.Observed);
+    }
+
+    /// <summary>App + native window found after launch / refresh — avoids nullable ValueTuple .App/.Window.</summary>
+    private sealed record LaunchedPair(CuaAppHandle App, CuaWindowHandle Window);
+
+    /// <summary>Result of the post-launch monitor capture.</summary>
+    private readonly record struct LaunchObserveResult(bool Observed, string? SnapshotId);
+
+    private static ToolResult LaunchSuccess(
+        bool launched,
+        bool alreadyRunning,
+        CuaAppHandle app,
+        CuaWindowHandle window,
+        string? snapshotId,
+        bool observed) =>
+        ToolResult.Success(
+            launched ? "Application launched" : "Application already running",
+            JsonSerializer.Serialize(new
+            {
+                launched,
+                alreadyRunning,
+                windowVisible = true,
+                observed,
+                snapshotId,
+                appHandle = app.Id,
+                displayName = app.Title,
+                processName = app.ProcessName,
+                windowId = window.Id,
+                hwnd = window.Hwnd,
+                hint = observed
+                    ? "Monitor shows this window. Prefer invoke/setValue/background*; do not activate browsers."
+                    : "Window is ready but the first capture failed. Call getState with this hwnd/appHandle; do not activate."
+            }));
+
+    private async Task<long?> TryReadForegroundHwndAsync(CancellationToken cancellationToken)
+    {
+        if (helper is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var outcome = await helper
+                .CallAsync(
+                    CuaHelperMethods.ForegroundWindowIdentity,
+                    new { },
+                    TimeSpan.FromSeconds(5),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (!outcome.Success)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(outcome.PayloadJson);
+            var handle = ReadInt64(document.RootElement, "handle");
+            return handle == 0 ? null : handle;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private async Task TryRestoreForegroundAsync(long hwnd, CancellationToken cancellationToken)
+    {
+        if (helper is null || hwnd == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await helper
+                .CallAsync(
+                    CuaHelperMethods.ActivateWindow,
+                    new { hwnd },
+                    TimeSpan.FromSeconds(5),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Best-effort: a refused restore must not fail the launch.
+        }
+    }
+
+    /// <summary>
+    /// Captures the launched window by hwnd so the floating monitor updates immediately — launch
+    /// alone never published a frame, which left the preview black while Edge sat in front.
+    /// </summary>
+    private async Task<LaunchObserveResult> TryObserveLaunchedAsync(
+        CuaSessionHandles session,
+        CuaAppHandle app,
+        CuaWindowHandle window,
+        CancellationToken cancellationToken)
+    {
+        var processName = string.IsNullOrWhiteSpace(window.ProcessName)
+            ? app.ProcessName
+            : window.ProcessName;
+
+        // Edge often exposes a transient hwnd (0-size / destroyed splash) for a few hundred ms after
+        // --new-window. Retry, then observe by process name alone so the monitor still gets a frame.
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            if (attempt > 0)
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+                await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
+                if (FindLaunchedPair(session, processName) is { } refreshed)
+                {
+                    app = refreshed.App;
+                    window = refreshed.Window;
+                }
+            }
+
+            try
+            {
+                var useHwnd = window.Hwnd != 0 && attempt < 4;
+                var observation = await host.ObserveAsync(
+                        new ComputerUseObserveRequest(
+                            IncludeUiTree: false,
+                            WindowTitle: ComputerUseWindowNoise.IsNoiseTitle(window.Title)
+                                ? null
+                                : window.Title,
+                            WindowProcessName: string.IsNullOrWhiteSpace(processName)
+                                ? null
+                                : processName,
+                            WindowHandle: useHwnd ? window.Hwnd : null),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                var snapshot = session.SetSnapshot(
+                    app.Id,
+                    window.Id,
+                    observation.FrameId,
+                    observation.ForegroundWindowTitle,
+                    observation.ForegroundProcessName,
+                    new CuaFrameGeometry(
+                        observation.Left,
+                        observation.Top,
+                        observation.Width,
+                        observation.Height,
+                        observation.ImageWidth,
+                        observation.ImageHeight,
+                        observation.DpiScale));
+                return new LaunchObserveResult(true, snapshot.Id);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Retry until the process-only attempts are exhausted.
+            }
+        }
+
+        return new LaunchObserveResult(false, null);
+    }
+
+    private static async Task<ToolResult?> TryStartProcessAsync(
+        string fileName,
+        string? arguments,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = fileName,
+                UseShellExecute = true
+            };
+            if (!string.IsNullOrWhiteSpace(arguments))
+            {
+                startInfo.Arguments = arguments;
+            }
+
+            using var started = Process.Start(startInfo);
+            if (started is null)
+            {
+                return ToolResult.Failure(
+                    "Computer Use failed",
+                    JsonSerializer.Serialize(new
+                    {
+                        code = "cua.launch_failed",
+                        message = $"Windows refused to start `{fileName}`.",
+                        hint = "Check that the app is installed, or pass the full path to its .exe."
+                    }));
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ToolResult.Failure(
+                "Computer Use failed",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.launch_failed",
+                    message = $"Could not start `{fileName}`: {ex.Message}",
+                    hint = "Pass the full path to the executable if the name is not on PATH."
+                }));
+        }
+    }
+
+    private async Task<LaunchedPair?> WaitForLaunchedPairAsync(
+        CuaSessionHandles session,
+        string processHint,
+        CancellationToken cancellationToken)
+    {
+        // Edge cold-start + DWM enumeration often needs >2s; keep this bounded.
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+            await RefreshWindowsAsync(session, cancellationToken).ConfigureAwait(false);
+            if (FindLaunchedPair(session, processHint) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Picks a real top-level window for a launch target (with a native hwnd).
+    ///
+    /// Chromium aliases still require the main browser process so <c>msedgewebview2</c> is never
+    /// treated as Edge. Other apps (Steam, Firefox, …) may match a titled helper such as
+    /// <c>steamwebhelper</c> — otherwise launchApp restarts an already-running Steam and fails on
+    /// a wrong Program Files path.
+    /// </summary>
+    private static LaunchedPair? FindLaunchedPair(
+        CuaSessionHandles session,
+        string processHint)
+    {
+        CuaWindowHandle? best = null;
+        foreach (var window in session.Windows)
+        {
+            if (window.Hwnd == 0
+                || ComputerUseWindowNoise.IsNoiseTitle(window.Title)
+                || ComputerUseSelfChrome.IsTarget(window.Title, window.ProcessName)
+                || !MatchesLaunchedWindow(window, processHint))
+            {
+                continue;
+            }
+
+            // Prefer a titled browser frame over an empty/about:blank-only ghost when both exist.
+            if (best is null
+                || window.Title.Length > best.Title.Length
+                || (window.Title.Length == best.Title.Length && window.Hwnd > best.Hwnd))
+            {
+                best = window;
+            }
+        }
+
+        if (best is null)
+        {
+            return null;
+        }
+
+        var app = session.FindApp(best.AppId)
+            ?? session.GetOrAddApp(best.Title, best.ProcessName, monitorIndex: null);
+        return new LaunchedPair(app, best);
+    }
+
+    private static bool MatchesLaunchedWindow(CuaWindowHandle window, string processHint) =>
+        ComputerUseLaunchTargets.IsMainProcess(window.ProcessName, processHint)
+        || (!ComputerUseLaunchTargets.RequiresMainProcessMatch(processHint)
+            && ComputerUseWindowQuery.Matches(window.Title, window.ProcessName, processHint));
+
+    /// <summary>
     /// Brings one window to the foreground. The native handle comes from <c>listWindows</c>, but the
     /// caller may also name the window by its session handle: handle ids stay session-local, so the
     /// translation to an hwnd has to happen here, against the table the helper filled in.
@@ -622,6 +1197,26 @@ public sealed class CuaTool(
                     code = "cua.missing_hwnd",
                     message = "activate needs a target window: pass the windowId from listWindows, or its hwnd.",
                     hint = "Call cua with method=listWindows (includeMinimized: true also lists tray windows), then activate the returned windowId."
+                }));
+        }
+
+        // Edge/Chrome ignore most posted clicks; the previous recovery was activate + SendInput,
+        // which put the browser on top of the user's work. Keep browsers behind: use show only when
+        // minimized, otherwise stay on invoke / background* / setValue.
+        var processName = ResolveProcessNameForHwnd(parameters, session, hwnd);
+        if (ComputerUseBackgroundApps.PreferStayBackground(processName))
+        {
+            return ToolResult.Failure(
+                "Computer Use failed",
+                JsonSerializer.Serialize(new
+                {
+                    code = "cua.activate_discouraged",
+                    message = $"Refusing to activate '{processName}' so it stays in the background.",
+                    hint = "If the window is minimized, call show (raises without focus). Otherwise use "
+                        + "invoke/setValue on an elementId, or backgroundClick/backgroundText. Do not "
+                        + "activate browsers by default.",
+                    hwnd,
+                    processName
                 }));
         }
 
@@ -684,6 +1279,24 @@ public sealed class CuaTool(
     /// <summary>Translates a session window handle into its native handle; 0 when it has none yet.</summary>
     private static long ResolveWindowHwnd(JsonElement? parameters, CuaSessionHandles session) =>
         ResolveWindow(parameters, session)?.Hwnd ?? 0;
+
+    private static string? ResolveProcessNameForHwnd(
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        long hwnd)
+    {
+        if (FindWindowByHwnd(session, hwnd) is { ProcessName: { Length: > 0 } fromHwnd })
+        {
+            return fromHwnd;
+        }
+
+        if (ResolveWindow(parameters, session) is { ProcessName: { Length: > 0 } fromWindow })
+        {
+            return fromWindow;
+        }
+
+        return ResolveApp(parameters, session)?.ProcessName;
+    }
 
     /// <summary>
     /// Raises a window above its peers without taking focus — dsh's "show, do not activate".
@@ -996,7 +1609,8 @@ public sealed class CuaTool(
             Text: ParamString(parameters, "text") ?? ParamString(parameters, "value"),
             ImageX: imageX,
             ImageY: imageY,
-            ForceSystemInput: forceSystemInput);
+            ForceSystemInput: forceSystemInput,
+            ConfirmRisk: GetBool(parameters, "confirmRisk"));
 
         // A stale frame is not a user error the model can reason about: by the time it reads the
         // message and re-observes, its coordinates describe a desktop that has already moved on.
@@ -1152,7 +1766,8 @@ public sealed class CuaTool(
                 ParamString(parameters, "elementId"),
                 Text: null,
                 Key: expression,
-                ForceSystemInput: forceSystemInput),
+                ForceSystemInput: forceSystemInput,
+                ConfirmRisk: GetBool(parameters, "confirmRisk")),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1196,7 +1811,8 @@ public sealed class CuaTool(
                 ParamString(parameters, "elementId"),
                 Text: null,
                 Key: expression,
-                ForceSystemInput: forceSystemInput),
+                ForceSystemInput: forceSystemInput,
+                ConfirmRisk: GetBool(parameters, "confirmRisk")),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1247,7 +1863,8 @@ public sealed class CuaTool(
                 ScrollDelta: deltaLines * 120,
                 ImageX: imageX,
                 ImageY: imageY,
-                ForceSystemInput: forceSystemInput),
+                ForceSystemInput: forceSystemInput,
+                ConfirmRisk: GetBool(parameters, "confirmRisk")),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1280,7 +1897,8 @@ public sealed class CuaTool(
             ImageY: imageY,
             EndImageX: ParamInt(parameters, "toX"),
             EndImageY: ParamInt(parameters, "toY"),
-            ForceSystemInput: forceSystemInput);
+            ForceSystemInput: forceSystemInput,
+            ConfirmRisk: GetBool(parameters, "confirmRisk"));
         var observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1755,10 +2373,11 @@ public sealed class CuaTool(
                 "listApps reports applications selected in this session; getApp resolves against the live window list.",
                 "runCode batches several cua steps into one call; each step still needs app consent.",
                 "show raises without focus; activate takes the foreground — prefer show/background*/invoke first.",
+                "launchApp starts an executable by name/path without SendInput — use it to open Edge instead of clicking the taskbar.",
                 backgroundInput
                     ? "backgroundInput is available: posted window messages do not move the system pointer."
                     : "backgroundInput is unavailable without Athlon.Agent.CuaHelper; window-targeted clicks will refuse rather than silently use SendInput.",
-                "Not in this build: launchApp, mouseMove, toggleMouse, paste, sendKeyEvent."
+                "Not in this build: mouseMove, toggleMouse, paste, sendKeyEvent."
             }
         });
     }
@@ -1797,6 +2416,9 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           getWindow({ window })                              -> { windowId, title }
           activate({ window? | hwnd? })                      -> brings that window to the foreground
           show({ window? | hwnd? })                          -> raises it WITHOUT taking focus
+          launchApp({ name | path })                         -> starts an app (edge, chrome, notepad, full .exe path)
+                                                                without SendInput; reuses an existing window
+                                                                when already running (no activate)
           backgroundClick({ window? | hwnd?, x, y })         -> posts a click; foreground untouched
           backgroundText({ window? | hwnd?, text })          -> posts characters; foreground untouched
             backgroundClick x/y are desktop pixels, not screenshot pixels.
@@ -1835,8 +2457,27 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
             or key. Application approvals are KEPT — the same app is not asked about again. Use it
             when stale handles are confusing a task, or after a run failed part-way.
 
+        Signals the host decides (do not re-judge these yourself)
+          screen_changed / step_status=settled   the attached picture is already the new desktop.
+                                                 Do not call getState only to refresh it. Call getState
+                                                 when you need new element ids.
+          step_status=unchanged / screen_changed=false
+                                                 the action did not move the target. Do not call getState.
+                                                 Pick a different control, or stop.
+          step_done=true                         a value write was read back. Do not re-observe to check
+                                                 that the text landed.
+          frame_unchanged=true                   getState repeated the previous snapshot. The picture is
+                                                 omitted on purpose. Do not describe it again.
+          confirmation_required                  send, delete, purchase, or a password field. Call the
+                                                 same method again with confirmRisk:true. That asks the
+                                                 user. An application grant does not cover it. Do not
+                                                 set confirmRisk before this refusal.
+          stale_target                           the control's role, label or bounds moved. getState,
+                                                 then use the new element id.
+
         Rules
-          - Element ids belong to one snapshot. Re-read getState after an action instead of reusing them.
+          - Element ids belong to one snapshot. After step_status=settled, call getState before
+            using element ids. After step_status=unchanged, do not retry that same action.
           - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
           - Prefer elementId over pixels when the target exists in the tree.
           - Use runCode when a task needs several steps in a row; it saves a round trip each.
@@ -1851,13 +2492,16 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
                               or the real pointer. DEFAULT: every action starts here.
           3  show             raises a minimized window without focusing it.
           2  activate         takes the foreground; the user loses their current window.
-          1  system_input     drives the real mouse/keyboard queue. Disabled unless the user turns it
-                              on, in which case `useSystemInput: true` appears as a parameter.
-          Escalate only when the lower level was refused, and never repeat the same call that failed.
-          Do not call activate by default. Prefer invoke/setValue over click/typeText when the tree
-          exposes the control. Prefer show over activate for minimized windows.
+          1  system_input     drives the real mouse/keyboard queue. When settings allow it,
+                              `useSystemInput: true` is advertised; the host also auto-escalates once
+                              if a posted click leaves the frame unchanged (Steam / CEF / games).
+          Escalate when the lower level was refused or step_status=unchanged on a canvas/game UI.
+          Prefer invoke/setValue over click/typeText when the tree exposes the control. Prefer show
+          over activate for minimized windows. For Steam/games expect empty trees — use pixels +
+          system input rather than giving up after one soft click.
 
-          - Not available in this build: launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
+          - To open an application, call launchApp — do not click the taskbar.
+          - Not available in this build: mouseMove, toggleMouse, paste, sendKeyEvent.
           - Approvals are per application (executable path when known, otherwise process name), not
             per session. cua_reset clears handles only; grants remain.
         """;
@@ -2033,6 +2677,26 @@ public static class ComputerUseToolHelper
             if (observation.BackgroundInput is { } background)
             {
                 writer.WriteBoolean("background_input", background);
+            }
+
+            if (observation.ScreenChanged is { } screenChanged)
+            {
+                writer.WriteBoolean("screen_changed", screenChanged);
+            }
+
+            if (observation.FrameUnchanged is { } frameUnchanged)
+            {
+                writer.WriteBoolean("frame_unchanged", frameUnchanged);
+            }
+
+            if (!string.IsNullOrWhiteSpace(observation.StepStatus))
+            {
+                writer.WriteString("step_status", observation.StepStatus);
+            }
+
+            if (observation.StepDone is { } stepDone)
+            {
+                writer.WriteBoolean("step_done", stepDone);
             }
 
             writer.WritePropertyName("ui_tree");

@@ -78,6 +78,14 @@ public sealed class ComputerUseSettings
 
     // ---- Overlay handling (latency) ---------------------------------------
 
+    /// <summary>
+    /// When true, hide the floating Computer Use monitor around capture and input. Default
+    /// <c>false</c>: window-targeted Graphics Capture never includes that preview, and Hide/Show
+    /// looked like the monitor was closing. Turn on only when using cursor-monitor BitBlt and the
+    /// preview contaminates the frame the model reasons from.
+    /// </summary>
+    public bool HideMonitorDuringCapture { get; set; }
+
     /// <summary>Wait after hiding the Computer Use overlay before capturing or acting.</summary>
     public int OverlayHideDelayMs { get; set; } = 80;
 
@@ -141,7 +149,15 @@ public sealed class ComputerUseSettings
     public bool PreferBackgroundInput { get; set; } = true;
 
     /// <summary>
-    /// Whether the system mouse and keyboard queue is off limits. Default <c>true</c>.
+    /// After Computer Use observes or acts on another app (Edge, …), force the Athlon main window
+    /// back to the foreground. Default <c>true</c>: ShellExecute / first paint otherwise leaves the
+    /// target covering 灵枢 even though window-targeted capture does not need it in front.
+    /// </summary>
+    public bool KeepAgentInForeground { get; set; } = true;
+
+    /// <summary>
+    /// Whether the system mouse and keyboard queue is off limits. Default <c>false</c> so Computer
+    /// Use can drive the whole desktop (games, CEF shells, apps that ignore PostMessage).
     ///
     /// <para>
     /// This is Level 1 in <see cref="ComputerUseDisturbanceLevel"/>: it moves the real pointer and
@@ -151,11 +167,19 @@ public sealed class ComputerUseSettings
     /// confused retry.
     /// </para>
     /// <para>
-    /// Turning it on does not enable system input by itself: callers must still ask for it per call,
-    /// so the default stays window-targeted even after the switch is flipped.
+    /// Turning the block off does not force system input on every call: actions still start
+    /// window-targeted / background, and escalate (see <see cref="AutoEscalateUnchangedBackground"/>)
+    /// only when the soft channel fails or leaves the frame unchanged.
     /// </para>
     /// </summary>
-    public bool BlockSystemInput { get; set; } = true;
+    public bool BlockSystemInput { get; set; }
+
+    /// <summary>
+    /// When a posted background action claims success but the target pixels did not move (CEF,
+    /// Steam, many games), automatically retry once with real system input after activating the
+    /// target window. Default <c>true</c>. Has no effect while <see cref="BlockSystemInput"/> is on.
+    /// </summary>
+    public bool AutoEscalateUnchangedBackground { get; set; } = true;
 
     // ---- Pointer input (latency) ------------------------------------------
 

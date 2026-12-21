@@ -77,9 +77,12 @@ public sealed class ComputerUseDisturbanceTests
     }
 
     [Fact]
-    public void BlockSystemInput_DefaultsToTrue()
+    public void BlockSystemInput_DefaultsToFalse_ForFullDesktopControl()
     {
-        Assert.True(new ComputerUseSettings().BlockSystemInput);
+        // Full desktop control (Steam / CEF / games) needs Level 1 available by default; users who
+        // want the old lockdown turn BlockSystemInput back on in settings.
+        Assert.False(new ComputerUseSettings().BlockSystemInput);
+        Assert.True(new ComputerUseSettings().AutoEscalateUnchangedBackground);
     }
 
     [Fact]

@@ -433,6 +433,16 @@ public sealed class FilesChangedBubbleTests
     }
 
     [Fact]
+    public void TurnActivityClassifier_folds_computer_use_tools()
+    {
+        // cua used to keep a full tool card per step; it now folds like other tools.
+        Assert.True(TurnActivityClassifier.IsActivityTool("cua"));
+        Assert.True(TurnActivityClassifier.IsActivityTool("cua_get_api_reference"));
+        Assert.True(TurnActivityClassifier.IsActivityTool("cua_reset"));
+        Assert.False(TurnActivityClassifier.IsActivityTool("browser_screenshot"));
+    }
+
+    [Fact]
     public void TurnActivitySummaryBuilder_folds_execute_command_with_status()
     {
         Assert.True(TurnActivityClassifier.IsActivityTool("execute_command"));

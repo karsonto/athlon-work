@@ -119,6 +119,27 @@ public sealed class HelperComputerUseUiBackend(CuaHelperClient client, TimeSpan?
         return true;
     }
 
+    public bool TryDescribeElement(string token, string elementId, out ComputerUseElementIdentity identity)
+    {
+        identity = default;
+        using var document = Call(CuaHelperMethods.ElementIdentity, new { token, elementId });
+        var root = document.RootElement;
+        if (!GetBool(root, "found"))
+        {
+            return false;
+        }
+
+        identity = new ComputerUseElementIdentity(
+            GetString(root, "role"),
+            GetString(root, "name"),
+            GetInt(root, "x"),
+            GetInt(root, "y"),
+            GetInt(root, "width"),
+            GetInt(root, "height"),
+            GetBool(root, "hasBounds"));
+        return true;
+    }
+
     public bool MatchesCurrentDesktop(string? token, string? elementId, string? name)
     {
         using var document = Call(CuaHelperMethods.MatchesCurrentDesktop, new { token, elementId, name });

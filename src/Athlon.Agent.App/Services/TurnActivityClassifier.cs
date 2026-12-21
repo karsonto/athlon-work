@@ -5,16 +5,16 @@ using Athlon.Agent.Core.Streaming;
 namespace Athlon.Agent.App.Services;
 
 /// <summary>
-/// Classifies tools that fold into the single per-turn activity summary.
-/// Computer Use and browser_screenshot keep full tool cards (screenshots); everything else folds.
+/// Classifies tools that fold into the single per-turn activity summary ("N tools used").
+///
+/// <c>cua</c> / <c>cua_*</c> fold like other tools so Computer Use does not spam one full tool card
+/// per step. Screenshots still land in the Computer Use monitor. <c>browser_screenshot</c> keeps a
+/// full card because its image is the primary result in the transcript.
 /// </summary>
 internal static class TurnActivityClassifier
 {
     private static readonly HashSet<string> KeepAsToolCard = new(StringComparer.Ordinal)
     {
-        "cua",
-        "cua",
-        "cua",
         "browser_screenshot"
     };
 

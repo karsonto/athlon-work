@@ -26,6 +26,14 @@ public sealed partial class ComputerUseAutomationHost(
         Math.Max(1, settings.ComputerUse.UiaMaxConcurrentCalls),
         Math.Max(1, settings.ComputerUse.UiaMaxConcurrentCalls));
     private FrameState? _latestFrame;
+
+    /// <summary>
+    /// The last picture actually handed to the model, kept so an unchanged desktop can be returned
+    /// without encoding another JPEG. Distinct from <see cref="_latestFrame"/>, which is cleared
+    /// when an action burns the coordinate frame but the pixels may still be the ones just shown.
+    /// </summary>
+    private DeliveredFrame? _delivered;
+
     private CancellationTokenSource _abortCts = new();
 
     /// <inheritdoc />
@@ -61,6 +69,25 @@ public sealed partial class ComputerUseAutomationHost(
         }
 
         _latestFrame = null;
+        _delivered = null;
+    }
+
+    /// <inheritdoc />
+    public void KeepAgentInForeground()
+    {
+        if (!_settings.KeepAgentInForeground)
+        {
+            return;
+        }
+
+        try
+        {
+            ComputerUseAgentForeground.BringMainWindowToFront();
+        }
+        catch (Exception)
+        {
+            // Best-effort: never fail a CU step because z-order restore refused.
+        }
     }
 
     private CancellationTokenSource LinkWithAbort(CancellationToken cancellationToken) =>
@@ -104,6 +131,9 @@ public sealed partial class ComputerUseAutomationHost(
         }
         finally
         {
+            // Edge/Chrome steal focus on launch and sometimes on first paint; put 灵枢 back so the
+            // user keeps chatting while CU works on a background window frame.
+            KeepAgentInForeground();
             _operationGate.Release();
         }
     }
@@ -156,7 +186,29 @@ public sealed partial class ComputerUseAutomationHost(
         bool HasScreenshot = true,
         // Handle ResolveDesktopCapture picked for this observation. Posted Level-4 input uses this
         // exclusively; ForegroundWindowHandle is only for cursor-monitor freshness gates.
-        nint TargetWindowHandle = 0);
+        nint TargetWindowHandle = 0,
+        IReadOnlyDictionary<string, ComputerUseElementIdentity>? Elements = null,
+        ulong? Signature = null);
+
+    /// <summary>Picture and tree last returned to the model, plus when their pixels were last checked.</summary>
+    private sealed class DeliveredFrame
+    {
+        public required FrameState Frame { get; init; }
+
+        public ImageAttachment? Screenshot { get; init; }
+
+        public string UiTreeJson { get; init; } = "[]";
+
+        public ulong Signature { get; init; }
+
+        public DateTimeOffset VerifiedAt { get; set; }
+
+        public string? UiTreeError { get; init; }
+
+        public bool UiTreePartial { get; init; }
+
+        public string? CaptureVia { get; init; }
+    }
 
     private sealed record ClickPoint(int X, int Y);
 

@@ -79,6 +79,15 @@ public interface IComputerUseUiBackend
         out int height);
 
     /// <summary>
+    /// Live role, accessible name and bounds of one element. The name is not the control's value.
+    /// Returns false when the token expired or the element is gone.
+    /// </summary>
+    bool TryDescribeElement(
+        string token,
+        string elementId,
+        out ComputerUseElementIdentity identity);
+
+    /// <summary>
     /// True when <paramref name="elementId"/> is still on the desktop, or when
     /// <paramref name="name"/> matches some visible control. Used by the wait conditions, which
     /// deliberately work without a live frame.
