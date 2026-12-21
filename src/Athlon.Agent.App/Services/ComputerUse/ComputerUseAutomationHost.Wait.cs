@@ -13,7 +13,9 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseWaitRequest request,
         CancellationToken cancellationToken = default)
     {
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = LinkWithAbort(cancellationToken);
+        var operationToken = linked.Token;
+        await _operationGate.WaitAsync(operationToken).ConfigureAwait(false);
         try
         {
             ValidateWaitRequest(request);
@@ -46,7 +48,7 @@ public sealed partial class ComputerUseAutomationHost
 
                 throw new TimeoutException(
                     $"Timed out after {(int)timeout.TotalMilliseconds} ms waiting for '{request.Condition}'.");
-            }, cancellationToken).ConfigureAwait(false);
+            }, operationToken).ConfigureAwait(false);
             await auditLog.WriteAsync(
                 "cua",
                 new
@@ -58,7 +60,7 @@ public sealed partial class ComputerUseAutomationHost
                     request.TimeoutMs,
                     elapsed_ms = Math.Round(ComputerUseTiming.ElapsedMs(waitStarted), 1)
                 },
-                cancellationToken).ConfigureAwait(false);
+                operationToken).ConfigureAwait(false);
             return result;
         }
         finally

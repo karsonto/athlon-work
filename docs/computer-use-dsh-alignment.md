@@ -107,7 +107,7 @@ cua_get_api_reference : 返回方法清单与坐标规则（模型按需拉取�
 | `selectText`→`type_text` | `select_text` + TextPattern；`set_value`/`invoke` 真语义 |
 | Schema 含未实现方法 | 移除 `launchApp`/`mouseMove`/`toggleMouse`/`paste`/`sendKeyEvent`；Capabilities 与 show/activate 一致 |
 | 授权 | Approve/Deny 经 `IToolApprovalGate.OnApprovalDecisionAsync` 写入；Unknown 不再自动 Allowed；优先 `executablePath` |
-| 取消释 held | `SessionTurnHost` 在 CU turn 结束时 `ReleaseInputsAsync` |
+| 取消释 held | `SessionTurnHost.Cancel` → `IComputerUseAutomationHost.Abort`（立刻取消 settle/drag + helper `abort` + 释 held）；turn 结束仍 `ReleaseInputsAsync` |
 | Helper prepare | `CuaHelperUiObserver` 接高亮 + pointer gate |
 
 **本轮不做（P2）：** 真 TS `cua_run_code`、macOS provider、独立 skill 文件、实现已从 schema 拿掉的 API。

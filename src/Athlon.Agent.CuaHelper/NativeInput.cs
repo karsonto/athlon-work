@@ -48,8 +48,10 @@ internal static class NativeInput
         int dragArmDelayMs,
         int dragSteps,
         int dragStepDelayMs,
-        int dragHoldDelayMs)
+        int dragHoldDelayMs,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         switch (action)
         {
             case "click":
@@ -59,7 +61,8 @@ internal static class NativeInput
             case "double_click":
                 MoveCursor(x, y);
                 SendMouseClick(MouseLeftDown, MouseLeftUp);
-                await Task.Delay(Sanitize(doubleClickIntervalMs)).ConfigureAwait(false);
+                await Task.Delay(Sanitize(doubleClickIntervalMs), cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 SendMouseClick(MouseLeftDown, MouseLeftUp);
                 break;
             case "right_click":
@@ -88,7 +91,16 @@ internal static class NativeInput
                     throw new ArgumentException("drag requires endX and endY.");
                 }
 
-                await DragAsync(x, y, endX.Value, endY.Value, dragArmDelayMs, dragSteps, dragStepDelayMs, dragHoldDelayMs)
+                await DragAsync(
+                        x,
+                        y,
+                        endX.Value,
+                        endY.Value,
+                        dragArmDelayMs,
+                        dragSteps,
+                        dragStepDelayMs,
+                        dragHoldDelayMs,
+                        cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case "mouse_down":
@@ -200,7 +212,8 @@ internal static class NativeInput
     }
 
     /// <summary>Releases everything this process left down. Best-effort on failure paths.</summary>
-    private static void ReleaseHeldInputs()
+    /// <summary>Releases every button/key this process left down. Safe to call from Abort.</summary>
+    public static void ReleaseHeldInputs()
     {
         uint[] buttons;
         ushort[] keys;
@@ -248,7 +261,8 @@ internal static class NativeInput
         int armDelayMs,
         int steps,
         int stepDelayMs,
-        int holdDelayMs)
+        int holdDelayMs,
+        CancellationToken cancellationToken)
     {
         MoveCursor(startX, startY);
         var mouseDown = false;
@@ -257,16 +271,17 @@ internal static class NativeInput
             SendMouse(MouseLeftDown, 0);
             mouseDown = true;
             // Let the target arm press-and-drag before movement starts.
-            await Task.Delay(Sanitize(armDelayMs)).ConfigureAwait(false);
+            await Task.Delay(Sanitize(armDelayMs), cancellationToken).ConfigureAwait(false);
 
             var path = BuildDragPath(startX, startY, endX, endY, steps);
             foreach (var (pointX, pointY) in path)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 MoveCursor(pointX, pointY);
-                await Task.Delay(Sanitize(stepDelayMs)).ConfigureAwait(false);
+                await Task.Delay(Sanitize(stepDelayMs), cancellationToken).ConfigureAwait(false);
             }
 
-            await Task.Delay(Sanitize(holdDelayMs)).ConfigureAwait(false);
+            await Task.Delay(Sanitize(holdDelayMs), cancellationToken).ConfigureAwait(false);
         }
         finally
         {

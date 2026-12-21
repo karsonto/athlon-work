@@ -50,6 +50,19 @@ public sealed class ComputerUsePostActionSettlerTests
     }
 
     [Fact]
+    public async Task WaitForStableAsync_HonoursCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ComputerUsePostActionSettler.WaitForStableAsync(
+                _ => Task.FromResult(1ul),
+                cts.Token,
+                static (_, token) => Task.Delay(Timeout.Infinite, token)));
+    }
+
+    [Fact]
     public async Task WaitForStableAsync_ObservesCancellation()
     {
         using var cancellation = new CancellationTokenSource();

@@ -26,17 +26,58 @@ public sealed partial class ComputerUseAutomationHost(
         Math.Max(1, settings.ComputerUse.UiaMaxConcurrentCalls),
         Math.Max(1, settings.ComputerUse.UiaMaxConcurrentCalls));
     private FrameState? _latestFrame;
+    private CancellationTokenSource _abortCts = new();
+
+    /// <inheritdoc />
+    public void Abort()
+    {
+        var next = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _abortCts, next);
+        try
+        {
+            previous.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // A prior Abort already tore this source down.
+        }
+
+        try
+        {
+            previous.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        // Gate-free: Stop must not wait for the interact that holds _operationGate.
+        try
+        {
+            inputService.Abort();
+        }
+        catch (Exception)
+        {
+            // Best-effort; turn cleanup still calls ReleaseInputsAsync.
+        }
+
+        _latestFrame = null;
+    }
+
+    private CancellationTokenSource LinkWithAbort(CancellationToken cancellationToken) =>
+        CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _abortCts.Token);
 
     public async Task<ComputerUseObservation> ObserveAsync(
         ComputerUseObserveRequest request,
         CancellationToken cancellationToken = default)
     {
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = LinkWithAbort(cancellationToken);
+        var ct = linked.Token;
+        await _operationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var phaseTimings = new ComputerUsePhaseTimings();
             var started = ComputerUseTiming.Stamp();
-            var observation = await ObserveCoreAsync(request, phaseTimings, cancellationToken)
+            var observation = await ObserveCoreAsync(request, phaseTimings, ct)
                 .ConfigureAwait(false);
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(started);
             await auditLog.WriteAsync(
@@ -58,7 +99,7 @@ public sealed partial class ComputerUseAutomationHost(
                     max_nodes = phaseTimings.MaxNodes,
                     timings = phaseTimings.ToPayload()
                 },
-                cancellationToken).ConfigureAwait(false);
+                ct).ConfigureAwait(false);
             return observation;
         }
         finally

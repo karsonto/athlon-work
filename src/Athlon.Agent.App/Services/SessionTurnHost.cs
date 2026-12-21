@@ -66,6 +66,7 @@ public sealed class SessionTurnHost
     private readonly IComputerUseAutomationHost? _computerUse;
     private readonly ConcurrentDictionary<string, SessionTurnRunner> _runners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Queue<QueuedTurnPayload>> _queues = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _cancelRequested = new(StringComparer.Ordinal);
     private readonly object _startGate = new();
 
     public SessionTurnHost(
@@ -101,7 +102,9 @@ public sealed class SessionTurnHost
         {
             if (_runners.ContainsKey(request.SessionId))
             {
-                error = "当前对话正在生成，请等待完成或先停止。";
+                error = _cancelRequested.ContainsKey(request.SessionId)
+                    ? "正在停止当前回合，请稍后再发送。"
+                    : "当前对话正在生成，请等待完成或先停止。";
                 return false;
             }
 
@@ -175,7 +178,12 @@ public sealed class SessionTurnHost
         }
     }
 
-    public bool IsRunning(string sessionId) => _runners.ContainsKey(sessionId);
+    /// <summary>
+    /// True while a turn is generating and the user has not pressed Stop. Stop clears this
+    /// immediately so chat busy / stop affordances update before the runner finally exits.
+    /// </summary>
+    public bool IsRunning(string sessionId) =>
+        _runners.ContainsKey(sessionId) && !_cancelRequested.ContainsKey(sessionId);
 
     public IReadOnlyCollection<string> RunningSessionIds => _runners.Keys.ToArray();
 
@@ -310,17 +318,50 @@ public sealed class SessionTurnHost
 
     public void Cancel(string sessionId)
     {
+        ClearQueue(sessionId);
+        if (_runners.ContainsKey(sessionId))
+        {
+            _cancelRequested[sessionId] = 0;
+        }
+
         if (_runners.TryGetValue(sessionId, out var runner))
         {
             runner.Cancel();
         }
+
+        // Interrupt Computer Use immediately: settle / drag / helper inject ignore cooperative
+        // cancel until Abort flips their linked token and releases held buttons/keys.
+        try
+        {
+            _computerUse?.Abort();
+        }
+        catch (Exception)
+        {
+            // Stop must still clear chat busy state even if CU cleanup throws.
+        }
+
+        // Refresh busy/stop affordances without waiting for the runner finally block.
+        TurnStateChanged?.Invoke(this, sessionId);
     }
 
     public void CancelAll()
     {
+        foreach (var sessionId in _runners.Keys)
+        {
+            _cancelRequested[sessionId] = 0;
+        }
+
         foreach (var runner in _runners.Values)
         {
             runner.Cancel();
+        }
+
+        try
+        {
+            _computerUse?.Abort();
+        }
+        catch (Exception)
+        {
         }
     }
 
@@ -372,6 +413,7 @@ public sealed class SessionTurnHost
         Exception? error)
     {
         _runners.TryRemove(runner.SessionId, out _);
+        _cancelRequested.TryRemove(runner.SessionId, out _);
         TurnStateChanged?.Invoke(this, runner.SessionId);
 
         // Held mouse/key state outlives a cancelled or failed turn unless we release it here. Success

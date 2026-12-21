@@ -133,4 +133,12 @@ public interface IComputerUseInputBackend
     /// silently falling through to SendInput and claiming Level 4.
     /// </summary>
     bool SupportsBackgroundInput => false;
+
+    /// <summary>
+    /// Best-effort interrupt of in-flight inject / drag delays and release of held buttons/keys.
+    /// Must not wait for the caller's operation gate; Stop needs this to return immediately.
+    /// </summary>
+    void Abort()
+    {
+    }
 }

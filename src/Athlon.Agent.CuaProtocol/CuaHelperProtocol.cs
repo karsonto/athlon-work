@@ -80,6 +80,12 @@ public static class CuaHelperMethods
     public const string InjectInput = "injectInput";
 
     /// <summary>
+    /// Cancels in-flight inject/drag delays and releases any held mouse button or key.
+    /// Dispatched off the read loop so Stop can interrupt a running inject without waiting for it.
+    /// </summary>
+    public const string Abort = "abort";
+
+    /// <summary>
     /// Demonstrates the prepare-gate: the helper announces a pointer operation, waits for the host's
     /// acknowledgement, then reports what happened. Replaced by real pointer input in the native phase.
     /// </summary>

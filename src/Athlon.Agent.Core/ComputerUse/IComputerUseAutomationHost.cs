@@ -97,4 +97,12 @@ public interface IComputerUseAutomationHost
     /// their cleanup path, which is why it takes no frame and never validates one.
     /// </summary>
     Task ReleaseInputsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Immediately interrupts any in-flight observe / interact / wait and releases held inputs.
+    ///
+    /// Used by chat Stop: cooperative cancellation alone is too slow while settle / drag delays /
+    /// helper inject are still running. Does not wait on the operation gate.
+    /// </summary>
+    void Abort();
 }

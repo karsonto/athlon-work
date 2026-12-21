@@ -30,6 +30,11 @@ public sealed class NullComputerUseAutomationHost : IComputerUseAutomationHost
     public Task ReleaseInputsAsync(CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
 
+    public void Abort()
+    {
+        // Nothing to interrupt.
+    }
+
     private static InvalidOperationException Unavailable() =>
         new("Computer Use automation is unavailable in this host.");
 }

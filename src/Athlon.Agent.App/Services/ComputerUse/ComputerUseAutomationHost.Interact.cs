@@ -13,7 +13,9 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseInteractRequest request,
         CancellationToken cancellationToken = default)
     {
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = LinkWithAbort(cancellationToken);
+        var operationToken = linked.Token;
+        await _operationGate.WaitAsync(operationToken).ConfigureAwait(false);
         try
         {
             var run = runContextAccessor.Current
@@ -149,6 +151,7 @@ public sealed partial class ComputerUseAutomationHost
             ulong? beforeSignature = null;
             var result = await captureGate.RunHiddenFromCaptureAsync(async ct =>
             {
+                // ct is already linked to the turn + Abort token via operationToken.
                 ct.ThrowIfCancellationRequested();
                 phaseTimings.OverlayHideMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);
                 // Validate against the observed monitor, not wherever the cursor drifted.
@@ -375,7 +378,7 @@ public sealed partial class ComputerUseAutomationHost
                             y,
                             request.Text,
                             request.Key,
-                            CancellationToken.None).ConfigureAwait(false);
+                            ct).ConfigureAwait(false);
                     usedBackgroundInput = posted;
 
                     if (!posted)
@@ -394,7 +397,7 @@ public sealed partial class ComputerUseAutomationHost
                                 null,
                                 null,
                                 0,
-                                CancellationToken.None).ConfigureAwait(false);
+                                ct).ConfigureAwait(false);
                         }
 
                         var systemAction = request.Action == "invoke" ? "click" : request.Action;
@@ -407,7 +410,7 @@ public sealed partial class ComputerUseAutomationHost
                             request.Text,
                             request.Key,
                             request.ScrollDelta,
-                            CancellationToken.None).ConfigureAwait(false);
+                            ct).ConfigureAwait(false);
                     }
 
                     if (request.Action == "invoke" && !usedElementNative)
@@ -433,14 +436,16 @@ public sealed partial class ComputerUseAutomationHost
                 // element-native early return and the coordinate path settle identically.
                 async Task<CapturedState?> SettleAndCaptureAsync()
                 {
-                    // Once input starts, complete observation even if the caller cancels; never report a
-                    // cancellable half-action that could be retried against the same frame.
+                    // Honour Stop: abort settle/capture instead of finishing a multi-second observation
+                    // after the user cancelled. The frame was already burned before input; a cancelled
+                    // half-action must not be retried against it (stale_frame on the next call).
+                    ct.ThrowIfCancellationRequested();
                     var settleStarted = ComputerUseTiming.Stamp();
                     try
                     {
                         await ComputerUsePostActionSettler.WaitForStableAsync(
                             _ => Task.FromResult(captureService.CaptureSignatureAt(monitorX, monitorY)),
-                            CancellationToken.None,
+                            ct,
                             minimumSamples: IsLayoutNeutralAction(request.Action)
                                 ? _settings.SettleKeyboardMinimumSamples
                                 : _settings.SettleMinimumSamples,
@@ -449,15 +454,20 @@ public sealed partial class ComputerUseAutomationHost
                             requiredConsecutiveMatches: _settings.SettleRequiredConsecutiveMatches)
                             .ConfigureAwait(false);
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
                     catch
                     {
                         // Stability probing is an optimization. Preserve the previous safe delay
                         // when a display driver cannot provide sampled pixels.
-                        await Task.Delay(_settings.SettleFallbackDelayMs, CancellationToken.None)
+                        await Task.Delay(_settings.SettleFallbackDelayMs, ct)
                             .ConfigureAwait(false);
                     }
 
                     phaseTimings.SettleMs = ComputerUseTiming.ElapsedMs(settleStarted);
+                    ct.ThrowIfCancellationRequested();
 
                     // Keyboard-only actions do not reflow the window, so skipping their screenshot saves
                     // tokens — but it also hid a silent failure: the frame was burned and the action
@@ -490,14 +500,14 @@ public sealed partial class ComputerUseAutomationHost
                         includeUiTree: false,
                         maxDepth: 1,
                         maxNodes: 1,
-                        CancellationToken.None,
+                        ct,
                         monitorX,
                         monitorY,
                         frame.ObserveTarget).ConfigureAwait(false);
                     phaseTimings.CaptureMs = ComputerUseTiming.ElapsedMs(captureStarted);
                     return captured;
                 }
-            }, cancellationToken).ConfigureAwait(false);
+            }, operationToken).ConfigureAwait(false);
 
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);
 
@@ -511,6 +521,7 @@ public sealed partial class ComputerUseAutomationHost
                 ? "coordinate_fallback"
                 : ComputerUseResolveStrategyClassifier.ToWireValue(actualStrategy);
 
+            operationToken.ThrowIfCancellationRequested();
             await auditLog.WriteAsync(
                 "cua",
                 new
@@ -534,11 +545,11 @@ public sealed partial class ComputerUseAutomationHost
                     foreground_window = result?.Ui.ForegroundWindowTitle ?? frame.ForegroundWindowTitle,
                     timings = phaseTimings.ToPayload()
                 },
-                CancellationToken.None).ConfigureAwait(false);
+                operationToken).ConfigureAwait(false);
 
             return await BuildObservationAsync(
                 result,
-                CancellationToken.None,
+                operationToken,
                 appliedAction: request.Action,
                 usedElementId: usedElementId,
                 resolvedX: usedElementNative ? null : resolvedX,
@@ -567,9 +578,28 @@ public sealed partial class ComputerUseAutomationHost
     /// </summary>
     public async Task ReleaseInputsAsync(CancellationToken cancellationToken = default)
     {
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Always attempt a gate-free abort first so Stop is not blocked by Interact holding the gate.
         try
         {
+            inputService.Abort();
+        }
+        catch (Exception)
+        {
+            // Fall through to ExecuteAsync release below.
+        }
+
+        var entered = false;
+        try
+        {
+            // Prefer not to stall cleanup behind a long settle; zero wait if the gate is free.
+            entered = await _operationGate.WaitAsync(0, cancellationToken).ConfigureAwait(false);
+            if (!entered)
+            {
+                // Interact still owns the gate; Abort already cancelled it and released held input.
+                _latestFrame = null;
+                return;
+            }
+
             await inputService.ExecuteAsync(
                 "release_inputs",
                 0,
@@ -579,11 +609,14 @@ public sealed partial class ComputerUseAutomationHost
                 null,
                 null,
                 0,
-                CancellationToken.None).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _operationGate.Release();
+            if (entered)
+            {
+                _operationGate.Release();
+            }
         }
 
         // A release changes no layout, but the frame no longer describes the desktop truthfully.
@@ -657,7 +690,7 @@ public sealed partial class ComputerUseAutomationHost
         var lead = _settings.ActivityIndicatorLeadMs;
         if (lead > 0)
         {
-            await Task.Delay(lead, CancellationToken.None).ConfigureAwait(false);
+            await Task.Delay(lead, cancellationToken).ConfigureAwait(false);
         }
     }
 

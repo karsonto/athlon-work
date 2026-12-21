@@ -244,6 +244,28 @@ public sealed class HelperComputerUseInputBackend(CuaHelperClient client, Comput
     /// <inheritdoc />
     public bool SupportsBackgroundInput => true;
 
+    /// <inheritdoc />
+    public void Abort()
+    {
+        // Fire-and-forget: Stop must not await the helper round-trip. The helper dispatches off its
+        // read loop, so abort can interrupt an in-flight inject/drag that still holds delays.
+        _ = AbortAsync();
+    }
+
+    private async Task AbortAsync()
+    {
+        try
+        {
+            await client
+                .CallAsync(CuaHelperMethods.Abort, null, TimeSpan.FromSeconds(5), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Best-effort; host Abort already cancelled the turn token.
+        }
+    }
+
     /// <summary>
     /// Posts the action into the target window's queue instead of injecting it at the cursor.
     ///

@@ -18,10 +18,49 @@ var pendingAcks = new Dictionary<string, TaskCompletionSource<bool>>(StringCompa
 var operationSequence = 0;
 var shutdown = false;
 var uiAutomation = new UiAutomationTree();
+// Shared by inject / drag so Abort can interrupt delays without waiting for the call to finish.
+var inputAbortGate = new object();
+var inputAbort = new CancellationTokenSource();
 
 // Calls run detached from the read loop, so their handles are tracked here to drain on exit.
 var inFlightGate = new object();
 var inFlight = new List<Task>();
+
+CancellationToken CurrentInputAbortToken()
+{
+    lock (inputAbortGate)
+    {
+        return inputAbort.Token;
+    }
+}
+
+void AbortInput()
+{
+    CancellationTokenSource previous;
+    lock (inputAbortGate)
+    {
+        previous = inputAbort;
+        inputAbort = new CancellationTokenSource();
+    }
+
+    try
+    {
+        previous.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+    }
+
+    try
+    {
+        previous.Dispose();
+    }
+    catch (ObjectDisposedException)
+    {
+    }
+
+    NativeInput.ReleaseHeldInputs();
+}
 
 void Send(string line)
 {
@@ -287,6 +326,24 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                 Send(CuaHelperProtocol.Result(callId, new { executed = true }));
                 break;
 
+            case CuaHelperMethods.Abort:
+                AbortInput();
+                // Also unblock any prepare-gate waits so a Stop mid-ack does not sit for 5s.
+                TaskCompletionSource<bool>[] waiting;
+                lock (ackGate)
+                {
+                    waiting = pendingAcks.Values.ToArray();
+                    pendingAcks.Clear();
+                }
+
+                foreach (var completion in waiting)
+                {
+                    completion.TrySetResult(false);
+                }
+
+                Send(CuaHelperProtocol.Result(callId, new { aborted = true }));
+                break;
+
             case CuaHelperMethods.PointerProbe:
                 Send(CuaHelperProtocol.Result(callId, await ProbePointerAsync(inbound).ConfigureAwait(false)));
                 break;
@@ -298,6 +355,10 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                     $"`{inbound.Method}` is not handled by this helper."));
                 break;
         }
+    }
+    catch (OperationCanceledException)
+    {
+        Send(CuaHelperProtocol.Error(callId, "helper.aborted", "Computer Use input was aborted."));
     }
     catch (Exception ex)
     {
@@ -397,7 +458,9 @@ async Task InjectInputAsync(CuaHelperInbound inbound)
                 input = new { kind = "pointer", x = ReadInt(inbound, "x"), y = ReadInt(inbound, "y") }
             }));
 
-        var acknowledged = await Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(5)))
+        var acknowledged = await Task.WhenAny(
+                completion.Task,
+                Task.Delay(TimeSpan.FromSeconds(5), CurrentInputAbortToken()))
             .ConfigureAwait(false) == completion.Task;
 
         lock (ackGate)
@@ -408,6 +471,7 @@ async Task InjectInputAsync(CuaHelperInbound inbound)
         if (!acknowledged)
         {
             // A refused prepare must not move the pointer.
+            CurrentInputAbortToken().ThrowIfCancellationRequested();
             throw new InvalidOperationException(
                 "The host did not acknowledge the pointer operation; input was not injected.");
         }
@@ -426,5 +490,6 @@ async Task InjectInputAsync(CuaHelperInbound inbound)
         ReadInt(inbound, "dragArmDelayMs") ?? 120,
         ReadInt(inbound, "dragSteps") ?? 16,
         ReadInt(inbound, "dragStepDelayMs") ?? 16,
-        ReadInt(inbound, "dragHoldDelayMs") ?? 80).ConfigureAwait(false);
+        ReadInt(inbound, "dragHoldDelayMs") ?? 80,
+        CurrentInputAbortToken()).ConfigureAwait(false);
 }

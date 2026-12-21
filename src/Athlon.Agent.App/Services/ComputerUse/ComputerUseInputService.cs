@@ -37,7 +37,8 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
             case "double_click":
                 MoveCursor(x, y);
                 SendMouseClick(MouseLeftDown, MouseLeftUp);
-                await Task.Delay(DoubleClickIntervalMs, CancellationToken.None).ConfigureAwait(false);
+                await Task.Delay(DoubleClickIntervalMs, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 SendMouseClick(MouseLeftDown, MouseLeftUp);
                 break;
             case "right_click":
@@ -64,7 +65,7 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
                 {
                     throw new ArgumentException("drag requires end_x and end_y.");
                 }
-                await DragAsync(x, y, endX.Value, endY.Value).ConfigureAwait(false);
+                await DragAsync(x, y, endX.Value, endY.Value, cancellationToken).ConfigureAwait(false);
                 break;
             case "mouse_down":
                 MoveCursor(x, y);
@@ -200,9 +201,17 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
     private static uint ButtonUpFor(uint downFlag) =>
         downFlag == MouseRightDown ? MouseRightUp : MouseLeftUp;
 
+    /// <inheritdoc />
+    public void Abort() => ReleaseHeldInputs();
+
     public void Dispose() => ReleaseHeldInputs();
 
-    private async Task DragAsync(int startX, int startY, int endX, int endY)
+    private async Task DragAsync(
+        int startX,
+        int startY,
+        int endX,
+        int endY,
+        CancellationToken cancellationToken)
     {
         MoveCursor(startX, startY);
         var mouseDown = false;
@@ -211,16 +220,17 @@ public sealed class ComputerUseInputService(AppSettings settings) : IComputerUse
             SendMouse(MouseLeftDown, 0);
             mouseDown = true;
             // Give the target time to arm press-and-drag before movement starts.
-            await Task.Delay(Math.Max(0, _settings.DragArmDelayMs), CancellationToken.None).ConfigureAwait(false);
+            await Task.Delay(Math.Max(0, _settings.DragArmDelayMs), cancellationToken).ConfigureAwait(false);
 
             var path = ComputerUseDragPath.Build(startX, startY, endX, endY, _settings.DragSteps);
             foreach (var (pointX, pointY) in path)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 MoveCursor(pointX, pointY);
-                await Task.Delay(Math.Max(0, _settings.DragStepDelayMs), CancellationToken.None).ConfigureAwait(false);
+                await Task.Delay(Math.Max(0, _settings.DragStepDelayMs), cancellationToken).ConfigureAwait(false);
             }
 
-            await Task.Delay(Math.Max(0, _settings.DragHoldDelayMs), CancellationToken.None).ConfigureAwait(false);
+            await Task.Delay(Math.Max(0, _settings.DragHoldDelayMs), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
