@@ -104,6 +104,7 @@ cua_get_api_reference : 返回方法清单与坐标规则（模型按需拉取�
 | 后台输入绑错窗 | `FrameState.TargetWindowHandle` = 观察时 `rootHandle`；post 不再用前景 HWND |
 | `useSystemInput` 门禁与执行脱节 | `ComputerUseInteractRequest.ForceSystemInput` 贯通；结果回传 `level` / `background_input` |
 | 无 helper 静默 SendInput | `SupportsBackgroundInput`；窗口目标且无 post 能力时拒绝而非冒充 Level 4 |
+| observe 丢掉 hwnd | `ComputerUseObserveTarget.FromRequest` 贯通 `WindowHandle`；仅 hwnd 也走 WGC 窗捕获，不再退回光标显示器表层 BitBlt |
 | `selectText`→`type_text` | `select_text` + TextPattern；`set_value`/`invoke` 真语义 |
 | Schema 含未实现方法 | 移除 `launchApp`/`mouseMove`/`toggleMouse`/`paste`/`sendKeyEvent`；Capabilities 与 show/activate 一致 |
 | 授权 | Approve/Deny 经 `IToolApprovalGate.OnApprovalDecisionAsync` 写入；Unknown 不再自动 Allowed；优先 `executablePath` |

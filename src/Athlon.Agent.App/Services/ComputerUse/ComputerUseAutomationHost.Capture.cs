@@ -25,13 +25,10 @@ public sealed partial class ComputerUseAutomationHost
         phaseTimings.MaxTreeDepth = maxDepth;
         phaseTimings.MaxNodes = maxNodes;
 
-        var target = request.MonitorIndex is null
-            && string.IsNullOrWhiteSpace(request.WindowTitle)
-                ? null
-                : new ComputerUseObserveTarget(
-                    request.MonitorIndex,
-                    request.WindowTitle,
-                    request.WindowProcessName);
+        // Prefer hwnd when the tool named one; title/process alone still work. Never drop a handle
+        // just because title was empty — that path used to BitBlt the cursor monitor and feed the
+        // floating preview the topmost surface instead of the background target window.
+        var target = ComputerUseObserveTarget.FromRequest(request);
 
         var captureStarted = ComputerUseTiming.Stamp();
         var result = await captureGate.RunHiddenFromCaptureAsync(

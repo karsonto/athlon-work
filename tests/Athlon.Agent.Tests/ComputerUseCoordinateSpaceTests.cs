@@ -42,6 +42,16 @@ public sealed class ComputerUseCoordinateSpaceTests
     }
 
     [Fact]
+    public void Describe_WindowHandleOnly_IsWindowPixels()
+    {
+        // Handle alone names a window; reporting monitor-pixels here would let post-action frames
+        // look compatible while coordinates still describe the window rect.
+        var target = new ComputerUseObserveTarget(WindowHandle: 0x1234);
+        Assert.True(target.TargetsWindow);
+        Assert.Equal(ComputerUseCoordinateSpaces.WindowPixels, ComputerUseCoordinateSpaces.Describe(target));
+    }
+
+    [Fact]
     public void IsCompatible_SameSpace_IsTrue()
     {
         Assert.True(ComputerUseCoordinateSpaces.IsCompatible(

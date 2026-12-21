@@ -163,6 +163,8 @@ public sealed partial class ComputerUseAutomationHost
                     ct).ConfigureAwait(false);
                 // Window- and monitor-targeted frames intentionally point somewhere other than the
                 // cursor monitor, so the cursor-relative freshness gates are skipped for them.
+                // Cursor-monitor frames need freshness against wherever the pointer is; window- and
+                // monitor-targeted frames (including hwnd-only) deliberately do not.
                 if (ComputerUseFrameFreshness.RequiresCursorRelativeGates(frame.ObserveTarget is not null)
                     && !ComputerUseFrameFreshness.MatchesMonitor(
                         frame.Left,

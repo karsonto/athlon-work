@@ -28,7 +28,7 @@ public static class ComputerUseCoordinateSpaces
         target switch
         {
             null => MonitorPixels,
-            { WindowTitle: { Length: > 0 } } => WindowPixels,
+            { } t when t.TargetsWindow => WindowPixels,
             { MonitorIndex: not null } => MonitorPixels,
             _ => MonitorPixels
         };

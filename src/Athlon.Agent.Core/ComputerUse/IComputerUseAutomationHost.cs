@@ -32,9 +32,32 @@ public sealed record ComputerUseObserveTarget(
     long? WindowHandle = null)
 {
     /// <summary>True when this target names a window by handle, title or process rather than a monitor.</summary>
-    public bool TargetsWindow => WindowHandle is not null
+    public bool TargetsWindow => WindowHandle is > 0
         || !string.IsNullOrWhiteSpace(WindowTitle)
         || !string.IsNullOrWhiteSpace(WindowProcessName);
+
+    /// <summary>
+    /// Builds the capture target from an observe request. Handle alone is enough: dropping hwnd when
+    /// title/monitor are empty used to fall through to the cursor-monitor BitBlt and show whichever
+    /// window sat on top (usually the agent shell) instead of the operated application.
+    /// </summary>
+    public static ComputerUseObserveTarget? FromRequest(ComputerUseObserveRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.WindowHandle is > 0
+            || request.MonitorIndex is not null
+            || !string.IsNullOrWhiteSpace(request.WindowTitle)
+            || !string.IsNullOrWhiteSpace(request.WindowProcessName))
+        {
+            return new ComputerUseObserveTarget(
+                request.MonitorIndex,
+                request.WindowTitle,
+                request.WindowProcessName,
+                request.WindowHandle is > 0 ? request.WindowHandle : null);
+        }
+
+        return null;
+    }
 }
 
 public sealed record ComputerUseObservation(
