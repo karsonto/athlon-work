@@ -805,11 +805,18 @@ class TimelineStore {
     }
   }
 
+  /**
+   * Fallback seq for a live entry the host did not label. The band is only a hint: the host owns
+   * the real ordinals, so the value must never sort at or before anything already committed.
+   * Without the `maxSeq + 1` floor a second content segment could reuse a band a host-published
+   * fold already occupies, which sorted the next card between two bubbles.
+   */
   private nextLiveSeq(): number {
     this.liveContentOrdinal++;
     // Content segments are odd indices (1, 3, …) between user segments (0, 2, …).
     const contentTurnIndex = Math.max(0, this.liveTurn * 2 - 1);
-    return contentTurnIndex * TURN_BAND + BLOCK_OFFSET + this.liveContentOrdinal;
+    const bandSeq = contentTurnIndex * TURN_BAND + BLOCK_OFFSET + this.liveContentOrdinal;
+    return this.maxSeq > 0 ? Math.max(bandSeq, this.maxSeq + 1) : bandSeq;
   }
 
   private resolveSeq(seq: number | null | undefined, fallback: number): number {

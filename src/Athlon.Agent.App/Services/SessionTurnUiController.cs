@@ -72,6 +72,13 @@ public sealed partial class SessionTurnUiController
     /// </summary>
     private readonly Dictionary<string, IReadOnlyList<ModifiedFileViewModel>> _publishedTurnFiles =
         new(StringComparer.Ordinal);
+    /// <summary>
+    /// Block ordinal each live assistant bubble has claimed, keyed by message id. A bubble owns one
+    /// slot for its whole life so every streamed text frame and the finalizing HTML land on the
+    /// same <see cref="TimelineOrderPolicy.Block"/> seq. Without this, frames reuse the counter that
+    /// the next activity fold also uses, and a fold published mid-turn sorts between two bubbles.
+    /// </summary>
+    private readonly Dictionary<string, int> _liveBubbleBlockOrdinals = new(StringComparer.Ordinal);
     private int _bulkChatViewSyncDepth;
     private int _syncChatViewGeneration;
     private readonly SessionTurnUiTurnLifecycleState _turnLifecycle = new();
@@ -756,6 +763,7 @@ public sealed partial class SessionTurnUiController
             _turnActivityTracker.BeginTurn();
             _turnLifecycle.BeginLiveTurn();
             _turnLifecycle.ResetActivityBlockIndex();
+            _liveBubbleBlockOrdinals.Clear();
             var message = ChatMessage.Create(MessageRole.User, input, imageAttachments: imageAttachments);
             AppendActivitySourceMessage(message);
             Messages.Add(new ChatMessageViewModel(message));
@@ -900,6 +908,7 @@ public sealed partial class SessionTurnUiController
             _turnActivityTracker.BeginTurn();
             _turnLifecycle.BeginLiveTurn();
             _turnLifecycle.ResetActivityBlockIndex();
+            _liveBubbleBlockOrdinals.Clear();
             _tokenBuffer.ClearBuffers();
             _tokenBuffer.StopFlushTimer();
             _streaming.Reset();

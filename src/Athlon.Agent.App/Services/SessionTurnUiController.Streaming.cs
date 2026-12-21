@@ -320,11 +320,9 @@ public sealed partial class SessionTurnUiController
                     assistant,
                     streaming: false,
                     browserScreenshots: BrowserScreenshotsSoFar(),
-                    seq: ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
-                // Always advance past this bubble. Seal only increments when the fold had content;
-                // without this bump, following tool folds reuse the bubble's seq and interleaving
-                // (narration → tools → narration) collapses.
-                _turnLifecycle.IncrementActivityBlock();
+                    // Reuse the slot the bubble claimed while it streamed, so the finalized HTML
+                    // rewrites that same row instead of jumping to a new seq.
+                    seq: ResolveLiveAssistantBubbleSeq(assistant.MessageId));
             }
 
             return;
@@ -340,6 +338,30 @@ public sealed partial class SessionTurnUiController
                 _ = ChatView.ApplyToolResultMarkdownAsync(toolMessage);
             }
         }
+    }
+
+    /// <summary>
+    /// Seq for a live assistant bubble. The first time a bubble needs a slot it claims the current
+    /// block ordinal and advances the counter, so the fold that follows starts one slot later and
+    /// every later frame of this same bubble reuses the claimed slot. Reusing the shared counter
+    /// without claiming it let a fold published mid-turn take the bubble's own ordinal, which made
+    /// the card sort between two bubbles instead of after them.
+    /// </summary>
+    private long? ResolveLiveAssistantBubbleSeq(string messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return null;
+        }
+
+        if (!_liveBubbleBlockOrdinals.TryGetValue(messageId, out var ordinal))
+        {
+            ordinal = _turnLifecycle.ActivityBlockIndex;
+            _liveBubbleBlockOrdinals[messageId] = ordinal;
+            _turnLifecycle.IncrementActivityBlock();
+        }
+
+        return ResolveLiveBlockSeq(ordinal);
     }
 
     private void FlushStreamingTokens()
@@ -376,7 +398,7 @@ public sealed partial class SessionTurnUiController
                 _ = ChatView.ApplyAssistantStreamTextAsync(
                     assistant.MessageId,
                     assistant.Content,
-                    ResolveLiveBlockSeq(_turnLifecycle.ActivityBlockIndex));
+                    ResolveLiveAssistantBubbleSeq(assistant.MessageId));
             }
         }
 

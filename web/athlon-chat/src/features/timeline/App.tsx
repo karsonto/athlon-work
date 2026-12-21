@@ -135,6 +135,18 @@ function activityShell(subs: SubagentEntry[], turnKey: string, showExpandAll: bo
 }
 
 /**
+ * First index in the already-emitted list where an entry of `seq` belongs. Entries are appended
+ * in the order the host emitted them, which is already sorted except for a synthesized fold that
+ * may belong above bubbles emitted before its subagents arrived.
+ */
+function findInsertIndex(entries: TimelineEntry[], seq: number): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].seq <= seq) return i + 1;
+  }
+  return 0;
+}
+
+/**
  * Keeps interleaved TURN_ACTIVITY folds (narration ↔ tools) within a turn. Only nests
  * subagent cards into the nearest activity fold and marks the first fold for Expand all.
  */
@@ -157,8 +169,13 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
     if (pendingSubagents.length === 0) return;
     if (latestTurnActivityIndex === -1) {
       const showExpandAll = !turnHasActivity;
-      latestTurnActivityIndex = out.length;
-      out.push(activityShell(pendingSubagents, turnKey, showExpandAll));
+      // The synthesized fold must sit where its first subagent actually sorts, not at the tail:
+      // appending it stamped the card with the subagent's seq while leaving it below bubbles that
+      // had already been emitted, so a later fold appeared between two replies.
+      const shell = activityShell(pendingSubagents, turnKey, showExpandAll);
+      const insertAt = findInsertIndex(out, shell.seq);
+      out.splice(insertAt, 0, shell);
+      latestTurnActivityIndex = insertAt;
       turnHasActivity = true;
     } else {
       const prev = out[latestTurnActivityIndex] as TurnActivityEntry;
