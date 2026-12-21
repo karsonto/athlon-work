@@ -96,6 +96,13 @@ pre-compaction history as a transcript file.
 - `contextWindowTokens`, `keepMessages`
 - `dynamicCompaction.enabled`, `targetUtilization`, `headroomTokens`
 
+Settings UI (React → `settings.patch`) exposes the product knobs:
+
+- `compactionEnabled` / `dynamicCompactionEnabled`
+- `compactTargetUtilizationPercent` (percent form of `targetUtilization`, default 80)
+- `compactHeadroomTokens` / `compactionRetryLimit` / `contextWindowTokens`
+- hygiene / tool-storm toggles and `maxToolScreenshots` (orthogonal to checkpoint)
+
 ### Removed
 
 - **middle-cut** (`middleCutOnRetrySkipped`, `middleCutKeepHeadMessages`, `middleCutKeepTailMessages`,

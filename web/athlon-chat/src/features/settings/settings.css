@@ -329,6 +329,25 @@
   flex: 1;
 }
 
+.native-field.is-disabled {
+  opacity: 0.45;
+}
+
+.native-field.is-disabled input,
+.native-field.is-disabled textarea {
+  cursor: default;
+}
+
+.native-check-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.native-check-wrap.is-disabled {
+  opacity: 0.45;
+}
+
 .native-check {
   display: flex;
   align-items: center;
@@ -339,6 +358,10 @@
 .native-check.is-disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.native-check-wrap.is-disabled .native-check.is-disabled {
+  opacity: 1;
 }
 
 .native-hint {

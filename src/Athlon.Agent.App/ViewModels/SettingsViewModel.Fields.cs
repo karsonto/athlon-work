@@ -167,6 +167,20 @@ public sealed partial class SettingsViewModel
             ParsePercent(value, Settings.ContextCompaction.DynamicCompaction.TargetUtilization);
     }
 
+    public string CompactHeadroomTokensText
+    {
+        get => Settings.ContextCompaction.DynamicCompaction.HeadroomTokens.ToString();
+        set => Settings.ContextCompaction.DynamicCompaction.HeadroomTokens =
+            ParseNonNegativeInt(value, Settings.ContextCompaction.DynamicCompaction.HeadroomTokens);
+    }
+
+    public string CompactionRetryLimitText
+    {
+        get => Settings.ContextCompaction.CompactionRetryLimit.ToString();
+        set => Settings.ContextCompaction.CompactionRetryLimit =
+            ParseNonNegativeInt(value, Settings.ContextCompaction.CompactionRetryLimit);
+    }
+
     public string MaxToolScreenshotsInModelContextText
     {
         get => Settings.ContextCompaction.MaxToolScreenshotsInModelContext.ToString();
@@ -249,9 +263,9 @@ public sealed partial class SettingsViewModel
     }
 
     /// <summary>
-    /// Master switch for history UI-tree stripping. Defaults to off (see
-    /// <see cref="RequestHistoryHygieneSettings.PruneHistoricalUiTree"/>), so the retention value
-    /// above has no effect until the user opts in.
+    /// Master switch for history UI-tree stripping. Defaults to on (see
+    /// <see cref="RequestHistoryHygieneSettings.PruneHistoricalUiTree"/>); the retention value
+    /// above controls how many recent frames keep a full tree.
     /// </summary>
     public bool ComputerUsePruneHistoricalUiTree
     {

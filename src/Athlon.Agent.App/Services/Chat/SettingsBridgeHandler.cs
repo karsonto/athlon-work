@@ -409,6 +409,21 @@ public sealed class SettingsBridgeHandler : IDisposable
             s.ContextCompaction.DynamicCompaction.Enabled = dynCompaction;
         }
 
+        if (TryGetString(p, "compactTargetUtilizationPercent", out var targetUtil))
+        {
+            Vm.CompactTargetUtilizationPercentText = targetUtil;
+        }
+
+        if (TryGetString(p, "compactHeadroomTokens", out var headroomTokens))
+        {
+            Vm.CompactHeadroomTokensText = headroomTokens;
+        }
+
+        if (TryGetString(p, "compactionRetryLimit", out var retryLimit))
+        {
+            Vm.CompactionRetryLimitText = retryLimit;
+        }
+
         if (TryGetBool(p, "requestHistoryHygieneEnabled", out var hygiene))
         {
             s.ContextCompaction.RequestHistoryHygiene.Enabled = hygiene;
@@ -625,6 +640,9 @@ public sealed class SettingsBridgeHandler : IDisposable
             canClearProfile = Vm.CanClearProfile,
             compactionEnabled = s.ContextCompaction.Enabled,
             dynamicCompactionEnabled = s.ContextCompaction.DynamicCompaction.Enabled,
+            compactTargetUtilizationPercent = Vm.CompactTargetUtilizationPercentText,
+            compactHeadroomTokens = Vm.CompactHeadroomTokensText,
+            compactionRetryLimit = Vm.CompactionRetryLimitText,
             requestHistoryHygieneEnabled = s.ContextCompaction.RequestHistoryHygiene.Enabled,
             toolStormEnabled = s.ContextCompaction.ToolStorm.Enabled,
             contextWindowTokens = Vm.ContextWindowTokensText,

@@ -90,12 +90,14 @@ function Field({
   field,
   hint,
   multiline = false,
+  disabled = false,
 }: {
   label: string;
   value: string | number | undefined;
   field: FieldKey;
   hint?: string;
   multiline?: boolean;
+  disabled?: boolean;
 }) {
   const text = String(value ?? "");
   const [local, setLocal] = useState(text);
@@ -110,22 +112,25 @@ function Field({
   }, [text]);
 
   const write = (next: string) => {
+    if (disabled) return;
     localRef.current = next;
     setLocal(next);
     queueField(field, next);
   };
 
   const commit = () => {
+    if (disabled) return;
     queueField(field, localRef.current);
     void flushPending();
   };
 
   return (
-    <div className="native-field">
+    <div className={`native-field${disabled ? " is-disabled" : ""}`}>
       <label>{label}</label>
       {multiline ? (
         <textarea
           value={local}
+          disabled={disabled}
           onFocus={() => {
             focused.current = true;
           }}
@@ -138,6 +143,7 @@ function Field({
       ) : (
         <input
           value={local}
+          disabled={disabled}
           onFocus={() => {
             focused.current = true;
           }}
@@ -158,22 +164,27 @@ function Check({
   checked,
   field,
   disabled,
+  hint,
 }: {
   label: string;
   checked: boolean;
   field: FieldKey;
   disabled?: boolean;
+  hint?: string;
 }) {
   return (
-    <label className={`native-check${disabled ? " is-disabled" : ""}`}>
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => patch({ [field]: e.target.checked })}
-      />
-      <span>{label}</span>
-    </label>
+    <div className={`native-check-wrap${disabled ? " is-disabled" : ""}`}>
+      <label className={`native-check${disabled ? " is-disabled" : ""}`}>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => patch({ [field]: e.target.checked })}
+        />
+        <span>{label}</span>
+      </label>
+      {hint ? <p className="native-hint">{hint}</p> : null}
+    </div>
   );
 }
 
@@ -520,22 +531,61 @@ export function SettingsPage() {
             {str("profileStatus") ? <p className="skillhub-card-meta">{str("profileStatus")}</p> : null}
           </>
         );
-      case "compaction":
+      case "compaction": {
+        const dynamicOn = bool("dynamicCompactionEnabled");
         return (
           <>
-            <Check label={t("enabled", "启用")} checked={bool("compactionEnabled")} field="compactionEnabled" />
             <Check
-              label={t("dynamicCompaction", "动态压缩")}
-              checked={bool("dynamicCompactionEnabled")}
+              label={t("enabled", "启用主动压缩")}
+              checked={bool("compactionEnabled")}
+              field="compactionEnabled"
+              hint={t(
+                "compactionEnabledHint",
+                "关闭后跳过利用率触发的主动压缩；Overflow / 手动压缩仍可用"
+              )}
+            />
+            <Check
+              label={t("dynamicCompaction", "按利用率触发")}
+              checked={dynamicOn}
               field="dynamicCompactionEnabled"
+              hint={t(
+                "dynamicCompactionHint",
+                "测得利用率达到目标时跑 CONTEXT CHECKPOINT；关闭后仅 Force / 手动"
+              )}
+            />
+            <Field
+              label={t("targetUtilization", "目标利用率 %")}
+              value={str("compactTargetUtilizationPercent")}
+              field="compactTargetUtilizationPercent"
+              disabled={!dynamicOn}
+              hint={t("targetUtilizationHint", "默认 80。触发阈值取 window×利用率 与 messageBudget−headroom 的较小值")}
+            />
+            <Field
+              label={t("headroomTokens", "Headroom tokens")}
+              value={str("compactHeadroomTokens")}
+              field="compactHeadroomTokens"
+              disabled={!dynamicOn}
+              hint={t("headroomTokensHint", "默认 8192。压缩后预留增长空间，避免立刻再次触发")}
+            />
+            <Field
+              label={t("compactionRetryLimit", "收敛重试次数")}
+              value={str("compactionRetryLimit")}
+              field="compactionRetryLimit"
+              hint={t("compactionRetryLimitHint", "默认 1。首轮后若仍超阈值，再重测并多压最多 N 次")}
+            />
+            <Field
+              label={t("contextWindow", "上下文窗口 tokens")}
+              value={str("contextWindowTokens")}
+              field="contextWindowTokens"
+              hint={t("contextWindowHint", "预算与占用条以此为准；模型窗口不同时请改")}
             />
             <Check
               label={t("historyHygiene", "历史卫生")}
               checked={bool("requestHistoryHygieneEnabled")}
               field="requestHistoryHygieneEnabled"
+              hint={t("historyHygieneHint", "出站 API 前裁剪历史工具结果（与 checkpoint 正交）")}
             />
             <Check label={t("toolStorm", "Tool Storm")} checked={bool("toolStormEnabled")} field="toolStormEnabled" />
-            <Field label={t("contextWindow", "上下文窗口")} value={str("contextWindowTokens")} field="contextWindowTokens" />
             <Field
               label={t("toolStormThreshold", "Tool Storm 阈值")}
               value={str("toolStormThreshold")}
@@ -544,6 +594,7 @@ export function SettingsPage() {
             <Field label={t("maxScreenshots", "截图上限")} value={str("maxToolScreenshots")} field="maxToolScreenshots" />
           </>
         );
+      }
       case "mcp":
         return (
           <>
@@ -639,6 +690,10 @@ export function SettingsPage() {
               label={t("pruneUiTree", "裁剪历史 UI 树")}
               checked={bool("cuPruneHistoricalUiTree")}
               field="cuPruneHistoricalUiTree"
+              hint={t(
+                "pruneUiTreeHint",
+                "较旧 computer_observe 的 ui_tree 换成摘要，只保留最近若干帧完整树。默认开启"
+              )}
             />
             <Check
               label={t("skipKeyboardScreenshot", "键盘动作跳过截图")}

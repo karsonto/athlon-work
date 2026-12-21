@@ -1788,7 +1788,7 @@ Save anyway?</value>
     <value>Dynamic compaction (budget utilization)</value>
   </data>
   <data name="Settings_DynamicCompactionTooltip" xml:space="preserve">
-    <value>Enable dynamic three-tier compaction</value>
+    <value>Proactively run CONTEXT CHECKPOINT from measured utilization; when off, only Force / manual compaction runs</value>
   </data>
   <data name="Settings_EmbeddingApiKey" xml:space="preserve">
     <value>Embedding API Key</value>
@@ -1983,7 +1983,7 @@ Save anyway?</value>
     <value>Strip historical UI trees</value>
   </data>
   <data name="Settings_ComputerUsePruneUiTreeHint" xml:space="preserve">
-    <value>Replaces the ui_tree in older computer_observe results with a compact summary, keeping only the newest frames complete. Off by default until validated in real sessions.</value>
+    <value>Replaces the ui_tree in older computer_observe results with a compact summary, keeping only the newest frames complete. On by default.</value>
   </data>
   <data name="Settings_ComputerUseSkipKeyboardScreenshot" xml:space="preserve">
     <value>No screenshot for keyboard actions</value>
