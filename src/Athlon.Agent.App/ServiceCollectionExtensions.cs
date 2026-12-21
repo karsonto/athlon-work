@@ -225,6 +225,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseActivityHighlighter>();
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>();
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.ICuaHelperObserver>(sp =>
+            new Athlon.Agent.App.Services.ComputerUse.CuaHelperUiObserver(
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>(),
+                sp.GetRequiredService<AppSettings>()));
         services.AddSingleton<Athlon.Agent.Core.ComputerUse.IComputerUseAutomationHost>(sp =>
             new Athlon.Agent.App.Services.ComputerUse.ComputerUseAutomationHost(
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>(),

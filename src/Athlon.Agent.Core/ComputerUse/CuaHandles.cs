@@ -12,7 +12,9 @@ public sealed record CuaAppHandle(
     string Id,
     string Title,
     string ProcessName,
-    int? MonitorIndex);
+    int? MonitorIndex,
+    /// <summary>Full path when the helper reported it; preferred grant key over process name.</summary>
+    string? ExecutablePath = null);
 
 /// <summary>Logical window handle, mirroring dsh's <c>CuaWindow.windowId</c>.</summary>
 public sealed record CuaWindowHandle(
@@ -89,18 +91,32 @@ public sealed class CuaSessionHandles
 
     public string NewId(string prefix) => $"{prefix}-{++_next}";
 
-    public CuaAppHandle AddApp(string title, string processName, int? monitorIndex)
+    public CuaAppHandle AddApp(
+        string title,
+        string processName,
+        int? monitorIndex,
+        string? executablePath = null)
     {
-        var handle = new CuaAppHandle(NewId("app"), title, processName, monitorIndex);
+        var handle = new CuaAppHandle(NewId("app"), title, processName, monitorIndex, executablePath);
         _apps[handle.Id] = handle;
         return handle;
     }
 
     /// <summary>Reuses an existing handle for the same target so repeated selections stay stable.</summary>
-    public CuaAppHandle GetOrAddApp(string title, string processName, int? monitorIndex)
+    public CuaAppHandle GetOrAddApp(
+        string title,
+        string processName,
+        int? monitorIndex,
+        string? executablePath = null)
     {
         foreach (var existing in _apps.Values)
         {
+            if (!string.IsNullOrWhiteSpace(executablePath)
+                && string.Equals(existing.ExecutablePath, executablePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return existing;
+            }
+
             if (string.Equals(existing.Title, title, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(existing.ProcessName, processName, StringComparison.OrdinalIgnoreCase)
                 && existing.MonitorIndex == monitorIndex)
@@ -109,7 +125,7 @@ public sealed class CuaSessionHandles
             }
         }
 
-        return AddApp(title, processName, monitorIndex);
+        return AddApp(title, processName, monitorIndex, executablePath);
     }
 
     public CuaAppHandle? FindApp(string id) => _apps.GetValueOrDefault(id);

@@ -46,7 +46,8 @@ internal static class WindowsDesktop
         int Width,
         int Height,
         bool IsForeground,
-        bool IsVisible);
+        bool IsVisible,
+        string? ExecutablePath = null);
 
     /// <summary>
     /// Outcome of an activation attempt. <paramref name="ForegroundTitle"/> is the window that really
@@ -98,7 +99,7 @@ internal static class WindowsDesktop
             }
 
             GetWindowThreadProcessId(hwnd, out var pid);
-            var (processName, actualPid) = ReadProcessIdentity((int)pid);
+            var (processName, actualPid, executablePath) = ReadProcessIdentity((int)pid);
             var bounds = ReadBounds(hwnd);
 
             results.Add(new WindowInfo(
@@ -111,7 +112,8 @@ internal static class WindowsDesktop
                 bounds.Width,
                 bounds.Height,
                 hwnd == foreground,
-                isVisible));
+                isVisible,
+                executablePath));
             return true;
         }, IntPtr.Zero);
 
@@ -444,16 +446,26 @@ internal static class WindowsDesktop
         return buffer.ToString().Trim();
     }
 
-    private static (string ProcessName, int Pid) ReadProcessIdentity(int pid)
+    private static (string ProcessName, int Pid, string? ExecutablePath) ReadProcessIdentity(int pid)
     {
         try
         {
             using var process = Process.GetProcessById(pid);
-            return (process.ProcessName, pid);
+            string? path = null;
+            try
+            {
+                path = process.MainModule?.FileName;
+            }
+            catch (Exception)
+            {
+                // Access denied for elevated/system processes; process name still identifies them.
+            }
+
+            return (process.ProcessName, pid, path);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            return (string.Empty, pid);
+            return (string.Empty, pid, null);
         }
     }
 

@@ -41,7 +41,11 @@ public sealed record ComputerUseObservation(
     string? CoordinateSpace = null,
     string? CaptureVia = null,
     string? UiTreeError = null,
-    bool UiTreePartial = false);
+    bool UiTreePartial = false,
+    /// <summary>Wire value from <see cref="ComputerUseDisturbancePolicy.ToWireValue"/> when an action ran.</summary>
+    string? DisturbanceLevel = null,
+    /// <summary>True when the action used posted window messages instead of the system input queue.</summary>
+    bool? BackgroundInput = null);
 
 public sealed record ComputerUseInteractRequest(
     string FrameId,
@@ -57,7 +61,12 @@ public sealed record ComputerUseInteractRequest(
     int? ImageX = null,
     int? ImageY = null,
     int? EndImageX = null,
-    int? EndImageY = null);
+    int? EndImageY = null,
+    /// <summary>
+    /// Level 1: skip posted window messages and drive the real system mouse/keyboard queue.
+    /// The tool layer must already have allowed this; the host only honours the request.
+    /// </summary>
+    bool ForceSystemInput = false);
 
 public sealed record ComputerUseWaitRequest(
     string Condition,

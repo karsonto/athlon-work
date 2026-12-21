@@ -241,6 +241,9 @@ public sealed class HelperComputerUseInputBackend(CuaHelperClient client, Comput
         }
     }
 
+    /// <inheritdoc />
+    public bool SupportsBackgroundInput => true;
+
     /// <summary>
     /// Posts the action into the target window's queue instead of injecting it at the cursor.
     ///

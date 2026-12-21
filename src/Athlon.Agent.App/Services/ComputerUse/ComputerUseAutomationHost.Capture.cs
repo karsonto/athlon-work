@@ -73,7 +73,7 @@ public sealed partial class ComputerUseAutomationHost
         var (desktop, rootHandle) = ResolveDesktopCapture(monitorX, monitorY, target);
         if (!includeUiTree)
         {
-            return new CapturedState(desktop, EmptyUi(desktop), target);
+            return new CapturedState(desktop, EmptyUi(desktop), target, TargetWindowHandle: rootHandle);
         }
 
         // The picture is already in hand; a failing accessibility read must not take it away. The
@@ -91,11 +91,16 @@ public sealed partial class ComputerUseAutomationHost
                 desktop.ImageWidth,
                 desktop.ImageHeight,
                 rootHandle));
-            return new CapturedState(desktop, foreground, target, UiTreePartial: foreground.Partial);
+            return new CapturedState(
+                desktop,
+                foreground,
+                target,
+                UiTreePartial: foreground.Partial,
+                TargetWindowHandle: rootHandle);
         }
         catch (ComputerUseException ex) when (ex.Code is ComputerUseErrorCodes.UiaTimeout or ComputerUseErrorCodes.ElementGone)
         {
-            return new CapturedState(desktop, EmptyUi(desktop), target, ex.Code);
+            return new CapturedState(desktop, EmptyUi(desktop), target, ex.Code, TargetWindowHandle: rootHandle);
         }
     }
 
@@ -418,7 +423,9 @@ public sealed partial class ComputerUseAutomationHost
         string? usedElementId = null,
         int? resolvedX = null,
         int? resolvedY = null,
-        string? resolvedVia = null)
+        string? resolvedVia = null,
+        string? disturbanceLevel = null,
+        bool? backgroundInput = null)
     {
         var sessionId = runContextAccessor.Current?.SessionId;
         var runId = runContextAccessor.Current?.RunId;
@@ -463,7 +470,9 @@ public sealed partial class ComputerUseAutomationHost
                 resolvedVia,
                 // Reuse the space the previous frame was captured in. Deriving it from the incoming
                 // state dereferenced null on this path, which exists precisely because state is null.
-                CoordinateSpace: previous.CoordinateSpace);
+                CoordinateSpace: previous.CoordinateSpace,
+                DisturbanceLevel: disturbanceLevel,
+                BackgroundInput: backgroundInput);
         }
 
         var frameId = $"frame_{Guid.NewGuid():N}";
@@ -503,7 +512,8 @@ public sealed partial class ComputerUseAutomationHost
             // This path always captured a picture, so the frame's coordinates describe an image the
             // caller received. The default already says so; stated explicitly because the field's
             // meaning is "the model has seen this picture", not "a capture was attempted".
-            HasScreenshot: true);
+            HasScreenshot: true,
+            TargetWindowHandle: state.TargetWindowHandle);
 
         return new ComputerUseObservation(
             frameId,
@@ -528,6 +538,8 @@ public sealed partial class ComputerUseAutomationHost
             CoordinateSpace: ComputerUseCoordinateSpaces.Describe(state.ObserveTarget),
             CaptureVia: state.Desktop.Via,
             UiTreeError: state.UiTreeError,
-            UiTreePartial: state.UiTreePartial);
+            UiTreePartial: state.UiTreePartial,
+            DisturbanceLevel: disturbanceLevel,
+            BackgroundInput: backgroundInput);
     }
 }

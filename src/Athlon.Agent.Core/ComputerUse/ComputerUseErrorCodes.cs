@@ -54,6 +54,13 @@ public static class ComputerUseErrorCodes
     /// <summary>The system mouse/keyboard queue is disabled by settings.</summary>
     public const string SystemInputBlocked = "cua.system_input_blocked";
 
+    /// <summary>
+    /// Window-directed posted input is required but the backend cannot deliver it (no helper).
+    /// Distinct from <see cref="SystemInputBlocked"/> so the caller can deploy the helper rather
+    /// than asking to take over the real pointer.
+    /// </summary>
+    public const string BackgroundInputUnavailable = "cua.background_input_unavailable";
+
     /// <summary>The named application has not been approved for this session.</summary>
     public const string AppAccessDenied = "app_access_denied";
 

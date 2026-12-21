@@ -13,6 +13,7 @@ public enum ComputerUseElementPattern
     Toggle,
     ExpandCollapse,
     Value,
+    Text,
     Scroll,
     ScrollItem
 }
@@ -96,10 +97,14 @@ public static class ComputerUseElementActionResolver
     {
         switch (action)
         {
-            case "click":
+            case "click" or "invoke":
                 return ClickFallbacks;
-            case "type_text":
+            case "type_text" or "set_value":
                 return [ComputerUseElementPattern.Value];
+            case "select_text":
+                // Text only — a ValuePattern fallback would SetValue the search string into the
+                // control, which is the opposite of selecting existing content.
+                return [ComputerUseElementPattern.Text];
             case "scroll":
                 return ScrollFallbacks;
             case "key" or "hotkey":
@@ -124,12 +129,12 @@ public static class ComputerUseElementActionResolver
     {
         switch (action)
         {
-            case "click":
+            case "click" or "invoke":
                 return new ComputerUseElementActionPlan(
                     ComputerUseElementPattern.Invoke,
                     Value: null,
                     VerifyWrite: false);
-            case "type_text":
+            case "type_text" or "set_value":
                 if (text is null)
                 {
                     return null;
@@ -141,6 +146,13 @@ public static class ComputerUseElementActionResolver
                     ComputerUseElementPattern.Value,
                     Value: text,
                     VerifyWrite: true);
+            case "select_text":
+                // Empty text means "select the whole control contents"; a non-empty string asks the
+                // TextPattern to find and select that substring. Never falls back to typing.
+                return new ComputerUseElementActionPlan(
+                    ComputerUseElementPattern.Text,
+                    Value: text ?? string.Empty,
+                    VerifyWrite: false);
             case "scroll":
                 return new ComputerUseElementActionPlan(
                     ComputerUseElementPattern.Scroll,

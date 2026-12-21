@@ -357,6 +357,27 @@ public sealed class ComputerUseUiAutomationService : IComputerUseUiBackend
 
                 ((ScrollItemPattern)scrollItem).ScrollIntoView();
                 return ComputerUseElementActionResult.Success();
+            case ComputerUseElementPattern.Text:
+                if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var textPatternObj))
+                {
+                    return null;
+                }
+
+                var textPattern = (TextPattern)textPatternObj;
+                if (string.IsNullOrEmpty(text))
+                {
+                    textPattern.DocumentRange.Select();
+                    return ComputerUseElementActionResult.Success();
+                }
+
+                var found = textPattern.DocumentRange.FindText(text, backward: false, ignoreCase: true);
+                if (found is null)
+                {
+                    return ComputerUseElementActionResult.Unavailable();
+                }
+
+                found.Select();
+                return ComputerUseElementActionResult.Success();
             default:
                 return null;
         }

@@ -124,4 +124,13 @@ public interface IComputerUseInputBackend
         string? text,
         string? key,
         CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
+    /// Whether this backend can post window-directed input without moving the system pointer.
+    ///
+    /// The in-process input service cannot; only the helper's PostMessage path can. Callers that
+    /// prefer background input must refuse coordinate injection when this is false rather than
+    /// silently falling through to SendInput and claiming Level 4.
+    /// </summary>
+    bool SupportsBackgroundInput => false;
 }

@@ -16,6 +16,13 @@ public sealed class ComputerUseBackgroundInputPreferenceTests
     }
 
     [Fact]
+    public void BlockSystemInput_DefaultsToTrue()
+    {
+        Assert.True(new ComputerUseSettings().BlockSystemInput);
+        Assert.False(ComputerUseDisturbancePolicy.AdvertisesSystemInput(blockSystemInput: true));
+    }
+
+    [Fact]
     public void AllowDesktopFallback_DefaultsToFalse()
     {
         // True would mean a covered window silently reports the agent's own pixels as the target.

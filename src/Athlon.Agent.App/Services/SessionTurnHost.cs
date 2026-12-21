@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.BehaviorReport;
+using Athlon.Agent.Core.ComputerUse;
 using Athlon.Agent.Core.Debug;
 using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Core.Plan;
@@ -60,6 +61,7 @@ public sealed class SessionTurnHost
     private readonly AppSettings _settings;
     private readonly IConversationTranscriptWriter _transcript;
     private readonly SessionRuntimeStore? _runtimeStore;
+    private readonly IComputerUseAutomationHost? _computerUse;
     private readonly ConcurrentDictionary<string, SessionTurnRunner> _runners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Queue<QueuedTurnPayload>> _queues = new(StringComparer.Ordinal);
     private readonly object _startGate = new();
@@ -72,7 +74,8 @@ public sealed class SessionTurnHost
         IFileStorageService storage,
         AppSettings settings,
         IConversationTranscriptWriter? transcriptWriter = null,
-        SessionRuntimeStore? runtimeStore = null)
+        SessionRuntimeStore? runtimeStore = null,
+        IComputerUseAutomationHost? computerUse = null)
     {
         _orchestrator = orchestrator;
         _debugOrchestrator = debugOrchestrator;
@@ -81,6 +84,7 @@ public sealed class SessionTurnHost
         _settings = settings;
         _transcript = transcriptWriter ?? new ImmediateConversationTranscriptWriter(storage);
         _runtimeStore = runtimeStore;
+        _computerUse = computerUse;
     }
 
     public event EventHandler<SessionTurnCompletedEventArgs>? TurnCompleted;
@@ -366,6 +370,13 @@ public sealed class SessionTurnHost
         _runners.TryRemove(runner.SessionId, out _);
         TurnStateChanged?.Invoke(this, runner.SessionId);
 
+        // Held mouse/key state outlives a cancelled or failed turn unless we release it here. Success
+        // paths that already called releaseInputs are a no-op.
+        if (runner.ComputerUseActive && _computerUse is not null)
+        {
+            _ = ReleaseComputerUseInputsAsync();
+        }
+
         var outcome = error is not null
             ? "failed"
             : cancelled || timedOut
@@ -403,6 +414,19 @@ public sealed class SessionTurnHost
                 runner.UserInput,
                 runner.ImageAttachments,
                 runner.ComputerUseActive));
+    }
+
+    private async Task ReleaseComputerUseInputsAsync()
+    {
+        try
+        {
+            await _computerUse!.ReleaseInputsAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Cleanup must not fail the turn lifecycle; a stuck button is still better reported
+            // than a crashed host.
+        }
     }
 
     private sealed class SessionTurnRunner

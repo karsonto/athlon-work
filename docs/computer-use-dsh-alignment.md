@@ -96,3 +96,18 @@ cua_get_api_reference : 返回方法清单与坐标规则（模型按需拉取�
 - 本机 `dotnet build Athlon.Agent.slnx -m:1 -nodeReuse:false`（并行节点会崩，见下）；
 - 前端改动后 `npm run build` 并提交 `Assets/Chat` 产物；
 - 失败用例必须区分「本次引入」与「既有红」：用 `git stash` 基线复跑对比。
+
+## 6. P0/P1 已修项（相对 dsh 对齐缺陷）
+
+| 项 | 修复 |
+|---|---|
+| 后台输入绑错窗 | `FrameState.TargetWindowHandle` = 观察时 `rootHandle`；post 不再用前景 HWND |
+| `useSystemInput` 门禁与执行脱节 | `ComputerUseInteractRequest.ForceSystemInput` 贯通；结果回传 `level` / `background_input` |
+| 无 helper 静默 SendInput | `SupportsBackgroundInput`；窗口目标且无 post 能力时拒绝而非冒充 Level 4 |
+| `selectText`→`type_text` | `select_text` + TextPattern；`set_value`/`invoke` 真语义 |
+| Schema 含未实现方法 | 移除 `launchApp`/`mouseMove`/`toggleMouse`/`paste`/`sendKeyEvent`；Capabilities 与 show/activate 一致 |
+| 授权 | Approve/Deny 经 `IToolApprovalGate.OnApprovalDecisionAsync` 写入；Unknown 不再自动 Allowed；优先 `executablePath` |
+| 取消释 held | `SessionTurnHost` 在 CU turn 结束时 `ReleaseInputsAsync` |
+| Helper prepare | `CuaHelperUiObserver` 接高亮 + pointer gate |
+
+**本轮不做（P2）：** 真 TS `cua_run_code`、macOS provider、独立 skill 文件、实现已从 schema 拿掉的 API。

@@ -77,7 +77,10 @@ public sealed partial class ComputerUseAutomationHost(
         // provider cost the model every piece of evidence at once instead of just the tree.
         string? UiTreeError = null,
         // True when the walk hit its budget or a control vanished mid-read, so the rows are a subset.
-        bool UiTreePartial = false);
+        bool UiTreePartial = false,
+        // Window the observation targeted. Background input must post here — never to the UIA
+        // "foreground" handle, which is often the agent shell while the user stays in chat.
+        nint TargetWindowHandle = 0);
 
     private sealed record FrameState(
         string FrameId,
@@ -109,7 +112,10 @@ public sealed partial class ComputerUseAutomationHost(
         // screenshot suppression reuses the previous geometry, so the frame carries coordinates but
         // no image the caller has seen. A pointer action on such a frame is aimed at a picture that
         // was never delivered, which is what ScreenshotRequired reports.
-        bool HasScreenshot = true);
+        bool HasScreenshot = true,
+        // Handle ResolveDesktopCapture picked for this observation. Posted Level-4 input uses this
+        // exclusively; ForegroundWindowHandle is only for cursor-monitor freshness gates.
+        nint TargetWindowHandle = 0);
 
     private sealed record ClickPoint(int X, int Y);
 

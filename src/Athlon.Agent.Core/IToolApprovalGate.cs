@@ -17,6 +17,17 @@ public interface IToolApprovalGate
         ToolDefinition definition,
         ToolCallArguments arguments,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Called after the user (or an automatic policy) decides on an approval card. Used to persist
+    /// application grants for Computer Use so Approve/Deny stick across calls.
+    /// </summary>
+    ValueTask OnApprovalDecisionAsync(
+        ToolDefinition definition,
+        ToolCallArguments arguments,
+        ToolApprovalDecision decision,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
 }
 
 /// <summary>Gate used when no tool grants a narrow approval exemption.</summary>

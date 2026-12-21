@@ -216,7 +216,22 @@ public sealed partial class ComputerUseAutomationHost
                     return await SettleAndCaptureAsync().ConfigureAwait(false);
                 }
 
-                if ((useElementForPointer || useElementForTyping)
+                // set_value / select_text must not fall through to typing or clicking: that would
+                // silently change the channel and report success for the wrong operation.
+                if (!usedElementNative
+                    && ComputerUseActionKinds.IsHardNativeOnlyAction(request.Action)
+                    && hasElementId
+                    && !hasImagePoint)
+                {
+                    throw new ComputerUseException(
+                        ComputerUseElementActionErrors.PatternUnavailable,
+                        $"Element '{request.ElementId}' does not expose a UI Automation pattern for "
+                        + $"{request.Action}.",
+                        "Re-read getState and pick a control that supports the action, or use click/"
+                        + "typeText on coordinates if you intentionally want a lower-level channel.");
+                }
+
+                if ((useElementForPointer || useElementForTyping || request.Action == "invoke")
                     && hasElementId)
                 {
                     // Resolve the click point after the overlay is hidden so focus/geometry are stable.
@@ -332,18 +347,30 @@ public sealed partial class ComputerUseAutomationHost
                 var inputStarted = ComputerUseTiming.Stamp();
                 try
                 {
-                    // A window-targeted frame posts into that window's own message queue first. System
-                    // input would activate the window under the pointer, which is exactly the
-                    // "the operated application jumps to the front mid-run" behaviour: posting leaves
-                    // the user's focus and z-order alone. Actions that need a real pointer (drag,
-                    // scroll, held buttons) and frameworks that ignore synthetic messages fall through
-                    // to the system route below.
-                    var posted = _settings.PreferBackgroundInput
+                    // Level 1: the caller asked for the real system queue. Do not post, and do not
+                    // report background_input just because PreferBackgroundInput is on.
+                    var forceSystem = request.ForceSystemInput;
+                    var targetHwnd = frame.TargetWindowHandle;
+                    var wantBackground = !forceSystem
+                        && _settings.PreferBackgroundInput
                         && frame.ObserveTarget is not null
-                        && frame.ForegroundWindowHandle != 0
+                        && targetHwnd != 0;
+
+                    if (wantBackground && !inputService.SupportsBackgroundInput)
+                    {
+                        // Without the helper, PreferBackgroundInput used to fall through to SendInput
+                        // while still looking like Level 4. Refuse instead of lying.
+                        throw new ComputerUseException(
+                            ComputerUseErrorCodes.BackgroundInputUnavailable,
+                            "Window-directed background input needs the Computer Use helper.",
+                            "Deploy Athlon.Agent.CuaHelper, or enable system input in settings and "
+                            + "pass useSystemInput: true for this call.");
+                    }
+
+                    var posted = wantBackground
                         && await inputService.TryExecuteBackgroundAsync(
-                            frame.ForegroundWindowHandle,
-                            request.Action,
+                            targetHwnd,
+                            request.Action == "invoke" ? "click" : request.Action,
                             x,
                             y,
                             request.Text,
@@ -353,6 +380,9 @@ public sealed partial class ComputerUseAutomationHost
 
                     if (!posted)
                     {
+                        // Helper present but the target ignored synthetic messages: fall through to
+                        // system input (documented). The refuse-instead-of-lying path above only
+                        // covers backends that cannot post at all.
                         if (useElementForTyping)
                         {
                             await inputService.ExecuteAsync(
@@ -367,8 +397,9 @@ public sealed partial class ComputerUseAutomationHost
                                 CancellationToken.None).ConfigureAwait(false);
                         }
 
+                        var systemAction = request.Action == "invoke" ? "click" : request.Action;
                         await inputService.ExecuteAsync(
-                            request.Action,
+                            systemAction,
                             x,
                             y,
                             endX,
@@ -377,6 +408,11 @@ public sealed partial class ComputerUseAutomationHost
                             request.Key,
                             request.ScrollDelta,
                             CancellationToken.None).ConfigureAwait(false);
+                    }
+
+                    if (request.Action == "invoke" && !usedElementNative)
+                    {
+                        actualStrategy = ComputerUseResolveStrategy.ElementPoint;
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -465,6 +501,16 @@ public sealed partial class ComputerUseAutomationHost
 
             phaseTimings.TotalMs = ComputerUseTiming.ElapsedMs(overlayHiddenAt);
 
+            var disturbance = ComputerUseDisturbancePolicy.ForInteraction(request.ForceSystemInput);
+            if (usedElementNative || usedBackgroundInput)
+            {
+                disturbance = ComputerUseDisturbanceLevel.Level4WindowTargeted;
+            }
+
+            var viaWire = request.Action == "invoke" && !usedElementNative && !usedBackgroundInput
+                ? "coordinate_fallback"
+                : ComputerUseResolveStrategyClassifier.ToWireValue(actualStrategy);
+
             await auditLog.WriteAsync(
                 "cua",
                 new
@@ -480,8 +526,11 @@ public sealed partial class ComputerUseAutomationHost
                     resolved_y = usedElementNative ? (int?)null : resolvedY,
                     end_x = resolvedEndX,
                     end_y = resolvedEndY,
-                    resolved_via = ComputerUseResolveStrategyClassifier.ToWireValue(actualStrategy),
+                    resolved_via = viaWire,
                     background_input = usedBackgroundInput,
+                    level = ComputerUseDisturbancePolicy.ToWireValue(disturbance),
+                    force_system_input = request.ForceSystemInput,
+                    target_hwnd = (long)frame.TargetWindowHandle,
                     foreground_window = result?.Ui.ForegroundWindowTitle ?? frame.ForegroundWindowTitle,
                     timings = phaseTimings.ToPayload()
                 },
@@ -494,7 +543,9 @@ public sealed partial class ComputerUseAutomationHost
                 usedElementId: usedElementId,
                 resolvedX: usedElementNative ? null : resolvedX,
                 resolvedY: usedElementNative ? null : resolvedY,
-                resolvedVia: ComputerUseResolveStrategyClassifier.ToWireValue(actualStrategy))
+                resolvedVia: viaWire,
+                disturbanceLevel: ComputerUseDisturbancePolicy.ToWireValue(disturbance),
+                backgroundInput: usedBackgroundInput || usedElementNative)
                 .ConfigureAwait(false);
         }
         finally

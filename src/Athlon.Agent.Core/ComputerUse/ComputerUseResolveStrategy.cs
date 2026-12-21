@@ -31,7 +31,7 @@ public static class ComputerUseActionKinds
     /// <summary>Actions that must move the pointer to a coordinate.</summary>
     public static bool IsPointerAction(string? action) => action is
         "click" or "double_click" or "right_click" or "drag" or "scroll"
-        or "mouse_down" or "mouse_up";
+        or "mouse_down" or "mouse_up" or "invoke";
 
     /// <summary>
     /// Actions that leave an input held after the call returns. They are stateful, so a failure or a
@@ -45,7 +45,15 @@ public static class ComputerUseActionKinds
     /// pattern exists, can complete without moving the pointer.
     /// </summary>
     public static bool IsLayoutNeutralAction(string? action) => action is
-        "type_text" or "key" or "hotkey" or "scroll";
+        "type_text" or "set_value" or "select_text" or "key" or "hotkey" or "scroll";
+
+    /// <summary>
+    /// Element-native actions that must not fall through to typing or coordinate clicks when no
+    /// pattern applies. The caller gets <c>element_pattern_unavailable</c> instead of a silent
+    /// wrong channel.
+    /// </summary>
+    public static bool IsHardNativeOnlyAction(string? action) => action is
+        "set_value" or "select_text";
 }
 
 /// <summary>
@@ -63,7 +71,10 @@ public static class ComputerUseResolveStrategyClassifier
     private static readonly HashSet<string> ElementNativeActions = new(StringComparer.Ordinal)
     {
         "click",
+        "invoke",
         "type_text",
+        "set_value",
+        "select_text",
         "key",
         "hotkey",
         "scroll"

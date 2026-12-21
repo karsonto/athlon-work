@@ -31,7 +31,7 @@ public sealed class CuaTool(
         "click", "typeText", "pressKey", "scroll", "drag",
         "mouseDown", "mouseUp", "keyDown", "keyUp", "releaseInputs",
         "backgroundClick", "backgroundText",
-        "show", "activate", "launchApp", "mouseMove", "toggleMouse", "paste", "sendKeyEvent",
+        "show", "activate",
         "runCode"
     ];
 
@@ -41,7 +41,8 @@ public sealed class CuaTool(
         "getState", "screenshot", "invoke", "setValue", "performAction", "selectText",
         "click", "typeText", "pressKey", "scroll", "drag",
         "mouseDown", "mouseUp", "keyDown", "keyUp",
-        "backgroundClick", "backgroundText"
+        "backgroundClick", "backgroundText",
+        "show", "activate"
     };
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
@@ -157,19 +158,19 @@ public sealed class CuaTool(
             "backgroundText" => await BackgroundTextAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "getState" => await ReadStateAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             "screenshot" => await ScreenshotAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "invoke" => await ActAsync("click", parameters, session, cancellationToken).ConfigureAwait(false),
-            "setValue" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
-            "performAction" => await PerformActionAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "selectText" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
-            "click" => await ClickAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "typeText" => await ActAsync("type_text", parameters, session, cancellationToken).ConfigureAwait(false),
-            "pressKey" => await PressKeyAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "scroll" => await ScrollAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "drag" => await DragAsync(parameters, session, cancellationToken).ConfigureAwait(false),
-            "mouseDown" => await ActAsync("mouse_down", parameters, session, cancellationToken).ConfigureAwait(false),
-            "mouseUp" => await ActAsync("mouse_up", parameters, session, cancellationToken).ConfigureAwait(false),
-            "keyDown" => await KeyHoldAsync("key_down", parameters, session, cancellationToken).ConfigureAwait(false),
-            "keyUp" => await KeyHoldAsync("key_up", parameters, session, cancellationToken).ConfigureAwait(false),
+            "invoke" => await ActAsync("invoke", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "setValue" => await ActAsync("set_value", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "performAction" => await PerformActionAsync(parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "selectText" => await ActAsync("select_text", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "click" => await ClickAsync(parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "typeText" => await ActAsync("type_text", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "pressKey" => await PressKeyAsync(parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "scroll" => await ScrollAsync(parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "drag" => await DragAsync(parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "mouseDown" => await ActAsync("mouse_down", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "mouseUp" => await ActAsync("mouse_up", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "keyDown" => await KeyHoldAsync("key_down", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
+            "keyUp" => await KeyHoldAsync("key_up", parameters, session, useSystemInput, cancellationToken).ConfigureAwait(false),
             "releaseInputs" => await ReleaseInputsAsync(cancellationToken).ConfigureAwait(false),
             "runCode" => await RunProgramAsync(parameters, session, cancellationToken).ConfigureAwait(false),
             _ => Unsupported(method)
@@ -192,7 +193,11 @@ public sealed class CuaTool(
             return null;
         }
 
-        var appKey = string.IsNullOrWhiteSpace(app.ProcessName) ? app.Title : app.ProcessName;
+        // Prefer the reusable executable path when the helper reported one; process name / title are
+        // fallbacks for processes that refuse MainModule access.
+        var appKey = !string.IsNullOrWhiteSpace(app.ExecutablePath)
+            ? app.ExecutablePath!
+            : string.IsNullOrWhiteSpace(app.ProcessName) ? app.Title : app.ProcessName;
         if (string.IsNullOrWhiteSpace(appKey))
         {
             return null;
@@ -207,18 +212,13 @@ public sealed class CuaTool(
                 {
                     code = "cua.app_denied",
                     message = $"Application `{app.Title}` is refused for computer use.",
-                    hint = "Ask the user to re-enable it, then select the application again."
+                    hint = "Ask the user to re-enable it from Settings → Computer Use grants, then select the application again."
                 }));
         }
 
-        if (decision == CuaGrantDecision.Unknown)
-        {
-            // The per-call approval card is the ask; recording its answer per application is what
-            // makes a refusal stick and stops the same app from being offered again.
-            await grants.RecordAsync(appKey, app.Title, CuaGrantDecision.Allowed, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
+        // Allowed / Unknown: do not record here. Allowed is written only when the approval card
+        // returns Approve (see CuaApplicationApprovalGate.OnApprovalDecisionAsync). Recording on
+        // Unknown used to treat "approval disabled" and "card not shown" as lasting consent.
         return null;
     }
 
@@ -536,7 +536,8 @@ public sealed class CuaTool(
                 var app = session.GetOrAddApp(
                     ReadString(window, "title") ?? string.Empty,
                     ReadString(window, "processName") ?? string.Empty,
-                    monitorIndex: null);
+                    monitorIndex: null,
+                    executablePath: ReadString(window, "executablePath"));
                 session.GetOrAddWindow(app, hwnd, (int)ReadInt64(window, "processId"));
             }
         }
@@ -972,6 +973,7 @@ public sealed class CuaTool(
         string action,
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var snapshot = ResolveSnapshot(parameters, session);
@@ -987,7 +989,8 @@ public sealed class CuaTool(
             ParamString(parameters, "elementId") ?? ParamString(parameters, "element"),
             Text: ParamString(parameters, "text") ?? ParamString(parameters, "value"),
             ImageX: imageX,
-            ImageY: imageY);
+            ImageY: imageY,
+            ForceSystemInput: forceSystemInput);
 
         // A stale frame is not a user error the model can reason about: by the time it reads the
         // message and re-observes, its coordinates describe a desktop that has already moved on.
@@ -1029,7 +1032,8 @@ public sealed class CuaTool(
                         FrameId = refreshed.FrameId,
                         ElementId = elementId,
                         ImageX = null,
-                        ImageY = null
+                        ImageY = null,
+                        ForceSystemInput = forceSystemInput
                     };
                     observation = await host
                         .InteractAsync(request, cancellationToken)
@@ -1049,8 +1053,10 @@ public sealed class CuaTool(
                         {
                             snapshotId = downgraded.Id,
                             retried_on_element = elementId,
-                            level = ComputerUseDisturbancePolicy.ToWireValue(
-                                ComputerUseDisturbanceLevel.Level4WindowTargeted)
+                            level = observation.DisturbanceLevel
+                                ?? ComputerUseDisturbancePolicy.ToWireValue(
+                                    ComputerUseDisturbanceLevel.Level4WindowTargeted),
+                            background_input = observation.BackgroundInput ?? false
                         });
                 }
 
@@ -1077,7 +1083,8 @@ public sealed class CuaTool(
             request = request with
             {
                 FrameId = refreshed.FrameId,
-                ElementId = ParamString(parameters, "elementId") ?? ParamString(parameters, "element")
+                ElementId = ParamString(parameters, "elementId") ?? ParamString(parameters, "element"),
+                ForceSystemInput = forceSystemInput
             };
             observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
         }
@@ -1089,10 +1096,7 @@ public sealed class CuaTool(
             observation.ForegroundWindowTitle,
             observation.ForegroundProcessName,
             GeometryOf(observation));
-        return ComputerUseToolHelper.FromObservation(
-            "Desktop action completed",
-            observation,
-            new { snapshotId = next.Id });
+        return ActionResult(observation, next.Id, forceSystemInput);
     }
 
     /// <summary>
@@ -1105,17 +1109,20 @@ public sealed class CuaTool(
     private async Task<ToolResult> ClickAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var button = ParamString(parameters, "mouseButton") ?? "left";
         var count = ParamInt(parameters, "clickCount") ?? 1;
         var action = button == "right" ? "right_click" : count > 1 ? "double_click" : "click";
-        return await ActAsync(action, parameters, session, cancellationToken).ConfigureAwait(false);
+        return await ActAsync(action, parameters, session, forceSystemInput, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<ToolResult> PressKeyAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var key = ParamString(parameters, "key");
@@ -1138,7 +1145,8 @@ public sealed class CuaTool(
                 modifiers.Count == 0 ? "key" : "hotkey",
                 ParamString(parameters, "elementId"),
                 Text: null,
-                Key: expression),
+                Key: expression,
+                ForceSystemInput: forceSystemInput),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1147,10 +1155,7 @@ public sealed class CuaTool(
             observation.ForegroundWindowTitle,
             observation.ForegroundProcessName,
             GeometryOf(observation));
-        return ComputerUseToolHelper.FromObservation(
-            "Desktop action completed",
-            observation,
-            new { snapshotId = next.Id });
+        return ActionResult(observation, next.Id, forceSystemInput);
     }
 
     /// <summary>
@@ -1161,6 +1166,7 @@ public sealed class CuaTool(
         string action,
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var key = ParamString(parameters, "key");
@@ -1183,7 +1189,8 @@ public sealed class CuaTool(
                 action,
                 ParamString(parameters, "elementId"),
                 Text: null,
-                Key: expression),
+                Key: expression,
+                ForceSystemInput: forceSystemInput),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1192,10 +1199,7 @@ public sealed class CuaTool(
             observation.ForegroundWindowTitle,
             observation.ForegroundProcessName,
             GeometryOf(observation));
-        return ComputerUseToolHelper.FromObservation(
-            "Desktop action completed",
-            observation,
-            new { snapshotId = next.Id });
+        return ActionResult(observation, next.Id, forceSystemInput);
     }
 
     /// <summary>
@@ -1213,6 +1217,7 @@ public sealed class CuaTool(
     private async Task<ToolResult> ScrollAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var deltaLines = ParamInt(parameters, "deltaLinesY") ?? ParamInt(parameters, "delta") ?? 0;
@@ -1235,7 +1240,8 @@ public sealed class CuaTool(
                 ParamString(parameters, "elementId"),
                 ScrollDelta: deltaLines * 120,
                 ImageX: imageX,
-                ImageY: imageY),
+                ImageY: imageY,
+                ForceSystemInput: forceSystemInput),
             cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1244,15 +1250,13 @@ public sealed class CuaTool(
             observation.ForegroundWindowTitle,
             observation.ForegroundProcessName,
             GeometryOf(observation));
-        return ComputerUseToolHelper.FromObservation(
-            "Desktop action completed",
-            observation,
-            new { snapshotId = next.Id });
+        return ActionResult(observation, next.Id, forceSystemInput);
     }
 
     private async Task<ToolResult> DragAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var snapshot = ResolveSnapshot(parameters, session);
@@ -1269,7 +1273,8 @@ public sealed class CuaTool(
             ImageX: imageX,
             ImageY: imageY,
             EndImageX: ParamInt(parameters, "toX"),
-            EndImageY: ParamInt(parameters, "toY"));
+            EndImageY: ParamInt(parameters, "toY"),
+            ForceSystemInput: forceSystemInput);
         var observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
         var next = session.SetSnapshot(
             snapshot.AppId,
@@ -1278,27 +1283,45 @@ public sealed class CuaTool(
             observation.ForegroundWindowTitle,
             observation.ForegroundProcessName,
             GeometryOf(observation));
-        return ComputerUseToolHelper.FromObservation(
-            "Desktop action completed",
-            observation,
-            new { snapshotId = next.Id });
+        return ActionResult(observation, next.Id, forceSystemInput);
     }
 
     private async Task<ToolResult> PerformActionAsync(
         JsonElement? parameters,
         CuaSessionHandles session,
+        bool forceSystemInput,
         CancellationToken cancellationToken)
     {
         var name = ParamString(parameters, "action") ?? ParamString(parameters, "name");
         return name switch
         {
-            "invoke" or "focus" or "click" => await ActAsync("click", parameters, session, cancellationToken)
+            "invoke" or "focus" => await ActAsync("invoke", parameters, session, forceSystemInput, cancellationToken)
                 .ConfigureAwait(false),
-            "setValue" or "setText" => await ActAsync("type_text", parameters, session, cancellationToken)
+            "click" => await ActAsync("click", parameters, session, forceSystemInput, cancellationToken)
+                .ConfigureAwait(false),
+            "setValue" or "setText" => await ActAsync("set_value", parameters, session, forceSystemInput, cancellationToken)
+                .ConfigureAwait(false),
+            "selectText" => await ActAsync("select_text", parameters, session, forceSystemInput, cancellationToken)
                 .ConfigureAwait(false),
             _ => Unsupported(name ?? "performAction")
         };
     }
+
+    private static ToolResult ActionResult(
+        ComputerUseObservation observation,
+        string snapshotId,
+        bool forceSystemInput) =>
+        ComputerUseToolHelper.FromObservation(
+            "Desktop action completed",
+            observation,
+            new
+            {
+                snapshotId,
+                level = observation.DisturbanceLevel
+                    ?? ComputerUseDisturbancePolicy.ToWireValue(
+                        ComputerUseDisturbancePolicy.ForInteraction(forceSystemInput)),
+                background_input = observation.BackgroundInput ?? false
+            });
 
     // --- program mode -----------------------------------------------------------------------
 
@@ -1705,23 +1728,34 @@ public sealed class CuaTool(
         JsonSerializer.Serialize(
             session.Apps.Select(app => new { id = app.Id, displayName = app.Title, processName = app.ProcessName }));
 
-    private static string CapabilitiesJson() =>
-        JsonSerializer.Serialize(new
+    private string CapabilitiesJson()
+    {
+        var backgroundInput = helper is not null;
+        var systemInputAllowed = ComputerUseDisturbancePolicy.AdvertisesSystemInput(!ComputerUse.BlockSystemInput);
+        return JsonSerializer.Serialize(new
         {
             appLevelAccessibility = false,
             windowLevelAccessibility = true,
             keyboard = new[] { "app", "window" },
-            systemInput = false,
+            systemInput = systemInputAllowed,
+            backgroundInput,
             screenshot = true,
+            show = true,
+            activate = true,
             mouse = new[] { "click", "doubleClick", "rightClick", "scroll", "drag" },
             notes = new[]
             {
-                "App/window handles are logical (title/process) until the native helper phase.",
-                "listApps reports applications selected in this session; getApp resolves a selector directly.",
+                "Window handles carry real hwnds when the Computer Use helper is running.",
+                "listApps reports applications selected in this session; getApp resolves against the live window list.",
                 "runCode batches several cua steps into one call; each step still needs app consent.",
-                "launchApp, show, mouseMove, toggleMouse, paste and sendKeyEvent are not available yet."
+                "show raises without focus; activate takes the foreground — prefer show/background*/invoke first.",
+                backgroundInput
+                    ? "backgroundInput is available: posted window messages do not move the system pointer."
+                    : "backgroundInput is unavailable without Athlon.Agent.CuaHelper; window-targeted clicks will refuse rather than silently use SendInput.",
+                "Not in this build: launchApp, mouseMove, toggleMouse, paste, sendKeyEvent."
             }
         });
+    }
 }
 
 /// <summary>
@@ -1814,8 +1848,12 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           1  system_input     drives the real mouse/keyboard queue. Disabled unless the user turns it
                               on, in which case `useSystemInput: true` appears as a parameter.
           Escalate only when the lower level was refused, and never repeat the same call that failed.
+          Do not call activate by default. Prefer invoke/setValue over click/typeText when the tree
+          exposes the control. Prefer show over activate for minimized windows.
 
-          - Not available in this build: show, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
+          - Not available in this build: launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
+          - Approvals are per application (executable path when known, otherwise process name), not
+            per session. cua_reset clears handles only; grants remain.
         """;
 }
 
@@ -1979,6 +2017,16 @@ public static class ComputerUseToolHelper
             if (!string.IsNullOrWhiteSpace(observation.ResolvedVia))
             {
                 writer.WriteString("resolved_via", observation.ResolvedVia);
+            }
+
+            if (!string.IsNullOrWhiteSpace(observation.DisturbanceLevel))
+            {
+                writer.WriteString("level", observation.DisturbanceLevel);
+            }
+
+            if (observation.BackgroundInput is { } background)
+            {
+                writer.WriteBoolean("background_input", background);
             }
 
             writer.WritePropertyName("ui_tree");

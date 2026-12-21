@@ -254,6 +254,26 @@ public sealed class ToolInvocationPipeline(
             }
         }
 
+        // Persist Computer Use application grants from an explicit card decision only — not from
+        // approval-disabled auto-approve, and not from pre_approved (already stored).
+        if (approvalGate is not null
+            && pendingApproval is not null
+            && approvalDecision is ToolApprovalDecision.Approved or ToolApprovalDecision.Denied)
+        {
+            try
+            {
+                await approvalGate.OnApprovalDecisionAsync(
+                    definition,
+                    normalizedArguments,
+                    approvalDecision,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Grant persistence must not block the tool; the per-call decision already stands.
+            }
+        }
+
         var blocked = ToolInvocationPolicyEnforcer.TryBlockInvocation(
             definition,
             approvalDecision,
