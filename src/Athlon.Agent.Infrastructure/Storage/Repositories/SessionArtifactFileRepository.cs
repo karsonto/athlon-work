@@ -174,6 +174,55 @@ public sealed class SessionArtifactFileRepository(SessionDirectoryService sessio
         return matches;
     }
 
+    public async Task<IReadOnlyDictionary<string, ChatMessage>> LoadTranscriptMessageCatalogAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        var catalog = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
+        var transcriptDir = GetSessionTranscriptsDirectory(sessionId);
+        if (!Directory.Exists(transcriptDir))
+        {
+            return catalog;
+        }
+
+        // Oldest first so a newer archive overwrites the same message id.
+        var paths = Directory.EnumerateFiles(transcriptDir, "transcript_*.jsonl")
+            .Where(path => IsTranscriptFileName(Path.GetFileName(path)))
+            .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
+            .ToArray();
+
+        foreach (var path in paths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await foreach (var line in File.ReadLinesAsync(path, cancellationToken).ConfigureAwait(false))
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                ChatMessage? message;
+                try
+                {
+                    message = JsonSerializer.Deserialize<ChatMessage>(line, JsonFileStore.JsonLineOptions);
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+
+                if (message is null || string.IsNullOrWhiteSpace(message.Id))
+                {
+                    continue;
+                }
+
+                catalog[message.Id] = message;
+            }
+        }
+
+        return catalog;
+    }
+
     public async Task<string> ReadHandoffNoteAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         var path = GetHandoffNotePath(sessionId);

@@ -190,6 +190,27 @@
   <data name="Chat_ForkFailed" xml:space="preserve">
     <value>无法从这条消息分叉</value>
   </data>
+  <data name="Chat_ForkPartialHistory" xml:space="preserve">
+    <value>分叉已创建，但部分压缩前历史无法还原</value>
+  </data>
+  <data name="Chat_Delete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Chat_DeleteTitle" xml:space="preserve">
+    <value>删除这条对话？</value>
+  </data>
+  <data name="Chat_DeleteMessage" xml:space="preserve">
+    <value>将从当前会话历史中删除这条用户消息及其后的助手回复与工具结果，直到下一条用户消息为止。模型后续回合将不再看到这些内容。</value>
+  </data>
+  <data name="Chat_DeleteDone" xml:space="preserve">
+    <value>已从对话历史删除</value>
+  </data>
+  <data name="Chat_DeleteFailed" xml:space="preserve">
+    <value>无法删除这条消息</value>
+  </data>
+  <data name="Chat_DeleteBusy" xml:space="preserve">
+    <value>请先停止当前回合再删除</value>
+  </data>
   <data name="Chat_Play" xml:space="preserve">
     <value>朗读这条消息</value>
   </data>

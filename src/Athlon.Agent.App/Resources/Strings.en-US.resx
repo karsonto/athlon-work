@@ -190,6 +190,27 @@
   <data name="Chat_ForkFailed" xml:space="preserve">
     <value>Can't fork from this message</value>
   </data>
+  <data name="Chat_ForkPartialHistory" xml:space="preserve">
+    <value>Fork created, but some pre-compaction history could not be restored</value>
+  </data>
+  <data name="Chat_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Chat_DeleteTitle" xml:space="preserve">
+    <value>Delete this turn?</value>
+  </data>
+  <data name="Chat_DeleteMessage" xml:space="preserve">
+    <value>This removes the user message and the following assistant reply and tool results until the next user message. Later model turns will not see that content.</value>
+  </data>
+  <data name="Chat_DeleteDone" xml:space="preserve">
+    <value>Removed from conversation history</value>
+  </data>
+  <data name="Chat_DeleteFailed" xml:space="preserve">
+    <value>Couldn't delete this message</value>
+  </data>
+  <data name="Chat_DeleteBusy" xml:space="preserve">
+    <value>Stop the current turn before deleting</value>
+  </data>
   <data name="Chat_Play" xml:space="preserve">
     <value>Read this message aloud</value>
   </data>

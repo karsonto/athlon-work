@@ -363,6 +363,7 @@ public partial class MainShellViewModel
             _savedChatView.ExternalLinkRequested -= OnChatExternalLinkRequested;
             _savedChatView.TeamTraceLinkRequested -= OnTeamTraceLinkRequested;
             _savedChatView.ForkChatRequested -= OnForkChatRequested;
+            _savedChatView.DeleteChatRequested -= OnDeleteChatRequested;
             _savedChatView.ReportDownloadRequested -= OnReportDownloadRequested;
             _savedChatView.ToolDetailRequested -= OnToolDetailRequested;
             _planSurface.DetachChatView(_savedChatView);
@@ -374,6 +375,7 @@ public partial class MainShellViewModel
         chatView.OlderMessagesRequested += OnOlderMessagesRequested;
         chatView.ExternalLinkRequested += OnChatExternalLinkRequested;
         chatView.ForkChatRequested += OnForkChatRequested;
+        chatView.DeleteChatRequested += OnDeleteChatRequested;
         chatView.ReportDownloadRequested += OnReportDownloadRequested;
         chatView.ToolDetailRequested += OnToolDetailRequested;
         _planSurface.AttachChatView(chatView);

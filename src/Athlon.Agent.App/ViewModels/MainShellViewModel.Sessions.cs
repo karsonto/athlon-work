@@ -558,9 +558,13 @@ public partial class MainShellViewModel
     private void RequestScrollToBottomImmediate() => _chatScroll.ScrollToBottomImmediate();
 
     private int _forkInProgress;
+    private int _deleteChatInProgress;
 
     private void OnForkChatRequested(object? sender, string messageId) =>
         _ = ForkChatFromMessageAsync(messageId);
+
+    private void OnDeleteChatRequested(object? sender, string messageId) =>
+        _ = DeleteChatFromMessageAsync(messageId);
 
     private void OnReportDownloadRequested(object? sender, ReportDownloadRequest request) =>
         _ = DownloadReportAsync(request);
@@ -615,6 +619,73 @@ public partial class MainShellViewModel
         }
     }
 
+    private async Task DeleteChatFromMessageAsync(string? messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId) || Interlocked.Exchange(ref _deleteChatInProgress, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsBusy)
+            {
+                ShowShellToast(_loc["Chat_DeleteBusy"], ShellToastKind.Info);
+                return;
+            }
+
+            if (!_notifier.ConfirmYesNo("Chat_DeleteTitle", "Chat_DeleteMessage"))
+            {
+                return;
+            }
+
+            await EnsureDisplayedSessionReadyAsync().ConfigureAwait(true);
+            var kept = SessionMessageDelete.TryRemoveUserTurn(_session.Messages, messageId);
+            if (kept is null)
+            {
+                ShowShellToast(_loc["Chat_DeleteFailed"], ShellToastKind.Error);
+                return;
+            }
+
+            CancelPendingSessionLoad();
+            _displayedSessionReady = null;
+
+            _session = _session.WithMessages(kept);
+            _olderDisplayCursor = null;
+            _runtime.DiscardPending(_displayedSessionId);
+            await _runtime.ReplaceDisplayAsync(_session, kept).ConfigureAwait(true);
+            _runtime.Attach(_session, hydrated: true);
+            _sessionNavigation.Invalidate(_session.Id);
+            _activeUi.ReplayCache?.Remove(_session.Id);
+            _activeUi.ChatView?.InvalidateSessionSnapshotInPage(_session.Id);
+            _activeUi.UpdateSurfaceCursor(null);
+
+            await _activeUi.HydrateDisplayAsync(
+                _session,
+                kept,
+                synthesizeInterruptedToolResults: false).ConfigureAwait(true);
+            if (_savedChatView is not null)
+            {
+                await _savedChatView.SetOlderMessagesAvailableAsync(false).ConfigureAwait(true);
+            }
+
+            NotifyCommandStatesChanged();
+            await RefreshSessionHistoryAsync().ConfigureAwait(true);
+            _compactionService.ClearPromptPressure(_session.Id);
+            RefreshContextOccupancy();
+            ShowShellToast(_loc["Chat_DeleteDone"], ShellToastKind.Success);
+        }
+        catch (Exception ex)
+        {
+            App.StartupTrace($"Delete chat message failed: {ex.Message}");
+            ShowShellToast(_loc["Chat_DeleteFailed"], ShellToastKind.Error);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _deleteChatInProgress, 0);
+        }
+    }
+
     private async Task ForkChatFromMessageAsync(string? messageId)
     {
         if (string.IsNullOrWhiteSpace(messageId) || Interlocked.Exchange(ref _forkInProgress, 1) == 1)
@@ -633,7 +704,7 @@ public partial class MainShellViewModel
                 return;
             }
 
-            var materialized = _composer.MaterializeFork(source, slice);
+            var materialized = await _composer.MaterializeForkAsync(source, slice).ConfigureAwait(true);
             await _storage.SaveSessionAsync(materialized.Session).ConfigureAwait(true);
             _sessionNavigation.Invalidate(materialized.Session.Id);
 
@@ -653,6 +724,11 @@ public partial class MainShellViewModel
             if (materialized.ComposerImages.Count > 0)
             {
                 AddPendingImages(materialized.ComposerImages);
+            }
+
+            if (materialized.UnresolvedSummaryIds.Count > 0)
+            {
+                ShowShellToast(_loc["Chat_ForkPartialHistory"], ShellToastKind.Info);
             }
 
             await RefreshSessionHistoryAsync().ConfigureAwait(true);

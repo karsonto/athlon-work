@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Check, ChevronsDownUp, ChevronsUpDown, Copy, GitFork } from "lucide-react";
+import { Check, ChevronsDownUp, ChevronsUpDown, Copy, GitFork, Trash2 } from "lucide-react";
 import { type UserEntry } from "../../protocol/types";
 import { postToHost } from "../../protocol/bridge";
 import { timelineStore } from "./timelineStore";
@@ -90,6 +90,14 @@ export const UserMessageRow = memo(function UserMessageRow({
               onClick={() => postToHost({ type: "forkChat", messageId: entry.messageId })}
             >
               <GitFork size={13} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              className="message-action-btn is-danger"
+              title={t("delete", "Delete")}
+              onClick={() => postToHost({ type: "deleteChat", messageId: entry.messageId })}
+            >
+              <Trash2 size={13} strokeWidth={1.75} />
             </button>
           </div>
         </div>

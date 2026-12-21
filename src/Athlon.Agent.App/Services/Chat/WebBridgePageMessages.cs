@@ -13,6 +13,7 @@ public static class WebBridgePageMessages
     public const string SnapshotRestored = "snapshotRestored";
     public const string SnapshotMiss = "snapshotMiss";
     public const string ForkChat = "forkChat";
+    public const string DeleteChat = "deleteChat";
     public const string DownloadReport = "downloadReport";
     public const string Copy = "copy";
     public const string PlayAudio = "playAudio";

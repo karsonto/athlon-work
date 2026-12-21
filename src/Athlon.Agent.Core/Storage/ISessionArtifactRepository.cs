@@ -24,6 +24,14 @@ public interface ISessionArtifactRepository
         int previewChars,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Deserializes every <c>transcript_*.jsonl</c> line into a message catalog keyed by id.
+    /// Files are applied oldest-first so a newer archive overwrites the same id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ChatMessage>> LoadTranscriptMessageCatalogAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default);
+
     Task<string> SaveEvictedToolResultAsync(
         string sessionId,
         string toolCallId,

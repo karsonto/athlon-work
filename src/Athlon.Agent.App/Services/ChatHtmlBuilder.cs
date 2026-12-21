@@ -134,6 +134,7 @@ public sealed class ChatHtmlBuilder
             ["downloadMarkdown"] = Strings.Get("Chat_DownloadMarkdown"),
             ["downloadWord"] = Strings.Get("Chat_DownloadWord"),
             ["fork"] = Strings.Get("Chat_Fork"),
+            ["delete"] = Strings.Get("Chat_Delete"),
             ["play"] = Strings.Get("Chat_Play"),
             ["stop"] = Strings.Get("Chat_Stop"),
             ["playing"] = Strings.Get("Chat_Playing"),

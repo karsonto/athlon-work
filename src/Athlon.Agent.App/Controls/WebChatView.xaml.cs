@@ -83,6 +83,8 @@ public partial class WebChatView : UserControl, IReactShellHost, IChatTimelineSu
     public event EventHandler<string>? ScriptExecutionFailed;
     public event EventHandler? OlderMessagesRequested;
     public event EventHandler<string>? ForkChatRequested;
+
+    public event EventHandler<string>? DeleteChatRequested;
     public event EventHandler<ReportDownloadRequest>? ReportDownloadRequested;
     public event EventHandler<string>? ExternalLinkRequested;
     /// <summary>Deep link from chat markdown, e.g. <c>athlon://team-trace?taskId=…</c>.</summary>

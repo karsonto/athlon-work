@@ -99,6 +99,12 @@ public interface IFileStorageService
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<SessionTranscriptMatch>>([]);
 
+    Task<IReadOnlyDictionary<string, ChatMessage>> LoadTranscriptMessageCatalogAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, ChatMessage>>(
+            new Dictionary<string, ChatMessage>(StringComparer.Ordinal));
+
     Task<string> ReadHandoffNoteAsync(string sessionId, CancellationToken cancellationToken = default) =>
         Task.FromResult(string.Empty);
 

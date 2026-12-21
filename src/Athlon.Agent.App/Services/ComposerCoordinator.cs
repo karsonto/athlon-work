@@ -3,6 +3,7 @@ using System.IO;
 using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.Compaction;
 using Athlon.Agent.Infrastructure;
 using Athlon.Agent.Skills;
 
@@ -17,6 +18,8 @@ public sealed class ComposerCoordinator
     private readonly AppSettings _settings;
     private readonly IImageAttachmentStore _imageAttachmentStore;
     private readonly IAppPathProvider _paths;
+    private readonly IFileStorageService _storage;
+    private readonly ICompactionSurfaceStore? _surfaceStore;
 
     public ComposerCoordinator(
         ComposerAtCompletionService atCompletion,
@@ -25,7 +28,9 @@ public sealed class ComposerCoordinator
         IAgentSkillCatalog skillCatalog,
         AppSettings settings,
         IImageAttachmentStore imageAttachmentStore,
-        IAppPathProvider paths)
+        IAppPathProvider paths,
+        IFileStorageService storage,
+        ICompactionSurfaceStore? surfaceStore = null)
     {
         _atCompletion = atCompletion;
         _slashRegistry = slashRegistry;
@@ -34,6 +39,8 @@ public sealed class ComposerCoordinator
         _settings = settings;
         _imageAttachmentStore = imageAttachmentStore;
         _paths = paths;
+        _storage = storage;
+        _surfaceStore = surfaceStore;
         _atCompletion.SourcesUpdated += OnAtCompletionSourcesUpdated;
     }
 
@@ -230,8 +237,18 @@ public sealed class ComposerCoordinator
         items.Clear();
     }
 
-    public SessionForkMaterialization MaterializeFork(AgentSession source, SessionForkSlice slice) =>
-        SessionForkFiles.Materialize(source, slice, _paths, _imageAttachmentStore);
+    public Task<SessionForkMaterialization> MaterializeForkAsync(
+        AgentSession source,
+        SessionForkSlice slice,
+        CancellationToken cancellationToken = default) =>
+        SessionForkFiles.MaterializeAsync(
+            source,
+            slice,
+            _paths,
+            _imageAttachmentStore,
+            _surfaceStore,
+            _storage,
+            cancellationToken);
 
     public void AddPendingImages(
         IEnumerable<ImageAttachment> images,

@@ -348,6 +348,10 @@
   outline: 1px solid color-mix(in srgb, var(--c-accent, #3b82f6) 55%, transparent);
   outline-offset: 1px;
 }
+.message-action-btn.is-danger:hover {
+  color: var(--c-danger, #c44);
+}
+
 .message-action-btn.copied {
   color: #6ee7b7;
   opacity: 1;

@@ -42,7 +42,8 @@ internal static class ComposerTestFactory
             skillCatalog ?? new StubSkillCatalog([]),
             settings ?? new AppSettings(),
             new StubImageAttachmentStore(),
-            new AppPathProvider());
+            new AppPathProvider(),
+            new NoOpStorage());
     }
 
     internal sealed class LocalWorkspaceContext : IActiveWorkspaceContext

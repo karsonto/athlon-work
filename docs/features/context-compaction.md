@@ -75,9 +75,14 @@ Query it with `session_history action=surface_records`. To recover original mess
 pre-compaction history as a transcript file.
 
 > **What this does not give you.** The session's message list is still rewritten in place. There is
-> no projection that can restore the pre-compaction surface in the live session; recovery is by id
-> from the transcript sidecar. A replayable replace (event-sourced surface projection) remains
-> future work — see `docs/refactor/compaction-round-01-plan.md` §8.
+> no projection that can restore the pre-compaction surface in the **live** session timeline.
+> Tool recovery remains by id via `history_*` transcript helpers. A replayable replace (event-sourced
+> surface projection) remains future work — see `docs/refactor/compaction-round-01-plan.md` §8.
+>
+> **Fork exception.** Forking from a still-visible user message expands Summary placeholders in the
+> prefix using `compaction.jsonl` + `transcript_*.jsonl`, so the new session gets pre-compaction
+> dialogue up to the fork point when those sidecars are present. Missing surface/transcript entries
+> leave the Summary in place and surface a partial-restore toast.
 
 ## Still orthogonal (kept)
 

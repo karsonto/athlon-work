@@ -179,6 +179,11 @@ public sealed class FileStorageService : IFileStorageService
         CancellationToken cancellationToken = default) =>
         _sessionArtifacts.SearchSessionTranscriptsAsync(sessionId, query, limit, previewChars, cancellationToken);
 
+    public Task<IReadOnlyDictionary<string, ChatMessage>> LoadTranscriptMessageCatalogAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default) =>
+        _sessionArtifacts.LoadTranscriptMessageCatalogAsync(sessionId, cancellationToken);
+
     public Task<string> ReadHandoffNoteAsync(string sessionId, CancellationToken cancellationToken = default) =>
         _sessionArtifacts.ReadHandoffNoteAsync(sessionId, cancellationToken);
 

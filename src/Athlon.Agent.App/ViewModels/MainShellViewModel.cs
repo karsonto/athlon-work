@@ -1040,6 +1040,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             _savedChatView.ExternalLinkRequested -= OnChatExternalLinkRequested;
             _savedChatView.TeamTraceLinkRequested -= OnTeamTraceLinkRequested;
             _savedChatView.ForkChatRequested -= OnForkChatRequested;
+            _savedChatView.DeleteChatRequested -= OnDeleteChatRequested;
             _savedChatView.ReportDownloadRequested -= OnReportDownloadRequested;
             _savedChatView.ToolDetailRequested -= OnToolDetailRequested;
             _planSurface.DetachChatView(_savedChatView);

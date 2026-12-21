@@ -32,6 +32,7 @@ public sealed class ChatHtmlBuilderCopyActionTests
         Assert.Contains("message-actions", surface);
         Assert.Contains("message-action-btn", surface);
         Assert.Contains("forkChat", surface);
+        Assert.Contains("deleteChat", surface);
     }
 
     [Fact]
@@ -41,6 +42,7 @@ public sealed class ChatHtmlBuilderCopyActionTests
 
         Assert.Contains("\"copy\"", html);
         Assert.Contains("\"copied\"", html);
+        Assert.Contains("\"delete\"", html);
     }
 
     [Fact]

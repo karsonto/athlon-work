@@ -44,6 +44,7 @@ public partial class WebChatView
         handlers[WebBridgePageMessages.SnapshotRestored] = (_, _) => _pendingSnapshotSwitch?.TrySetResult(true);
         handlers[WebBridgePageMessages.SnapshotMiss] = (_, _) => _pendingSnapshotSwitch?.TrySetResult(false);
         handlers[WebBridgePageMessages.ForkChat] = (root, _) => HandleForkChatPageMessage(root);
+        handlers[WebBridgePageMessages.DeleteChat] = (root, _) => HandleDeleteChatPageMessage(root);
         handlers[WebBridgePageMessages.DownloadReport] = (root, _) => HandleDownloadReportPageMessage(root);
         handlers[WebBridgePageMessages.Copy] = (root, _) => HandleCopyPageMessage(root);
         handlers[WebBridgePageMessages.PlayAudio] = (root, _) => HandlePlayAudioPageMessage(root);
@@ -164,6 +165,17 @@ public partial class WebChatView
         if (!string.IsNullOrEmpty(forkMessageId))
         {
             ForkChatRequested?.Invoke(this, forkMessageId);
+        }
+    }
+
+    private void HandleDeleteChatPageMessage(JsonElement root)
+    {
+        var deleteMessageId = root.TryGetProperty("messageId", out var deleteMessageIdElement)
+            ? deleteMessageIdElement.GetString()
+            : null;
+        if (!string.IsNullOrEmpty(deleteMessageId))
+        {
+            DeleteChatRequested?.Invoke(this, deleteMessageId);
         }
     }
 

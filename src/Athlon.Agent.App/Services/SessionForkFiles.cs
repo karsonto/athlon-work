@@ -1,33 +1,55 @@
 using System.IO;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.Compaction;
 using Athlon.Agent.Infrastructure;
 
 namespace Athlon.Agent.App.Services;
 
 public sealed record SessionForkMaterialization(
     AgentSession Session,
-    IReadOnlyList<ImageAttachment> ComposerImages);
+    IReadOnlyList<ImageAttachment> ComposerImages,
+    IReadOnlyList<string> UnresolvedSummaryIds);
 
 /// <summary>
 /// Copies attachment files and evicted tool results into the forked session directory.
-/// Transcripts are left behind so later messages from the original chat are not visible.
+/// Expands Summary placeholders from the source session's compaction surface + transcripts
+/// so the fork restores pre-compaction dialogue up to the fork point.
+/// Transcripts themselves are left behind so later messages from the original chat are not visible.
 /// </summary>
 public static class SessionForkFiles
 {
-    public static SessionForkMaterialization Materialize(
+    public static async Task<SessionForkMaterialization> MaterializeAsync(
         AgentSession source,
         SessionForkSlice slice,
         IAppPathProvider paths,
-        IImageAttachmentStore images)
+        IImageAttachmentStore images,
+        ICompactionSurfaceStore? surfaceStore,
+        IFileStorageService storage,
+        CancellationToken cancellationToken = default)
     {
+        var surfaces = surfaceStore is null
+            ? Array.Empty<CompactionSurfaceRecord>()
+            : await surfaceStore.LoadAsync(source.Id, cancellationToken).ConfigureAwait(false);
+        var catalog = await storage.LoadTranscriptMessageCatalogAsync(source.Id, cancellationToken)
+            .ConfigureAwait(false);
+        var expanded = CompactionHistoryExpander.Expand(slice.Prefix, surfaces, catalog);
+
         var session = SessionFork.CreateSession(source, Array.Empty<ChatMessage>());
-        var prefix = slice.Prefix
+        var prefix = expanded.ExpandedMessages
             .Select(message => RewriteImages(message, source.Id, session.Id, paths, images))
             .ToArray();
         session = session.WithMessages(prefix);
         CopyEvictedToolResults(source.Id, session.Id, SessionFork.ToolCallIds(prefix), paths);
-        var composerImages = RewriteImageList(slice.ComposerMessage.ImageAttachments, source.Id, session.Id, paths, images);
-        return new SessionForkMaterialization(session, composerImages ?? Array.Empty<ImageAttachment>());
+        var composerImages = RewriteImageList(
+            slice.ComposerMessage.ImageAttachments,
+            source.Id,
+            session.Id,
+            paths,
+            images);
+        return new SessionForkMaterialization(
+            session,
+            composerImages ?? Array.Empty<ImageAttachment>(),
+            expanded.UnresolvedSummaryIds);
     }
 
     private static void CopyEvictedToolResults(
