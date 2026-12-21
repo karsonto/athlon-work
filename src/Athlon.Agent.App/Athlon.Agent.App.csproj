@@ -164,7 +164,23 @@
            framework folder so a TFM bump cannot silently stop shipping the helper. -->
       <CuaHelperOutput Include="$(MSBuildThisFileDirectory)..\Athlon.Agent.CuaHelper\bin\$(Configuration)\net10.0-windows*\Athlon.Agent.CuaHelper.*" />
     </ItemGroup>
-    <Copy SourceFiles="@(CuaHelperOutput)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+
+    <!-- A stale helper is not a cosmetic problem: the host and the helper speak one protocol, so an
+         old binary answers new methods with helper.unknown_method and every window capture fails
+         while the host's own build looks perfectly healthy. Session logs showed exactly that — the
+         shipped exe predated captureWindow by over an hour, and the model was told the window was
+         "mid-restore" and asked to retry forever.
+
+         Warn (not error) when the copy cannot land, because the usual cause is the app itself
+         holding the previous exe open, and MSBuild still exits 0 with a loud message instead of
+         leaving the operator to discover the mismatch from a runtime failure later. -->
+    <Copy SourceFiles="@(CuaHelperOutput)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="CuaHelperCopied" />
+    </Copy>
+    <Warning
+      Condition="'@(CuaHelperOutput)' == ''"
+      Text="CuaHelper binaries were not found under Athlon.Agent.CuaHelper\bin\$(Configuration)\net10.0-windows*\ — Computer Use window capture will fail at runtime with helper.unknown_method." />
+    <Message Importance="high" Text="Computer Use helper synced: @(CuaHelperCopied->'%(Filename)%(Extension)', ', ')" Condition="'@(CuaHelperCopied)' != ''" />
   </Target>
 
 </Project>

@@ -40,7 +40,8 @@ public sealed class HelperComputerUseUiBackend(CuaHelperClient client, TimeSpan?
             GetStringArray(root, "elementIds"),
             GetString(root, "foregroundWindowTitle"),
             GetString(root, "foregroundProcessName"),
-            (nint)GetLong(root, "foregroundWindowHandle"));
+            (nint)GetLong(root, "foregroundWindowHandle"),
+            GetBool(root, "partial"));
     }
 
     public bool TryGetClickablePoint(string token, string elementId, out int x, out int y)
@@ -321,12 +322,25 @@ public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeS
 
     public bool IsAvailable => true;
 
+    /// <summary>
+    /// Why the last capture attempt failed, in the helper's own words.
+    ///
+    /// The interface only reports null on failure, and the caller used to answer that with one
+    /// generic sentence. The helper already knows the real reason — minimized, no usable size, no
+    /// frame arrived, PrintWindow refused — and throwing it away meant the model was told "could not
+    /// render" and retried the same arguments forever. Keeping the reason here lets the observation
+    /// turn a dead end into something the caller can act on.
+    /// </summary>
+    public string? LastFailureReason { get; private set; }
+
     public async Task<ComputerUseWindowCaptureResult?> CaptureAsync(
         nint windowHandle,
         CancellationToken cancellationToken = default)
     {
+        LastFailureReason = null;
         if (windowHandle == 0)
         {
+            LastFailureReason = "the window handle is zero";
             return null;
         }
 
@@ -339,6 +353,7 @@ public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeS
             .ConfigureAwait(false);
         if (!outcome.Success || string.IsNullOrWhiteSpace(outcome.PayloadJson))
         {
+            LastFailureReason = DescribeOutcomeFailure(outcome);
             return null;
         }
 
@@ -346,12 +361,14 @@ public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeS
         var root = document.RootElement;
         if (!root.TryGetProperty("data", out var dataElement) || dataElement.ValueKind != JsonValueKind.String)
         {
+            LastFailureReason = "the helper returned no image data";
             return null;
         }
 
         var data = dataElement.GetString();
         if (string.IsNullOrEmpty(data))
         {
+            LastFailureReason = "the helper returned an empty image";
             return null;
         }
 
@@ -362,6 +379,7 @@ public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeS
         }
         catch (FormatException)
         {
+            LastFailureReason = "the helper returned image data that is not valid base64";
             return null;
         }
 
@@ -376,6 +394,26 @@ public sealed class HelperComputerUseWindowCapture(CuaHelperClient client, TimeS
             ReadInt(root, "top"),
             ReadInt(root, "width"),
             ReadInt(root, "height"));
+    }
+
+    private static string DescribeOutcomeFailure(CuaHelperOutcome outcome)
+    {
+        if (!string.IsNullOrWhiteSpace(outcome.ErrorMessage))
+        {
+            return string.IsNullOrWhiteSpace(outcome.ErrorCode)
+                ? outcome.ErrorMessage!
+                : $"{outcome.ErrorCode}: {outcome.ErrorMessage}";
+        }
+
+        if (outcome.ErrorCode is { Length: > 0 } code)
+        {
+            return code;
+        }
+
+        // A successful call with no payload means the helper answered with nothing to show.
+        return string.IsNullOrWhiteSpace(outcome.PayloadJson)
+            ? "the helper returned no result"
+            : "the helper returned an unexpected payload";
     }
 
     private static int ReadInt(JsonElement root, string name) =>

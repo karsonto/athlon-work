@@ -105,11 +105,57 @@ public sealed class ComputerUseSettings
     /// </summary>
     public bool UseHelperBackend { get; set; } = true;
 
-    /// <summary>Timeout for a single bounded UI Automation call. 0 or less uses the default.</summary>
-    public int UiaCallTimeoutMs { get; set; } = 5000;
+    /// <summary>
+    /// Timeout for a single bounded UI Automation call. 0 or less uses the default.
+    ///
+    /// 5 seconds was tuned for native windows. WebView2-hosted shells (the OA client among them)
+    /// walk a provider per DOM node, so a 400-node read overran the budget and the whole observation
+    /// failed with <c>uia_timeout</c> — the model then had no tree at all and retried blindly.
+    /// </summary>
+    public int UiaCallTimeoutMs { get; set; } = 15000;
 
     /// <summary>Maximum concurrent in-flight UI Automation calls.</summary>
     public int UiaMaxConcurrentCalls { get; set; } = 4;
+
+    /// <summary>
+    /// Whether a window-targeted observation may fall back to a desktop capture when the window
+    /// cannot be rendered. Default <c>false</c>.
+    ///
+    /// The fallback is what made Computer Use report the agent's own window as the app it was
+    /// operating: a desktop rectangle shows whichever window is on top, so a covered target silently
+    /// produced a wrong picture with no error at all. Failing loudly is better than a plausible lie —
+    /// turn this on only when a window genuinely refuses every capture route and a coarse view still
+    /// helps, and expect the coordinates to describe the desktop rather than the window.
+    /// </summary>
+    public bool AllowDesktopFallbackForWindowTargets { get; set; }
+
+    /// <summary>
+    /// Whether pointer and keyboard actions prefer posted window messages over the system input
+    /// queue. Default <c>true</c>.
+    ///
+    /// System input activates the window under the pointer as a side effect, so a run kept stealing
+    /// the user's focus mid-task. Posting leaves z-order and focus alone; when the target ignores
+    /// synthetic messages the action falls through to system input, which the audit log records as
+    /// <c>background_input = false</c>.
+    /// </summary>
+    public bool PreferBackgroundInput { get; set; } = true;
+
+    /// <summary>
+    /// Whether the system mouse and keyboard queue is off limits. Default <c>true</c>.
+    ///
+    /// <para>
+    /// This is Level 1 in <see cref="ComputerUseDisturbanceLevel"/>: it moves the real pointer and
+    /// takes input away from whoever is typing. While it is set, the <c>useSystemInput</c> parameter
+    /// is removed from the tool schema entirely rather than rejected at call time — a parameter the
+    /// model can see is one it will eventually try, and each refusal costs a round trip plus a
+    /// confused retry.
+    /// </para>
+    /// <para>
+    /// Turning it on does not enable system input by itself: callers must still ask for it per call,
+    /// so the default stays window-targeted even after the switch is flipped.
+    /// </para>
+    /// </summary>
+    public bool BlockSystemInput { get; set; } = true;
 
     // ---- Pointer input (latency) ------------------------------------------
 

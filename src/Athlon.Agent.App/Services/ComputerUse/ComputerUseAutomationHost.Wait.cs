@@ -131,7 +131,7 @@ public sealed partial class ComputerUseAutomationHost
                 || !frame.ElementIds.Contains(request.ElementId, StringComparer.Ordinal))
             {
                 throw new ComputerUseException(
-                    "unknown_element",
+                    ComputerUseErrorCodes.UnknownElement,
                     $"Element_id '{request.ElementId}' is not available for the current Computer Use turn.");
             }
 

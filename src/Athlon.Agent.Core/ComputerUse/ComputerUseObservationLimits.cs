@@ -7,9 +7,45 @@ namespace Athlon.Agent.Core.ComputerUse;
 public static class ComputerUseObservationLimits
 {
     public const int MinTreeDepth = 1;
-    public const int MaxTreeDepth = 10;
+
+    /// <summary>
+    /// Deepest tree a caller may request. Native windows nest a few levels; a WebView2 shell nests
+    /// a DOM per level, so ten was not enough to reach the control the model wanted and it kept
+    /// re-observing a truncated tree. 25 matches the reference implementation's default.
+    /// </summary>
+    public const int MaxTreeDepth = 25;
+
     public const int MinNodes = 20;
-    public const int MaxNodes = 1000;
+
+    /// <summary>Most nodes one observation may collect; see <see cref="MaxTreeDepth"/>.</summary>
+    public const int MaxNodes = 2000;
+}
+
+/// <summary>
+/// Budget arithmetic for one accessibility read, kept here so both the host and its tests agree on
+/// the rule.
+/// </summary>
+public static class ComputerUseUiaBudget
+{
+    /// <summary>Per-node allowance used to scale a read with the amount of tree requested.</summary>
+    public const int PerNodeMs = 40;
+
+    /// <summary>
+    /// Timeout for a read of <paramref name="requestedNodes"/> nodes.
+    ///
+    /// The node scaling exists so a large read on a slow WebView2 provider is not rejected by
+    /// construction. It must never exceed <paramref name="callTimeoutMs"/>, because that is the
+    /// ceiling the backend itself waits — a larger outer budget buys no extra work, only idle wall
+    /// time. Real sessions showed 22-40 second calls whose every inner round trip had already given
+    /// up: the wrapper was waiting out a race it could not win, and the frame it still needed
+    /// expired while it waited.
+    /// </summary>
+    public static int TimeoutFor(int requestedNodes, int callTimeoutMs)
+    {
+        var baseMs = callTimeoutMs > 0 ? callTimeoutMs : 5000;
+        var scaledMs = Math.Max(baseMs, requestedNodes * PerNodeMs);
+        return Math.Min(scaledMs, baseMs);
+    }
 }
 
 /// <summary>

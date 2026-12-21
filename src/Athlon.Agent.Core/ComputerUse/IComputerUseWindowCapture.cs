@@ -29,6 +29,15 @@ public interface IComputerUseWindowCapture
     /// <summary>False when no window-capture implementation is available on this machine.</summary>
     bool IsAvailable { get; }
 
+    /// <summary>
+    /// Why the most recent <see cref="CaptureAsync"/> returned null, in the backend's own words.
+    ///
+    /// Null means "no attempt has failed since the last one". Callers surface this to the model
+    /// instead of a generic failure sentence, so a minimized window and a compositor that produced
+    /// no frame read as two different situations rather than one dead end worth retrying.
+    /// </summary>
+    string? LastFailureReason => null;
+
     /// <summary>Captures one window, or returns null when the window cannot be rendered.</summary>
     Task<ComputerUseWindowCaptureResult?> CaptureAsync(
         nint windowHandle,

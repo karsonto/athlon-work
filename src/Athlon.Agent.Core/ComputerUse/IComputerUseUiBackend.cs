@@ -26,7 +26,10 @@ public sealed record ComputerUseUiCaptureResult(
     IReadOnlyCollection<string> ElementIds,
     string ForegroundWindowTitle,
     string ForegroundProcessName,
-    nint ForegroundWindowHandle);
+    nint ForegroundWindowHandle,
+    // True when the walk hit its depth/node budget or a control vanished mid-read. The rows that did
+    // come back are valid, but a caller must not conclude "the control is absent" from a partial list.
+    bool Partial = false);
 
 /// <summary>Identity of the window that currently owns the foreground.</summary>
 public sealed record ComputerUseForegroundWindowInfo(

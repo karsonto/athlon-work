@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.ComputerUse;
+using Athlon.Agent.Core.Tools;
 
 namespace Athlon.Agent.Infrastructure.ComputerUse;
 
@@ -45,23 +46,44 @@ public sealed class CuaTool(
 
     private ComputerUseSettings ComputerUse => settings.ComputerUse;
 
-    public ToolDefinition Definition { get; } = new(
-        "cua",
-        "Observe and operate desktop applications. Call cua_get_api_reference once for the method list. "
-        + "Select an application with getApp, read its accessibility tree with getState, then act on that "
-        + "snapshot's element ids (invoke/setValue/click/typeText/pressKey/scroll/drag). Re-read getState "
-        + "after an action instead of reusing stale element ids.",
-        ToolSchema.Object()
-            .String("method", "Operation to run.", required: true, enumValues: Methods)
-            .Object(
-                "params",
-                "Method parameters: app, window, snapshot, elementId, x, y, toX/toY, text, key, modifiers, "
-                + "mouseButton, clickCount, deltaLinesX, deltaLinesY, query, selector, maxElements, maxDepth.",
-                ToolSchema.Object(additionalProperties: true).Build())
-            .Build(),
-        RequiresApproval: true,
-        Source: "computer-use",
-        InvocationPolicy: ToolInvocationPolicy.Ask);
+    public ToolDefinition Definition
+    {
+        get
+        {
+            // `useSystemInput` is declared only while system input is permitted. Hiding the parameter
+            // is a stronger guarantee than rejecting it at call time: a model that can see an option
+            // eventually uses it, and each refusal costs a round trip plus a confused retry. The
+            // runtime gate in DispatchAsync stays in place as the same rule's second line of defence.
+            var schema = ToolSchema.Object()
+                .String("method", "Operation to run.", required: true, enumValues: Methods);
+            if (ComputerUseDisturbancePolicy.AdvertisesSystemInput(!ComputerUse.BlockSystemInput))
+            {
+                schema.Boolean(
+                    "useSystemInput",
+                    "Level 1 (disruptive): drive the real system mouse/keyboard queue instead of "
+                    + "posted window messages. Moves the user's pointer and requires the target in "
+                    + "front. Use only when every lower-disturbance route was refused.",
+                    defaultValue: false);
+            }
+
+            return new ToolDefinition(
+                "cua",
+                "Observe and operate desktop applications. Call cua_get_api_reference once for the method list. "
+                + "Select an application with getApp, read its accessibility tree with getState, then act on that "
+                + "snapshot's element ids (invoke/setValue/click/typeText/pressKey/scroll/drag). Re-read getState "
+                + "after an action instead of reusing stale element ids.",
+                schema
+                    .Object(
+                        "params",
+                        "Method parameters: app, window, snapshot, elementId, x, y, toX/toY, text, key, modifiers, "
+                        + "mouseButton, clickCount, deltaLinesX, deltaLinesY, query, selector, maxElements, maxDepth.",
+                        ToolSchema.Object(additionalProperties: true).Build())
+                    .Build(),
+                RequiresApproval: true,
+                Source: "computer-use",
+                InvocationPolicy: ToolInvocationPolicy.Ask);
+        }
+    }
 
     public Task<ToolResult> InvokeAsync(
         ToolInvocation invocation,
@@ -80,7 +102,41 @@ public sealed class CuaTool(
         JsonElement? parameters,
         CuaSessionHandles session,
         CancellationToken cancellationToken)
+        => await DispatchAsync(method, parameters, session, inheritSystemInput: false, cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Dispatches one operation, with an explicit statement of whether the system input queue was
+    /// requested.
+    ///
+    /// <paramref name="inheritSystemInput"/> exists because <c>runCode</c> declares
+    /// <c>useSystemInput</c> once at the program level, while each step only carries its own
+    /// <c>params</c>. Without the flag a program that asked for system input silently ran at Level 4
+    /// — the gate checked a parameter the step never had — and the audit trail reported a softer
+    /// level than the operation ran at.
+    /// </summary>
+    private async Task<ToolResult> DispatchAsync(
+        string method,
+        JsonElement? parameters,
+        CuaSessionHandles session,
+        bool inheritSystemInput,
+        CancellationToken cancellationToken)
     {
+        // Second line of defence behind the schema: when system input is blocked the parameter is not
+        // advertised, but a caller can still send it (a stale schema, a runCode step, a hand-written
+        // request). Refusing here keeps the setting authoritative instead of advisory.
+        var useSystemInput = inheritSystemInput || GetBool(parameters, "useSystemInput");
+        var level = ComputerUseDisturbancePolicy.ForMethod(method);
+        if (useSystemInput)
+        {
+            level = ComputerUseDisturbanceLevel.Level1SystemInput;
+        }
+
+        if (!ComputerUseDisturbancePolicy.IsAllowed(level, ComputerUse.BlockSystemInput))
+        {
+            return SystemInputBlocked(method, level);
+        }
+
         if (DesktopMethods.Contains(method)
             && await EnforceConsentAsync(parameters, session, cancellationToken).ConfigureAwait(false) is { } blocked)
         {
@@ -807,6 +863,26 @@ public sealed class CuaTool(
         && root.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.True;
 
+    /// <summary>
+    /// Refusal for a request that needs the system input queue while that route is switched off.
+    ///
+    /// The message names the setting and the alternative on purpose: a caller told only "denied" would
+    /// reissue the same call, which is the retry loop this whole level scheme exists to stop.
+    /// </summary>
+    private static ToolResult SystemInputBlocked(string method, ComputerUseDisturbanceLevel level) =>
+        ToolResult.Failure(
+            "Computer Use failed",
+            JsonSerializer.Serialize(new
+            {
+                code = "cua.system_input_blocked",
+                message = $"`{method}` asked for system mouse/keyboard input "
+                    + $"({ComputerUseDisturbancePolicy.ToWireValue(level)}), which is disabled.",
+                hint = "Use the window-targeted routes instead: invoke/setValue on an elementId, "
+                    + "click/typeText against the window, or backgroundClick/backgroundText. "
+                    + "Ask the user to enable system input in Computer Use settings if nothing else works.",
+                level = ComputerUseDisturbancePolicy.ToWireValue(level)
+            }));
+
     private static long? GetLong(JsonElement? parameters, string name) =>
         parameters is { ValueKind: JsonValueKind.Object } root
         && root.TryGetProperty(name, out var value)
@@ -878,7 +954,15 @@ public sealed class CuaTool(
             window?.Id,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            new CuaFrameGeometry(
+                observation.Left,
+                observation.Top,
+                observation.Width,
+                observation.Height,
+                observation.ImageWidth,
+                observation.ImageHeight,
+                observation.DpiScale));
         return (observation, snapshot);
     }
 
@@ -905,18 +989,118 @@ public sealed class CuaTool(
             ImageX: imageX,
             ImageY: imageY);
 
-        var observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
+        // A stale frame is not a user error the model can reason about: by the time it reads the
+        // message and re-observes, its coordinates describe a desktop that has already moved on.
+        // Observed runs burned whole turns on this — nine consecutive 0 ms failures retrying one
+        // frame id. Re-observe once here and retry, so the caller always acts on a live frame.
+        ComputerUseObservation observation;
+        try
+        {
+            observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ComputerUseException ex) when (IsStaleFrame(ex))
+        {
+            var (refreshed, refreshedSnapshot) = await ObserveAsync(
+                parameters,
+                session,
+                includeTree: true,
+                cancellationToken).ConfigureAwait(false);
+            // Pixel coordinates describe a picture, so replaying them blindly would click the new
+            // desktop with the old picture's units. They are still safe to replay when the refreshed
+            // frame has the same geometry: then image (x, y) names the same physical point, and the
+            // run continues instead of handing the model back its own coordinates.
+            //
+            // This is the branch that used to deadlock runs. It returned `retried: false` with no
+            // action taken, the model reissued the same coordinates, and every step failed the same
+            // way — the session logs show eight consecutive identical clicks. Element ids belong to
+            // the refreshed snapshot, so they are re-resolved rather than carried over.
+            var hasImagePoint = imageX is not null || imageY is not null;
+            if (hasImagePoint && !HasSameFrameGeometry(snapshot, refreshedSnapshot))
+            {
+                // Downgrade the channel instead of repeating it. The refreshed tree already knows
+                // which control sits under the old pixel, and an element click does not depend on
+                // the picture's geometry at all — so the run continues even though the frame moved.
+                // Without this the caller got its own coordinates back and reissued them; session
+                // logs show eight identical failures in a row.
+                if (FreshElementUnderPoint(refreshed, imageX, imageY) is { } elementId)
+                {
+                    request = request with
+                    {
+                        FrameId = refreshed.FrameId,
+                        ElementId = elementId,
+                        ImageX = null,
+                        ImageY = null
+                    };
+                    observation = await host
+                        .InteractAsync(request, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    var downgraded = session.SetSnapshot(
+                        refreshedSnapshot.AppId,
+                        refreshedSnapshot.WindowId,
+                        observation.FrameId,
+                        observation.ForegroundWindowTitle,
+                        observation.ForegroundProcessName,
+                        GeometryOf(observation));
+                    return ComputerUseToolHelper.FromObservation(
+                        "Desktop action completed",
+                        observation,
+                        new
+                        {
+                            snapshotId = downgraded.Id,
+                            retried_on_element = elementId,
+                            level = ComputerUseDisturbancePolicy.ToWireValue(
+                                ComputerUseDisturbanceLevel.Level4WindowTargeted)
+                        });
+                }
+
+                return ToolResult.Failure(
+                    "Computer Use failed",
+                    JsonSerializer.Serialize(new
+                    {
+                        code = "stale_frame",
+                        message = $"The frame expired before {action} ran, so its image coordinates "
+                            + "no longer describe this desktop.",
+                        hint = "A fresh observation was taken but its geometry differs and no element "
+                            + "sits under those coordinates, so they do not map onto it. Read the new "
+                            + "frame and retry with its coordinates, or pass elementId to target a "
+                            + "control by name. Do not reissue the same pixel coordinates.",
+                        retried = false,
+                        // Named so the caller knows which rungs remain rather than guessing: the whole
+                        // point of the order is that a repeated attempt is never the answer.
+                        remaining_levels = RemainingLevelsAfter(ComputerUseDisturbanceLevel.Level4WindowTargeted),
+                        frame_id = refreshed.FrameId,
+                        snapshotId = refreshedSnapshot.Id
+                    }));
+            }
+
+            request = request with
+            {
+                FrameId = refreshed.FrameId,
+                ElementId = ParamString(parameters, "elementId") ?? ParamString(parameters, "element")
+            };
+            observation = await host.InteractAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+
         var next = session.SetSnapshot(
             snapshot.AppId,
             snapshot.WindowId,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            GeometryOf(observation));
         return ComputerUseToolHelper.FromObservation(
             "Desktop action completed",
             observation,
             new { snapshotId = next.Id });
     }
+
+    /// <summary>
+    /// True for the host's stale-frame refusals. Matched on the error code, not the message text: the
+    /// message is user-facing prose that may be reworded, while the code is a contract.
+    /// </summary>
+    private static bool IsStaleFrame(ComputerUseException ex) =>
+        string.Equals(ex.Code, "stale_frame", StringComparison.OrdinalIgnoreCase);
 
     private async Task<ToolResult> ClickAsync(
         JsonElement? parameters,
@@ -961,7 +1145,8 @@ public sealed class CuaTool(
             snapshot.WindowId,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            GeometryOf(observation));
         return ComputerUseToolHelper.FromObservation(
             "Desktop action completed",
             observation,
@@ -1005,7 +1190,8 @@ public sealed class CuaTool(
             snapshot.WindowId,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            GeometryOf(observation));
         return ComputerUseToolHelper.FromObservation(
             "Desktop action completed",
             observation,
@@ -1056,7 +1242,8 @@ public sealed class CuaTool(
             snapshot.WindowId,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            GeometryOf(observation));
         return ComputerUseToolHelper.FromObservation(
             "Desktop action completed",
             observation,
@@ -1089,7 +1276,8 @@ public sealed class CuaTool(
             snapshot.WindowId,
             observation.FrameId,
             observation.ForegroundWindowTitle,
-            observation.ForegroundProcessName);
+            observation.ForegroundProcessName,
+            GeometryOf(observation));
         return ComputerUseToolHelper.FromObservation(
             "Desktop action completed",
             observation,
@@ -1155,6 +1343,10 @@ public sealed class CuaTool(
         // A failed step usually invalidates whatever the next step assumed, so stop by default.
         var stopOnError = !(root.TryGetProperty("stopOnError", out var stopElement)
             && stopElement.ValueKind == JsonValueKind.False);
+
+        // Declared once for the whole program; carried into every step so the gate and the audit trail
+        // see the level the program actually asked for.
+        var programSystemInput = GetBool(parameters, "useSystemInput");
 
         var records = new List<ProgramStep>();
         var executed = 0;
@@ -1223,7 +1415,12 @@ public sealed class CuaTool(
                     continue;
                 }
 
-                var result = await DispatchAsync(method, stepParameters, session, cancellationToken)
+                var result = await DispatchAsync(
+                        method,
+                        stepParameters,
+                        session,
+                        inheritSystemInput: programSystemInput,
+                        cancellationToken)
                     .ConfigureAwait(false);
                 if (result.Succeeded)
                 {
@@ -1402,6 +1599,92 @@ public sealed class CuaTool(
     private static (int? X, int? Y) Pixel(JsonElement? parameters) =>
         (ParamInt(parameters, "x"), ParamInt(parameters, "y"));
 
+    /// <summary>
+    /// Geometry of an observation, for the snapshot that will describe it.
+    ///
+    /// Every <c>SetSnapshot</c> call has to carry this. A snapshot without geometry cannot be compared
+    /// against a later frame, so the downgrade path in <see cref="ActAsync"/> silently disabled itself
+    /// after the first ordinary action — the feature was present but unreachable.
+    /// </summary>
+    private static CuaFrameGeometry GeometryOf(ComputerUseObservation observation) =>
+        new(
+            observation.Left,
+            observation.Top,
+            observation.Width,
+            observation.Height,
+            observation.ImageWidth,
+            observation.ImageHeight,
+            observation.DpiScale);
+
+    /// <summary>
+    /// True when a refreshed observation describes the same picture geometry as the frame the
+    /// caller's pixel coordinates came from.
+    ///
+    /// Only geometry is compared, not identity: a click at image point (x, y) resolves to the same
+    /// physical point whenever the frame covers the same rectangle at the same scale, so the action
+    /// stays correct even though the frame was replaced. When the rectangle or the downscale changed,
+    /// the same numbers name a different place and the action must not be replayed.
+    /// </summary>
+    private static bool HasSameFrameGeometry(CuaSnapshotHandle? previous, CuaSnapshotHandle refreshed)
+    {
+        // A caller with no recorded geometry has nothing to compare against, so the replay is refused:
+        // guessing "probably the same" is how a click lands somewhere plausible but wrong.
+        if (previous?.Geometry is not { } before || refreshed.Geometry is not { } after)
+        {
+            return false;
+        }
+
+        return before.IsSameAs(after);
+    }
+
+    /// <summary>
+    /// The disturbance levels a caller may still escalate to after <paramref name="used"/> failed,
+    /// in the order the policy prescribes.
+    ///
+    /// Reported in the failure payload so the next step is a different channel rather than the same
+    /// call again. Level 1 is filtered out unless the setting allows it, so the list never invites a
+    /// route the gate would refuse.
+    /// </summary>
+    private List<string> RemainingLevelsAfter(ComputerUseDisturbanceLevel used)
+    {
+        var remaining = new List<string>();
+        var passedUsed = false;
+        foreach (var level in ComputerUseDisturbancePolicy.RetryOrder)
+        {
+            if (!passedUsed)
+            {
+                passedUsed = level == used;
+                continue;
+            }
+
+            if (ComputerUseDisturbancePolicy.IsAllowed(level, ComputerUse.BlockSystemInput))
+            {
+                remaining.Add(ComputerUseDisturbancePolicy.ToWireValue(level));
+            }
+        }
+
+        return remaining;
+    }
+
+    /// <summary>
+    /// The element sitting under an old screenshot pixel in the refreshed frame's tree, if any.
+    ///
+    /// Returns null when either coordinate is missing or nothing matched; both mean "no element
+    /// route by which to downgrade", and the caller then reports the failure instead of guessing.
+    /// </summary>
+    private static string? FreshElementUnderPoint(
+        ComputerUseObservation refreshed,
+        int? imageX,
+        int? imageY)
+    {
+        if (imageX is not int x || imageY is not int y)
+        {
+            return null;
+        }
+
+        return ComputerUseElementHitTest.FindAt(refreshed.UiTreeJson, x, y)?.ElementId;
+    }
+
     private static string MissingParameter(string name) =>
         JsonSerializer.Serialize(new
         {
@@ -1506,6 +1789,12 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
             Every step still passes the application consent gate, so a program cannot
             reach an app a direct call would have been refused.
 
+        Reset
+          cua_reset()   (its own tool, not a cua method)
+            Discards this session's app/window/snapshot handles and releases any held mouse button
+            or key. Application approvals are KEPT — the same app is not asked about again. Use it
+            when stale handles are confusing a task, or after a run failed part-way.
+
         Rules
           - Element ids belong to one snapshot. Re-read getState after an action instead of reusing them.
           - x/y are screenshot pixels from the observation's image.width/height; never UI-tree bounds.
@@ -1516,8 +1805,83 @@ public sealed class CuaApiReferenceTool : IAgentTool, IComputerUseTool
           - Prefer elementId actions and show/background* first: they never take the foreground, so
             the user keeps working in the other window. Reach for activate when one of them is
             refused or the app ignores posted input.
+
+        Disturbance levels (least disruptive first — always start at the top)
+          4  window_targeted  invoke/setValue/element clicks/posted window input. Never touches focus
+                              or the real pointer. DEFAULT: every action starts here.
+          3  show             raises a minimized window without focusing it.
+          2  activate         takes the foreground; the user loses their current window.
+          1  system_input     drives the real mouse/keyboard queue. Disabled unless the user turns it
+                              on, in which case `useSystemInput: true` appears as a parameter.
+          Escalate only when the lower level was refused, and never repeat the same call that failed.
+
           - Not available in this build: show, launchApp, mouseMove, toggleMouse, paste, sendKeyEvent.
         """;
+}
+
+/// <summary>
+/// Clears this session's program state: app, window and snapshot handles plus any held input.
+///
+/// <para>
+/// Deliberately separate from the grant store. Handles are program state — an <c>app-3</c> only means
+/// something to the code that captured it, and after a reset the model simply selects the app again.
+/// A grant is a user decision, so resetting a run must never quietly withdraw consent the user gave
+/// nor quietly re-grant one they refused. That separation is why this is its own tool rather than a
+/// <c>cua</c> method: the two lifetimes are different, and an operation that took a snapshot frame id
+/// could not be called when there is no frame left.
+/// </para>
+/// <para>
+/// Also releases held mouse buttons and keys. A run that failed mid-drag leaves the desktop with a
+/// button down, and the reset is the natural place to promise the caller a clean slate.
+/// </para>
+/// </summary>
+public sealed class CuaResetTool(
+    IComputerUseAutomationHost host,
+    CuaHandleStore handles,
+    IAgentRunContextAccessor runContextAccessor) : IAgentTool, IComputerUseTool
+{
+    public ToolDefinition Definition { get; } = new(
+        ToolNames.CuaReset,
+        "Discard this session's Computer Use program state: app/window/snapshot handles and any held "
+        + "mouse button or key. Application approvals are kept, so the same app does not need to be "
+        + "approved again. Use when handles are confusing a task or a run failed part-way.",
+        ToolSchema.Object().Build(),
+        Source: "computer-use");
+
+    public async Task<ToolResult> InvokeAsync(
+        ToolInvocation invocation,
+        CancellationToken cancellationToken = default) =>
+        await ComputerUseToolHelper.InvokeAsync(async ct =>
+        {
+            var session = handles.For(runContextAccessor.Current?.SessionId ?? "default");
+            var apps = session.Apps.Count;
+            var windows = session.Windows.Count;
+
+            session.Clear();
+
+            // Held input cleanup is best-effort: a run that reached reset after the helper died must
+            // still get its handles cleared, so a failed release is reported rather than thrown.
+            string? releaseError = null;
+            try
+            {
+                await host.ReleaseInputsAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                releaseError = ex.Message;
+            }
+
+            return ToolResult.Success(
+                "Computer Use state reset",
+                JsonSerializer.Serialize(new
+                {
+                    cleared = new { apps, windows },
+                    inputReleased = releaseError is null,
+                    inputReleaseError = releaseError,
+                    // Stated explicitly so a caller cannot mistake this for a consent revocation.
+                    approvalsKept = true
+                }));
+        }, cancellationToken);
 }
 
 public static class ComputerUseToolHelper

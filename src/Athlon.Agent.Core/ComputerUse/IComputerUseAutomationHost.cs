@@ -37,7 +37,11 @@ public sealed record ComputerUseObservation(
     string? UsedElementId = null,
     int? ResolvedX = null,
     int? ResolvedY = null,
-    string? ResolvedVia = null);
+    string? ResolvedVia = null,
+    string? CoordinateSpace = null,
+    string? CaptureVia = null,
+    string? UiTreeError = null,
+    bool UiTreePartial = false);
 
 public sealed record ComputerUseInteractRequest(
     string FrameId,

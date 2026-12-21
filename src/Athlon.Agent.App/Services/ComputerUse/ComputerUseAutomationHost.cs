@@ -71,7 +71,13 @@ public sealed partial class ComputerUseAutomationHost(
     private sealed record CapturedState(
         ComputerUseCapturedDesktop Desktop,
         ComputerUseUiCaptureResult Ui,
-        ComputerUseObserveTarget? ObserveTarget = null);
+        ComputerUseObserveTarget? ObserveTarget = null,
+        // Set when the accessibility tree could not be read. The frame stays usable: a screenshot and
+        // an accessibility read are independent capabilities, and coupling them meant one slow UIA
+        // provider cost the model every piece of evidence at once instead of just the tree.
+        string? UiTreeError = null,
+        // True when the walk hit its budget or a control vanished mid-read, so the rows are a subset.
+        bool UiTreePartial = false);
 
     private sealed record FrameState(
         string FrameId,
@@ -94,7 +100,16 @@ public sealed partial class ComputerUseAutomationHost(
         DateTimeOffset CreatedAt,
         string UiToken,
         IReadOnlyCollection<string> ElementIds,
-        ComputerUseObserveTarget? ObserveTarget = null);
+        ComputerUseObserveTarget? ObserveTarget = null,
+        // The space this frame's pixels actually describe, recorded when it was captured. Interact
+        // compares it against the space the caller's coordinates assume; without the recorded value
+        // there was nothing to compare, so a frame could be acted on under different units.
+        string? CoordinateSpace = null,
+        // False when this frame was produced without a picture: a keyboard-only action with
+        // screenshot suppression reuses the previous geometry, so the frame carries coordinates but
+        // no image the caller has seen. A pointer action on such a frame is aimed at a picture that
+        // was never delivered, which is what ScreenshotRequired reports.
+        bool HasScreenshot = true);
 
     private sealed record ClickPoint(int X, int Y);
 

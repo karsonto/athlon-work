@@ -27,15 +27,30 @@ public sealed partial class ComputerUseAutomationHost
                 || !string.Equals(run.RunId, frame.RunId, StringComparison.Ordinal))
             {
                 throw new ComputerUseException(
-                    "stale_frame",
+                    ComputerUseErrorCodes.StaleFrame,
                     "The desktop changed or this frame is not current.");
+            }
+
+            // The frame records the space its pixels were described in. Acting on it while assuming
+            // another space is how a run clicked somewhere plausible and still reported "succeeded":
+            // window pixels were reinterpreted as desktop pixels, so every coordinate shifted.
+            var frameSpace = frame.CoordinateSpace ?? ComputerUseCoordinateSpaces.WindowPixels;
+            var assumedSpace = ComputerUseCoordinateSpaces.Describe(frame.ObserveTarget);
+            if (!ComputerUseCoordinateSpaces.IsCompatible(frameSpace, assumedSpace))
+            {
+                _latestFrame = null;
+                throw new ComputerUseException(
+                    ComputerUseErrorCodes.CoordinateSpaceChanged,
+                    $"This frame describes {frameSpace} but the coordinates were about to be applied "
+                    + $"as {assumedSpace}. Call cua with method=getState to get a frame whose units "
+                    + "match its coordinates.");
             }
 
             if (!ComputerUseFrameFreshness.IsWithinAge(frame.CreatedAt, DateTimeOffset.UtcNow))
             {
                 _latestFrame = null;
                 throw new ComputerUseException(
-                    "stale_frame",
+                    ComputerUseErrorCodes.StaleFrame,
                     "The observation expired.");
             }
 
@@ -44,7 +59,7 @@ public sealed partial class ComputerUseAutomationHost
                 && !frame.ElementIds.Contains(request.ElementId!, StringComparer.Ordinal))
             {
                 throw new ComputerUseException(
-                    "unknown_element",
+                    ComputerUseErrorCodes.UnknownElement,
                     $"Unknown element_id '{request.ElementId}' for frame '{request.FrameId}'.");
             }
 
@@ -57,8 +72,23 @@ public sealed partial class ComputerUseAutomationHost
                 && !hasPhysicalPoint)
             {
                 throw new ComputerUseException(
-                    "invalid_args",
+                    ComputerUseErrorCodes.InvalidArgs,
                     $"{request.Action} requires element_id, image_x/image_y, or physical x/y coordinates.");
+            }
+
+            // A pointer action aimed at pixels the caller never saw is a guess. This happens after a
+            // keyboard-only action reused the previous geometry while suppressing its screenshot: the
+            // frame still carries image coordinates, but no picture was delivered, so nothing anchors
+            // those numbers to what is on screen. Reporting the missing picture is actionable;
+            // clicking anyway is the "plausible but wrong" failure the stale-frame work exists to end.
+            if (isPointerAction && (hasImagePoint || hasPhysicalPoint) && !frame.HasScreenshot)
+            {
+                throw new ComputerUseException(
+                    ComputerUseErrorCodes.ScreenshotRequired,
+                    $"{request.Action} targets pixels, but the current frame was captured without a "
+                    + "screenshot, so those coordinates have no picture to refer to.",
+                    "Call cua with method=getState (or screenshot) to capture a frame, then repeat "
+                    + "the action with coordinates from that image.");
             }
 
             if (hasImagePoint)
@@ -143,7 +173,7 @@ public sealed partial class ComputerUseAutomationHost
                 {
                     _latestFrame = null;
                     throw new ComputerUseException(
-                        "stale_frame",
+                        ComputerUseErrorCodes.WindowChanged,
                         "The visible desktop changed since observation.");
                 }
 
@@ -156,7 +186,7 @@ public sealed partial class ComputerUseAutomationHost
                 {
                     _latestFrame = null;
                     throw new ComputerUseException(
-                        "stale_frame",
+                        ComputerUseErrorCodes.WindowChanged,
                         $"The foreground window changed since observation (observed "
                         + $"'{DescribeWindow(frame.ForegroundProcessName, frame.ForegroundWindowHandle)}', now "
                         + $"'{DescribeWindow(currentForeground.ProcessName, currentForeground.Handle)}').");
@@ -201,7 +231,7 @@ public sealed partial class ComputerUseAutomationHost
                     {
                         _latestFrame = null;
                         throw new ComputerUseException(
-                            "element_gone",
+                            ComputerUseErrorCodes.ElementGone,
                             $"Element '{request.ElementId}' no longer has a clickable point.");
                     }
 
@@ -308,7 +338,8 @@ public sealed partial class ComputerUseAutomationHost
                     // the user's focus and z-order alone. Actions that need a real pointer (drag,
                     // scroll, held buttons) and frameworks that ignore synthetic messages fall through
                     // to the system route below.
-                    var posted = frame.ObserveTarget is not null
+                    var posted = _settings.PreferBackgroundInput
+                        && frame.ObserveTarget is not null
                         && frame.ForegroundWindowHandle != 0
                         && await inputService.TryExecuteBackgroundAsync(
                             frame.ForegroundWindowHandle,
@@ -412,6 +443,12 @@ public sealed partial class ComputerUseAutomationHost
                     // Return a fresh screenshot + frame only. A shallow post-action UI tree pushed
                     // models onto coarse element_id clicks; prefer image_x/image_y next, and
                     // computer_observe when a full tree is needed.
+                    //
+                    // Capture the same target the frame was observed from. Falling back to the
+                    // cursor monitor here changed the coordinate space mid-run: a window-targeted
+                    // frame reports the window rect, but the post-action frame reported the whole
+                    // virtual desktop, so image coordinates the model already had suddenly meant
+                    // something else and clicks landed on the wrong window.
                     var captureStarted = ComputerUseTiming.Stamp();
                     var captured = await CaptureStateAsync(
                         includeUiTree: false,
@@ -419,7 +456,8 @@ public sealed partial class ComputerUseAutomationHost
                         maxNodes: 1,
                         CancellationToken.None,
                         monitorX,
-                        monitorY).ConfigureAwait(false);
+                        monitorY,
+                        frame.ObserveTarget).ConfigureAwait(false);
                     phaseTimings.CaptureMs = ComputerUseTiming.ElapsedMs(captureStarted);
                     return captured;
                 }

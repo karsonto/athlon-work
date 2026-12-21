@@ -17,7 +17,8 @@ public sealed class ComputerUseToolsPromptContributor(
             return;
         }
 
-        builder.AppendLine("Computer Use mode is active. Only cua and cua_get_api_reference are available.");
+        builder.AppendLine("Computer Use mode is active. Only cua, cua_get_api_reference and cua_reset are available.");
+        builder.AppendLine("Call cua_reset to discard this session's app/window/snapshot handles and release any held mouse button or key. It keeps application approvals, so an approved app does not need approving again.");
         builder.AppendLine("Object flow:");
         builder.AppendLine("1. getApp({ selector }) selects the application (window title or process name) and returns appHandle + windowId.");
         builder.AppendLine("2. getState({ app }) returns a snapshotId plus the accessibility tree; element ids belong to that snapshot.");

@@ -20,7 +20,8 @@ public sealed record ComputerUseCapturedDesktop(
     int CursorY,
     int ImageWidth,
     int ImageHeight,
-    string MimeType);
+    string MimeType,
+    string? Via = null);
 
 public sealed record ComputerUseDisplayState(
     int Left,
@@ -162,7 +163,8 @@ public sealed class ComputerUseCaptureService(
                 cursorY ?? cursor.Y,
                 encoded.ImageWidth,
                 encoded.ImageHeight,
-                encoded.MimeType);
+                encoded.MimeType,
+                ComputerUseCaptureSources.Desktop);
         }
         finally
         {
@@ -230,7 +232,8 @@ public sealed class ComputerUseCaptureService(
             cursorY ?? cursor.Y,
             encoded.ImageWidth,
             encoded.ImageHeight,
-            encoded.MimeType);
+            encoded.MimeType,
+            ComputerUseCaptureSources.Window);
     }
 
     private static BitmapSource Decode(byte[] imageBytes)
@@ -380,6 +383,84 @@ public sealed class ComputerUseCaptureService(
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>One visible top-level window, as reported to a caller that failed to find its target.</summary>
+    public sealed record ComputerUseWindowInfo(
+        long Hwnd,
+        string Title,
+        string ProcessName,
+        int ProcessId);
+
+    /// <summary>
+    /// Lists the visible top-level windows, so a failed window lookup can name the candidates.
+    ///
+    /// "No visible window matching 'OA'" is a dead end: the model cannot tell a typo from a
+    /// minimized app from a window that is merely titled differently, so it retries variations of
+    /// the same guess. Returning the real titles turns that blind search into one corrective edit.
+    /// </summary>
+    public static IReadOnlyList<ComputerUseWindowInfo> ListVisibleWindows(int limit = 60)
+    {
+        var windows = new List<ComputerUseWindowInfo>();
+        EnumWindows((IntPtr window, IntPtr lParam) =>
+        {
+            if (windows.Count >= limit)
+            {
+                return false;
+            }
+
+            if (!IsWindowVisible(window) || IsIconic(window))
+            {
+                return true;
+            }
+
+            var length = GetWindowTextLength(window);
+            if (length <= 0)
+            {
+                return true;
+            }
+
+            var buffer = new StringBuilder(length + 1);
+            if (GetWindowText(window, buffer, buffer.Capacity) <= 0)
+            {
+                return true;
+            }
+
+            var title = buffer.ToString();
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return true;
+            }
+
+            GetWindowThreadProcessId(window, out var processId);
+            var pid = unchecked((int)processId);
+            windows.Add(new ComputerUseWindowInfo(
+                window.ToInt64(),
+                title,
+                ResolveProcessNameSafely(pid),
+                pid));
+            return true;
+        }, IntPtr.Zero);
+
+        return windows;
+    }
+
+    private static string ResolveProcessNameSafely(int processId)
+    {
+        if (processId == 0)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
+            return process.ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 

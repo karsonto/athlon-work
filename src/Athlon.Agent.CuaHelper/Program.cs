@@ -207,7 +207,8 @@ async Task HandleCallAsync(CuaHelperInbound inbound, string callId)
                     elementIds = tree.ElementIds,
                     foregroundWindowTitle = tree.ForegroundWindowTitle,
                     foregroundProcessName = tree.ForegroundProcessName,
-                    foregroundWindowHandle = tree.ForegroundWindowHandle
+                    foregroundWindowHandle = tree.ForegroundWindowHandle,
+                    partial = tree.Partial
                 }));
                 break;
 

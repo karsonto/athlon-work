@@ -83,7 +83,7 @@ public sealed class PlanSurfaceCoordinator
             () => _getDisplayedSessionId!(),
             () => _getSession!(),
             session => _setSession!(session),
-            (message, kind) => _showShellToast!(message, kind),
+            (message, kind) => _showShellToast!(message ?? string.Empty, kind),
             StartFromApprovedPlanAsync,
             setComposerHint: hint => _setComposerHint!(hint),
             onPlanTimeline: _ => RefreshPlanCard(),

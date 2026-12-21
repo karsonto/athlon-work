@@ -71,25 +71,42 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseObserveTarget? target = null)
     {
         var (desktop, rootHandle) = ResolveDesktopCapture(monitorX, monitorY, target);
-        var foreground = uiBackend.Capture(new ComputerUseUiCaptureRequest(
-            includeUiTree ? maxDepth : 1,
-            includeUiTree ? maxNodes : 1,
-            desktop.Left,
-            desktop.Top,
-            desktop.Width,
-            desktop.Height,
-            desktop.ImageWidth,
-            desktop.ImageHeight,
-            rootHandle));
-        var ui = includeUiTree
-            ? foreground
-            : foreground with
-            {
-                Json = "[]",
-                ElementIds = Array.Empty<string>()
-            };
-        return new CapturedState(desktop, ui, target);
+        if (!includeUiTree)
+        {
+            return new CapturedState(desktop, EmptyUi(desktop), target);
+        }
+
+        // The picture is already in hand; a failing accessibility read must not take it away. The
+        // model can still act on pixels, and a tree-shaped hole is something it can see and retry,
+        // whereas a thrown uia_timeout erased the screenshot too and left it with nothing at all.
+        try
+        {
+            var foreground = uiBackend.Capture(new ComputerUseUiCaptureRequest(
+                maxDepth,
+                maxNodes,
+                desktop.Left,
+                desktop.Top,
+                desktop.Width,
+                desktop.Height,
+                desktop.ImageWidth,
+                desktop.ImageHeight,
+                rootHandle));
+            return new CapturedState(desktop, foreground, target, UiTreePartial: foreground.Partial);
+        }
+        catch (ComputerUseException ex) when (ex.Code is ComputerUseErrorCodes.UiaTimeout or ComputerUseErrorCodes.ElementGone)
+        {
+            return new CapturedState(desktop, EmptyUi(desktop), target, ex.Code);
+        }
     }
+
+    private static ComputerUseUiCaptureResult EmptyUi(ComputerUseCapturedDesktop desktop) =>
+        new(
+            string.Empty,
+            "[]",
+            Array.Empty<string>(),
+            string.Empty,
+            string.Empty,
+            0);
 
     /// <summary>
     /// Picks the desktop region to capture. A window target wins over a monitor index, and both win
@@ -113,20 +130,34 @@ public sealed partial class ComputerUseAutomationHost
                         out var windowHandle))
                 {
                     throw new ComputerUseException(
-                        "window_not_found",
-                        $"No visible window matching '{target.WindowTitle}'.");
+                        ComputerUseErrorCodes.WindowNotFound,
+                        DescribeWindowMiss(target.WindowTitle!, target.WindowProcessName));
                 }
 
                 // Render the window itself first: a desktop rectangle would show whichever window is
                 // on top — usually the agent shell — and raising the target to fix the picture takes
                 // the user's focus. The window render keeps everything where the user put it.
-                if (windowCapture is { IsAvailable: true })
+                string? captureFailure = null;
+                if (windowCapture is not { IsAvailable: true })
                 {
-                    var frame = windowCapture
-                        .CaptureAsync(windowHandle, cancellationToken: CancellationToken.None)
-                        .GetAwaiter()
-                        .GetResult();
-                    if (frame is not null && frame.Width > 0 && frame.Height > 0)
+                    captureFailure = "no window-capture implementation is available";
+                }
+                else
+                {
+                    ComputerUseWindowCaptureResult? frame = null;
+                    try
+                    {
+                        frame = windowCapture
+                            .CaptureAsync(windowHandle, cancellationToken: CancellationToken.None)
+                            .GetAwaiter()
+                            .GetResult();
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        captureFailure = ex.Message;
+                    }
+
+                    if (frame is { Width: > 0, Height: > 0 })
                     {
                         return (
                             captureService.CaptureWindowFrame(
@@ -144,6 +175,36 @@ public sealed partial class ComputerUseAutomationHost
                                 null),
                             windowHandle);
                     }
+
+                    captureFailure ??= "the window returned no pixels";
+                }
+
+                // The backend knows exactly why it produced nothing — minimized, no usable size, no
+                // composited frame, PrintWindow refused. Fold that into the reason so the model gets
+                // a distinct situation per cause instead of one sentence that reads the same every
+                // time and invites the same retry.
+                if (windowCapture?.LastFailureReason is { Length: > 0 } backendReason)
+                {
+                    captureFailure = $"{captureFailure}; {backendReason}";
+                }
+
+                // No silent desktop fallback: a desktop rectangle shows whichever window is on top, so
+                // the model used to receive a perfectly plausible picture of the *agent* while
+                // believing it was looking at the target. A wrong frame is worse than an error — the
+                // caller then acts on coordinates that describe a different window.
+                if (!_settings.AllowDesktopFallbackForWindowTargets)
+                {
+                    // Report the cause as a distinct code, not one bucket. A minimized window needs
+                    // Level 3 `show`; a version mismatch needs a rebuild; only a genuine "no frame
+                    // arrived" is worth observing again. Collapsing them into one code is what made
+                    // the model retry a dead end until the run ended.
+                    var cause = ComputerUseWindowCaptureFailure.Classify(captureFailure);
+                    throw new ComputerUseException(
+                        cause == ComputerUseWindowCaptureCause.Minimized
+                            ? ComputerUseErrorCodes.WindowMinimized
+                            : ComputerUseErrorCodes.WindowCaptureUnavailable,
+                        $"Could not render window '{target.WindowTitle}' ({captureFailure}).",
+                        DescribeCaptureRemedy(target.WindowTitle!, captureFailure));
                 }
 
                 // DPI is only used for reporting; a window rect is already in physical pixels.
@@ -186,6 +247,98 @@ public sealed partial class ComputerUseAutomationHost
         }
     }
 
+    /// <summary>
+    /// Explains a failed window lookup by naming what is actually on screen.
+    ///
+    /// "No visible window matching 'OA'" tells the caller nothing it can act on: the title may be a
+    /// typo, the window may be minimized, or the app may simply title itself differently — and the
+    /// model has no way to tell which, so it retries near-identical guesses. Reporting the real
+    /// titles turns that blind search into a single corrective edit.
+    /// </summary>
+    private static string DescribeWindowMiss(string title, string? processName)
+    {
+        var asked = string.IsNullOrWhiteSpace(processName)
+            ? $"'{title}'"
+            : $"'{title}' (process '{processName}')";
+
+        IReadOnlyList<ComputerUseCaptureService.ComputerUseWindowInfo> windows;
+        try
+        {
+            windows = ComputerUseCaptureService.ListVisibleWindows(limit: 25);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"No visible window matches {asked}.";
+        }
+
+        if (windows.Count == 0)
+        {
+            return $"No visible window matches {asked}, and no visible top-level windows were found.";
+        }
+
+        // Ranked so the most likely corrections come first: a shared word with the request beats a
+        // shared process name, and everything else is still listed so nothing is hidden from the eye.
+        var candidates = windows
+            .Select(w => new
+            {
+                w.Title,
+                w.ProcessName,
+                Score = ScoreWindow(w.Title, w.ProcessName, title, processName)
+            })
+            .OrderByDescending(c => c.Score)
+            .ThenBy(c => c.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .Select(c => string.IsNullOrWhiteSpace(c.ProcessName)
+                ? $"\"{c.Title}\""
+                : $"\"{c.Title}\" [{c.ProcessName}]");
+
+        return $"No visible window matches {asked}. Visible windows: {string.Join(", ", candidates)}.";
+    }
+
+    /// <summary>
+    /// Turns a capture failure into a next step that differs per cause.
+    ///
+    /// The previous hint was one sentence for every case: "raise or un-minimize the window, or capture
+    /// the monitor". A minimized window and a compositor that never produced a frame need different
+    /// responses, and a caller told the same thing after each attempt simply reissues the same
+    /// arguments — which is exactly what the session logs show. Naming the cause and the one action
+    /// that follows from it is what stops that loop.
+    /// </summary>
+    private static string DescribeCaptureRemedy(string title, string? captureFailure)
+    {
+        // Classification lives in Core so the host and its tests share one rule. Matching the reason
+        // strings here as well would let the two lists drift, and a caller told the wrong cause gets
+        // the wrong next step.
+        var cause = ComputerUseWindowCaptureFailure.Classify(captureFailure);
+        return ComputerUseWindowCaptureFailure.Describe(title, cause);
+    }
+
+    private static int ScoreWindow(
+        string candidateTitle,
+        string candidateProcess,
+        string wantedTitle,
+        string? wantedProcess)
+    {
+        var score = 0;
+        if (!string.IsNullOrWhiteSpace(wantedProcess)
+            && candidateProcess.Contains(wantedProcess, StringComparison.OrdinalIgnoreCase))
+        {
+            score += 2;
+        }
+
+        // A shared word is the cheapest signal that this is the window the caller meant.
+        foreach (var word in wantedTitle.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word.Length >= 2
+                && candidateTitle.Contains(word, StringComparison.OrdinalIgnoreCase))
+            {
+                score++;
+            }
+        }
+
+        return score;
+    }
+
     private Task<CapturedState> CaptureStateAsync(
         bool includeUiTree,
         int maxDepth,
@@ -196,20 +349,44 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseObserveTarget? target = null) =>
         RunBoundedUiAutomationAsync(
             () => CaptureState(includeUiTree, maxDepth, maxNodes, monitorX, monitorY, target),
-            cancellationToken);
+            cancellationToken,
+            // Scale the budget with the requested shape; a fixed timeout punished big reads by design.
+            includeUiTree ? UiaCallTimeoutFor(maxNodes) : null);
 
     private TimeSpan UiaCallTimeout => _settings.UiaCallTimeoutMs > 0
         ? TimeSpan.FromMilliseconds(_settings.UiaCallTimeoutMs)
         : TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Timeout for one accessibility read, scaled by how much of the tree was requested.
+    ///
+    /// A fixed budget punished exactly the applications that need a big read: a WebView2 shell pays a
+    /// provider round trip per node, so 400 nodes overran five seconds while a 40-node native tree
+    /// finished instantly. Scaling with the requested node count keeps the small reads as fast as
+    /// they were and stops the large ones from failing by construction.
+    /// </summary>
+    private TimeSpan UiaCallTimeoutFor(int requestedNodes)
+    {
+        // The rule lives in Core so the host and its tests cannot drift apart; see
+        // ComputerUseUiaBudget.TimeoutFor for why the outer budget may never exceed the backend's.
+        return TimeSpan.FromMilliseconds(
+            ComputerUseUiaBudget.TimeoutFor(requestedNodes, _settings.UiaCallTimeoutMs));
+    }
+
     private async Task<T> RunBoundedUiAutomationAsync<T>(
         Func<T> action,
         CancellationToken cancellationToken)
+        => await RunBoundedUiAutomationAsync(action, cancellationToken, null).ConfigureAwait(false);
+
+    private async Task<T> RunBoundedUiAutomationAsync<T>(
+        Func<T> action,
+        CancellationToken cancellationToken,
+        TimeSpan? timeoutOverride)
     {
         if (!await _uiaSlots.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
             throw new ComputerUseException(
-                "uia_timeout",
+                ComputerUseErrorCodes.UiaTimeout,
                 "Windows UI Automation is unavailable because prior providers are still unresponsive.");
         }
 
@@ -219,17 +396,18 @@ public sealed partial class ComputerUseAutomationHost
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+        var timeout = timeoutOverride ?? UiaCallTimeout;
         try
         {
             return await task
-                .WaitAsync(UiaCallTimeout, cancellationToken)
+                .WaitAsync(timeout, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             throw new ComputerUseException(
-                "uia_timeout",
-                $"Windows UI Automation did not respond within {(int)UiaCallTimeout.TotalSeconds} seconds.");
+                ComputerUseErrorCodes.UiaTimeout,
+                $"Windows UI Automation did not respond within {(int)timeout.TotalSeconds} seconds.");
         }
     }
 
@@ -259,7 +437,7 @@ public sealed partial class ComputerUseAutomationHost
             if (previous is null)
             {
                 throw new ComputerUseException(
-                    "stale_frame",
+                    ComputerUseErrorCodes.StaleFrame,
                     "No previous frame is available; call cua getState.");
             }
 
@@ -282,7 +460,10 @@ public sealed partial class ComputerUseAutomationHost
                 usedElementId,
                 resolvedX,
                 resolvedY,
-                resolvedVia);
+                resolvedVia,
+                // Reuse the space the previous frame was captured in. Deriving it from the incoming
+                // state dereferenced null on this path, which exists precisely because state is null.
+                CoordinateSpace: previous.CoordinateSpace);
         }
 
         var frameId = $"frame_{Guid.NewGuid():N}";
@@ -317,7 +498,12 @@ public sealed partial class ComputerUseAutomationHost
             DateTimeOffset.UtcNow,
             state.Ui.Token,
             state.Ui.ElementIds,
-            state.ObserveTarget);
+            state.ObserveTarget,
+            ComputerUseCoordinateSpaces.Describe(state.ObserveTarget),
+            // This path always captured a picture, so the frame's coordinates describe an image the
+            // caller received. The default already says so; stated explicitly because the field's
+            // meaning is "the model has seen this picture", not "a capture was attempted".
+            HasScreenshot: true);
 
         return new ComputerUseObservation(
             frameId,
@@ -338,6 +524,10 @@ public sealed partial class ComputerUseAutomationHost
             usedElementId,
             resolvedX,
             resolvedY,
-            resolvedVia);
+            resolvedVia,
+            CoordinateSpace: ComputerUseCoordinateSpaces.Describe(state.ObserveTarget),
+            CaptureVia: state.Desktop.Via,
+            UiTreeError: state.UiTreeError,
+            UiTreePartial: state.UiTreePartial);
     }
 }

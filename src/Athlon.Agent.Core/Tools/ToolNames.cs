@@ -45,4 +45,5 @@ public static class ToolNames
 
     public const string Cua = "cua";
     public const string CuaApiReference = "cua_get_api_reference";
+    public const string CuaReset = "cua_reset";
 }

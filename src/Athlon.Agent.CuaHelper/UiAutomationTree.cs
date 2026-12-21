@@ -36,7 +36,11 @@ internal sealed class UiAutomationTree
         IReadOnlyCollection<string> ElementIds,
         string ForegroundWindowTitle,
         string ForegroundProcessName,
-        long ForegroundWindowHandle);
+        long ForegroundWindowHandle,
+        // True when part of the tree could not be read. The rows are still usable; the flag tells the
+        // caller the tree is not the whole truth, so it re-reads instead of concluding a control is
+        // absent because it is missing from a partial list.
+        bool Partial = false);
 
     public CaptureOutcome Capture(
         int maxDepth,
@@ -75,11 +79,13 @@ internal sealed class UiAutomationTree
         var walker = TreeWalker.ControlViewWalker;
         var nextId = 1;
         var nodeCount = 0;
+        var partial = false;
 
         void Visit(AutomationElement element, string? parentId, int depth)
         {
             if (depth > maxDepth || nodeCount >= maxNodes)
             {
+                partial = true;
                 return;
             }
 
@@ -146,7 +152,8 @@ internal sealed class UiAutomationTree
             }
             catch (ElementNotAvailableException)
             {
-                // The desktop changed mid-walk; keep whatever was collected so far.
+                // The desktop changed mid-walk; keep whatever was collected so far, but say so.
+                partial = true;
             }
         }
 
@@ -160,7 +167,8 @@ internal sealed class UiAutomationTree
             elements.Keys.ToArray(),
             SafeName(root),
             ResolveProcessName(root),
-            foreground.ToInt64());
+            foreground.ToInt64(),
+            partial);
     }
 
     public bool TryGetClickablePoint(string token, string elementId, out int x, out int y)

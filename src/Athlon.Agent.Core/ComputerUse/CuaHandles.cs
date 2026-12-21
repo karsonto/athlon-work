@@ -34,7 +34,43 @@ public sealed record CuaSnapshotHandle(
     string? WindowId,
     string FrameId,
     string Title,
-    string ProcessName);
+    string ProcessName)
+{
+    /// <summary>
+    /// Geometry of the picture this snapshot's element ids and pixel coordinates were measured on.
+    ///
+    /// Kept on the handle because the host clears its own frame as soon as an action is refused, so
+    /// by the time a caller wants to replay pixel coordinates the original rectangle is gone. Without
+    /// it there is no way to tell "the same picture, refreshed" from "a different picture", and the
+    /// safe-looking answer is to never retry — which is what stranded whole runs.
+    /// </summary>
+    public CuaFrameGeometry? Geometry { get; init; }
+}
+
+/// <summary>
+/// The rectangle and downscale a frame's image pixels are relative to.
+///
+/// Two frames with equal geometry describe the same mapping from image pixels to physical points, so
+/// a coordinate taken from one names the same place in the other.
+/// </summary>
+public readonly record struct CuaFrameGeometry(
+    int Left,
+    int Top,
+    int Width,
+    int Height,
+    int ImageWidth,
+    int ImageHeight,
+    double DpiScale)
+{
+    public bool IsSameAs(CuaFrameGeometry other) =>
+        Left == other.Left
+        && Top == other.Top
+        && Width == other.Width
+        && Height == other.Height
+        && ImageWidth == other.ImageWidth
+        && ImageHeight == other.ImageHeight
+        && Math.Abs(DpiScale - other.DpiScale) < 0.001;
+}
 
 /// <summary>
 /// Handles owned by one Agent session. dsh retains app/window objects across program calls; this is
@@ -127,6 +163,34 @@ public sealed class CuaSessionHandles
         return handle;
     }
 
+    /// <summary>
+    /// Records the latest observation together with the geometry its pixel coordinates were measured
+    /// on, so a later replay can prove the numbers still name the same place.
+    /// </summary>
+    public CuaSnapshotHandle SetSnapshot(
+        string? appId,
+        string? windowId,
+        string frameId,
+        string title,
+        string processName,
+        CuaFrameGeometry? geometry)
+    {
+        if (appId is not null)
+        {
+            foreach (var stale in _snapshots.Values.Where(s => s.AppId == appId).ToArray())
+            {
+                _snapshots.Remove(stale.Id);
+            }
+        }
+
+        var handle = new CuaSnapshotHandle(NewId("snap"), appId, windowId, frameId, title, processName)
+        {
+            Geometry = geometry
+        };
+        _snapshots[handle.Id] = handle;
+        return handle;
+    }
+
     public CuaSnapshotHandle? LatestSnapshot(string? appId, string? windowId = null)
     {
         if (appId is null)
@@ -138,6 +202,29 @@ public sealed class CuaSessionHandles
     }
 
     public CuaSnapshotHandle? FindSnapshot(string id) => _snapshots.GetValueOrDefault(id);
+
+    /// <summary>
+    /// Drops every program handle: apps, windows and snapshots. Application grants live elsewhere and
+    /// deliberately survive.
+    ///
+    /// <para>
+    /// The split matters. Handles are program state — an <c>app-3</c> only means something to the code
+    /// that captured it, and a model that lost them can simply select the app again. A grant is a user
+    /// decision, so resetting a run must never silently revoke consent the user already gave, nor
+    /// silently re-grant one they refused.
+    /// </para>
+    /// <para>
+    /// Numbering restarts at zero as well: an old <c>app-3</c> in a transcript must not resolve to a
+    /// different application just because the counter kept climbing.
+    /// </para>
+    /// </summary>
+    public void Clear()
+    {
+        _apps.Clear();
+        _windows.Clear();
+        _snapshots.Clear();
+        _next = 0;
+    }
 }
 
 /// <summary>Process-wide store of per-session handle tables.</summary>
