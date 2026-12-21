@@ -79,10 +79,19 @@ public sealed record AgentSession(
     string? ActiveWorkspace,
     string? ActiveSkill,
     string? ModelName,
+    /// <summary>
+    /// Projected model-surface cache. Source of truth is <c>events.jsonl</c>; rewrite only via
+    /// <c>SessionSurfaceAccess</c> after commits (ADR 0003).
+    /// </summary>
     IReadOnlyList<ChatMessage> Messages)
 {
     /// <summary>When set, points at <see cref="WorkspaceSettings.Id"/> (used for SSH workspaces).</summary>
     public string? ActiveWorkspaceId { get; init; }
+
+    /// <summary>
+    /// Bumped when the model-surface cache is rewritten from the event log.
+    /// </summary>
+    public long SurfaceGeneration { get; init; }
 
     public static AgentSession Create(string title = "New chat") =>
         new(
@@ -142,7 +151,8 @@ public sealed record AgentSession(
     public AgentSession WithMessages(IReadOnlyList<ChatMessage> messages) => this with
     {
         UpdatedAt = DateTimeOffset.UtcNow,
-        Messages = messages.ToArray()
+        Messages = messages.ToArray(),
+        SurfaceGeneration = SurfaceGeneration + 1
     };
 }
 public sealed record ContextSummary(string Id, string SessionId, string Content, int OriginalMessageCount, DateTimeOffset CreatedAt);

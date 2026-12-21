@@ -1,4 +1,5 @@
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Infrastructure;
 using Athlon.Agent.App.Services.Diagnostics;
 
@@ -9,6 +10,7 @@ public sealed class SessionNavigationStore
 {
     private readonly IFileStorageService _storage;
     private readonly IConversationTranscriptWriter? _transcriptWriter;
+    private readonly ISessionEventStore? _eventStore;
     private readonly int _capacity;
     private readonly object _cacheLock = new();
     private readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
@@ -17,11 +19,13 @@ public sealed class SessionNavigationStore
     public SessionNavigationStore(
         IFileStorageService storage,
         IConversationTranscriptWriter? transcriptWriter = null,
+        ISessionEventStore? eventStore = null,
         int capacity = 8)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _storage = storage;
         _transcriptWriter = transcriptWriter;
+        _eventStore = eventStore;
         _capacity = capacity;
     }
 
@@ -200,12 +204,81 @@ public sealed class SessionNavigationStore
         return activity;
     }
 
-    public Task<ConversationDisplayPage> LoadOlderDisplayPageAsync(
+    public async Task<ConversationDisplayPage> LoadOlderDisplayPageAsync(
         string sessionId,
         ConversationDisplayCursor cursor,
         int pageSize = ConversationDisplayLimits.PageSize,
-        CancellationToken cancellationToken = default) =>
-        _storage.LoadConversationDisplayPageAsync(sessionId, cursor, pageSize, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var fromEvents = await TryLoadOlderHumanTrackPageAsync(sessionId, cursor, pageSize, cancellationToken)
+            .ConfigureAwait(false);
+        if (fromEvents is not null)
+        {
+            return fromEvents;
+        }
+
+        return await _storage.LoadConversationDisplayPageAsync(
+                sessionId,
+                cursor,
+                pageSize,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Event-backed older page: <see cref="ConversationDisplayCursor.ByteOffset"/> holds the
+    /// exclusive end index into the human track (messages at or after this index are already shown).
+    /// </summary>
+    private async Task<ConversationDisplayPage?> TryLoadOlderHumanTrackPageAsync(
+        string sessionId,
+        ConversationDisplayCursor cursor,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (_eventStore is null || cursor.ByteOffset <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var events = await _eventStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            if (events.Count == 0)
+            {
+                return null;
+            }
+
+            var human = SurfaceProjector.ProjectHumanTrack(events);
+            if (human.Count == 0)
+            {
+                return null;
+            }
+
+            // Jsonl rematerialize uses file byte offsets (often >> message count). Only treat the
+            // cursor as an event index when it falls inside the human-track range.
+            if (cursor.ByteOffset > human.Count)
+            {
+                return null;
+            }
+
+            var end = (int)cursor.ByteOffset;
+            var start = Math.Max(0, end - Math.Max(1, pageSize));
+            if (start >= end)
+            {
+                return new ConversationDisplayPage(Array.Empty<ChatMessage>(), OlderCursor: null);
+            }
+
+            var page = human.Skip(start).Take(end - start).ToArray();
+            ConversationDisplayCursor? older = start > 0
+                ? new ConversationDisplayCursor(start, page.Select(m => m.Id).ToArray())
+                : null;
+            return new ConversationDisplayPage(page, older);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Loads the full session (with messages), reusing an in-flight load so a switch that already
@@ -285,12 +358,20 @@ public sealed class SessionNavigationStore
     /// <summary>
     /// Refreshes the cached session from live in-memory state without dropping the display page,
     /// so switching back to a previously viewed session skips the full reload.
+    /// When <see cref="AgentSession.SurfaceGeneration"/> advances, the first display page is
+    /// dropped so the next switch re-reads the human-track tail (ADR 0003 / P4).
     /// </summary>
     public void UpdateCachedSession(AgentSession session)
     {
         lock (_cacheLock)
         {
             var entry = GetOrCreateEntry(session.Id);
+            if (entry.Session is not null
+                && entry.Session.SurfaceGeneration != session.SurfaceGeneration)
+            {
+                entry.DisplayPage = null;
+            }
+
             entry.Session = session;
         }
     }
@@ -323,17 +404,63 @@ public sealed class SessionNavigationStore
             }
         }
 
-        var page = await _storage.LoadConversationDisplayPageAsync(
-            sessionId,
-            cursor: null,
-            pageSize: ConversationDisplayLimits.PageSize,
-            cancellationToken: cancellationToken).ConfigureAwait(true);
+        // Prefer the human-track projection when events.jsonl exists (DSH: UI from log, not a
+        // second transcript source). Fall back to conversation.jsonl for legacy sessions.
+        var page = await TryLoadHumanTrackDisplayPageAsync(sessionId, cancellationToken)
+                .ConfigureAwait(true)
+            ?? await _storage.LoadConversationDisplayPageAsync(
+                sessionId,
+                cursor: null,
+                pageSize: ConversationDisplayLimits.PageSize,
+                cancellationToken: cancellationToken).ConfigureAwait(true);
         lock (_cacheLock)
         {
             GetOrCreateEntry(sessionId).DisplayPage = page;
         }
 
         return page;
+    }
+
+    private async Task<ConversationDisplayPage?> TryLoadHumanTrackDisplayPageAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (_eventStore is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var events = await _eventStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            if (events.Count == 0)
+            {
+                return null;
+            }
+
+            // Events exist: always use the human-track projection — including empty after Clear —
+            // so we never fall back to a stale conversation.jsonl.
+            var human = SurfaceProjector.ProjectHumanTrack(events);
+            var pageSize = ConversationDisplayLimits.PageSize;
+            if (human.Count == 0)
+            {
+                return new ConversationDisplayPage(Array.Empty<ChatMessage>(), OlderCursor: null);
+            }
+
+            var start = Math.Max(0, human.Count - pageSize);
+            var pageMessages = start == 0
+                ? human
+                : human.Skip(start).Take(human.Count - start).ToArray();
+            // ByteOffset = exclusive end index into the human track for event-backed older paging.
+            ConversationDisplayCursor? older = start > 0
+                ? new ConversationDisplayCursor(start, pageMessages.Select(m => m.Id).ToArray())
+                : null;
+            return new ConversationDisplayPage(pageMessages, older);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

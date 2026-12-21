@@ -211,6 +211,9 @@
   <data name="Chat_DeleteBusy" xml:space="preserve">
     <value>Stop the current turn before deleting</value>
   </data>
+  <data name="Chat_ExpandCompactionDone" xml:space="preserve">
+    <value>Expanded pre-compaction messages ({0})</value>
+  </data>
   <data name="Chat_Play" xml:space="preserve">
     <value>Read this message aloud</value>
   </data>

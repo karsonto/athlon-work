@@ -45,6 +45,7 @@ public partial class WebChatView
         handlers[WebBridgePageMessages.SnapshotMiss] = (_, _) => _pendingSnapshotSwitch?.TrySetResult(false);
         handlers[WebBridgePageMessages.ForkChat] = (root, _) => HandleForkChatPageMessage(root);
         handlers[WebBridgePageMessages.DeleteChat] = (root, _) => HandleDeleteChatPageMessage(root);
+        handlers[WebBridgePageMessages.ExpandCompaction] = (root, _) => HandleExpandCompactionPageMessage(root);
         handlers[WebBridgePageMessages.DownloadReport] = (root, _) => HandleDownloadReportPageMessage(root);
         handlers[WebBridgePageMessages.Copy] = (root, _) => HandleCopyPageMessage(root);
         handlers[WebBridgePageMessages.PlayAudio] = (root, _) => HandlePlayAudioPageMessage(root);
@@ -176,6 +177,17 @@ public partial class WebChatView
         if (!string.IsNullOrEmpty(deleteMessageId))
         {
             DeleteChatRequested?.Invoke(this, deleteMessageId);
+        }
+    }
+
+    private void HandleExpandCompactionPageMessage(JsonElement root)
+    {
+        var messageId = root.TryGetProperty("messageId", out var messageIdElement)
+            ? messageIdElement.GetString()
+            : null;
+        if (!string.IsNullOrEmpty(messageId))
+        {
+            ExpandCompactionRequested?.Invoke(this, messageId);
         }
     }
 

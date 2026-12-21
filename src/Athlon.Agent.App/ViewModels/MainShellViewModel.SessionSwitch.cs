@@ -415,13 +415,22 @@ public partial class MainShellViewModel
                 return;
             }
 
+            adopted = await _sessionSurface.SyncModelCacheAsync(adopted).ConfigureAwait(true);
             _session = adopted;
             _sessionNavigation.UpdateCachedSession(adopted);
 
-            // A session that had no display rows yet (fresh or migrated) can only be rebuilt now, once
-            // the messages are actually in memory.
-            if (displayMessages.Count == 0 && adopted.Messages.Count > 0)
+            // conversation.jsonl is a display cache. Always rematerialize from the human track when
+            // the event log has content so OlderCursor / multi-page history stay event-backed
+            // (event first-paint alone leaves OlderCursor null and never rewrites jsonl).
+            var humanTrack = await _sessionSurface.LoadHumanTrackAsync(adopted).ConfigureAwait(true);
+            if (humanTrack.Count > 0)
             {
+                await AdoptRebuiltDisplayAsync(sessionId, adopted, loadGeneration, preserveActiveTurn)
+                    .ConfigureAwait(true);
+            }
+            else if (displayMessages.Count > 0)
+            {
+                // Cleared event log: wipe a stale jsonl first-paint so Clear cannot resurrect.
                 await AdoptRebuiltDisplayAsync(sessionId, adopted, loadGeneration, preserveActiveTurn)
                     .ConfigureAwait(true);
             }
@@ -444,21 +453,31 @@ public partial class MainShellViewModel
             return;
         }
 
-        await _runtime.ReplaceDisplayAsync(adopted, adopted.Messages).ConfigureAwait(true);
+        // Prefer the human track so switching onto a compacted session still shows pre-replace
+        // dialogue when events.jsonl exists.
+        var humanTrack = await _sessionSurface.LoadHumanTrackAsync(adopted).ConfigureAwait(true);
+        await _runtime.ReplaceDisplayAsync(adopted, humanTrack).ConfigureAwait(true);
         if (!IsSessionLoadCurrent(loadGeneration))
         {
             return;
         }
 
         _sessionNavigation.InvalidateDisplayPage(sessionId);
-        var rebuiltMessages = adopted.Messages
-            .TakeLast(ConversationDisplayLimits.PageSize)
-            .ToArray();
-
+        var rebuiltPage = await _storage.LoadConversationDisplayPageAsync(
+                sessionId,
+                cursor: null,
+                pageSize: ConversationDisplayLimits.PageSize)
+            .ConfigureAwait(true);
         if (!IsSessionLoadCurrent(loadGeneration))
         {
             return;
         }
+
+        _olderDisplayCursor = rebuiltPage.OlderCursor;
+        _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
+        var rebuiltMessages = rebuiltPage.Messages.Count > 0
+            ? rebuiltPage.Messages
+            : humanTrack.TakeLast(ConversationDisplayLimits.PageSize).ToArray();
 
         await _activeUi.HydrateDisplayAsync(
             adopted,
@@ -466,6 +485,12 @@ public partial class MainShellViewModel
             synthesizeInterruptedToolResults: false,
             activitySourceMessages: rebuiltMessages,
             preserveActiveTurn: preserveActiveTurn).ConfigureAwait(true);
+
+        if (_savedChatView is not null)
+        {
+            await _savedChatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null)
+                .ConfigureAwait(true);
+        }
     }
 
     /// <summary>
@@ -636,6 +661,19 @@ public partial class MainShellViewModel
             {
                 foreach (var message in ui.CaptureStreamingCheckpoint())
                 {
+                    // Durable history is the event log; conversation.jsonl is display-only.
+                    if (_runtime.TryGetEntry(sessionId, out var entry) && entry.Session is not null)
+                    {
+                        var committed = await _sessionSurface
+                            .CommitMessageAsync(entry.Session, message)
+                            .ConfigureAwait(true);
+                        _runtime.UpdateSession(committed);
+                        if (string.Equals(sessionId, _displayedSessionId, StringComparison.Ordinal))
+                        {
+                            _session = committed;
+                        }
+                    }
+
                     await _runtime.UpsertAsync(sessionId, message).ConfigureAwait(true);
                 }
             }

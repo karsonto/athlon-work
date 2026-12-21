@@ -12,10 +12,20 @@ namespace Athlon.Agent.Core;
 /// <summary>Transcript persistence, stream publishing and turn completion.</summary>
 public sealed partial class AgentRuntime
 {
-    private async Task PersistMessageAsync(AgentSession session, ChatMessage message, CancellationToken cancellationToken)
+    /// <summary>
+    /// Commits <paramref name="message"/> to the event log (source of truth), rewrites the Messages
+    /// projection cache, then materializes the display transcript.
+    /// </summary>
+    private async Task<AgentSession> PersistMessageAsync(
+        AgentSession session,
+        ChatMessage message,
+        CancellationToken cancellationToken)
     {
+        session = await _sessionSurface.CommitMessageAsync(session, message, cancellationToken)
+            .ConfigureAwait(false);
         await _transcript.AppendAsync(session.Id, message, cancellationToken).ConfigureAwait(false);
         await _transcript.MarkSessionDirtyAsync(session, cancellationToken).ConfigureAwait(false);
+        return session;
     }
 
     internal static async Task PublishStreamEventsAsync(

@@ -1,15 +1,106 @@
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
 
 namespace Athlon.Agent.Infrastructure;
 
 /// <summary>Summary request and handoff reload.</summary>
 public sealed partial class ConversationCompactor
 {
+    /// <summary>
+    /// Ensures an event log exists, then appends a SurfaceReplace for this checkpoint.
+    /// Required for cutover: compaction without a durable replace is not committed.
+    /// </summary>
+    private async Task RecordReplaceEventAsync(
+        string sessionId,
+        IReadOnlyList<ChatMessage> preCompactMessages,
+        ChatMessage summaryMessage,
+        IReadOnlyList<ChatMessage> shadowed,
+        CancellationToken cancellationToken)
+    {
+        if (shadowed.Count == 0)
+        {
+            throw new InvalidOperationException("Cannot record a surface replace with an empty shadowed span.");
+        }
+
+        var existing = await _eventStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (existing.Count == 0)
+        {
+            var synthesized = SessionEventSynthesizer.FromMessages(preCompactMessages);
+            if (synthesized.Count > 0)
+            {
+                await _eventStore.AppendManyAsync(sessionId, synthesized, cancellationToken)
+                    .ConfigureAwait(false);
+                existing = synthesized;
+            }
+        }
+
+        var sourceSeqs = new List<long>(shadowed.Count);
+        var shadowedIds = new List<string>(shadowed.Count);
+        foreach (var message in shadowed)
+        {
+            shadowedIds.Add(message.Id);
+            var seq = SurfaceProjector.FindModelSurfaceSeq(existing, message.Id);
+            if (seq is { } found)
+            {
+                sourceSeqs.Add(found);
+            }
+        }
+
+        if (sourceSeqs.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Cannot record a surface replace: none of the shadowed messages are on the model surface.");
+        }
+
+        var nextSeq = await _eventStore.PeekNextSeqAsync(sessionId, cancellationToken)
+            .ConfigureAwait(false);
+        var replace = SessionEvent.SurfaceReplace(
+            nextSeq,
+            summaryMessage,
+            SurfaceOp.CreateReplace(sourceSeqs.Min(), sourceSeqs.Max()),
+            sourceSeqs,
+            shadowedIds);
+        await _eventStore.AppendAsync(sessionId, replace, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AppendModelMessageEventAsync(
+        string sessionId,
+        ChatMessage message,
+        CancellationToken cancellationToken)
+    {
+        var events = await _eventStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var existingSeq = SurfaceProjector.FindModelSurfaceSeq(events, message.Id);
+        var nextSeq = await _eventStore.PeekNextSeqAsync(sessionId, cancellationToken)
+            .ConfigureAwait(false);
+        if (existingSeq is { } seq)
+        {
+            await _eventStore.AppendAsync(
+                    sessionId,
+                    SessionEvent.SurfaceReplace(
+                        nextSeq,
+                        message,
+                        SurfaceOp.CreateReplace(seq, seq),
+                        [seq],
+                        [message.Id]),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await _eventStore.AppendAsync(
+                sessionId,
+                SessionEvent.MessageAppend(nextSeq, message),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task<ChatMessage?> LoadHandoffMessageAsync(string sessionId, CancellationToken cancellationToken)
     {
         var note = await storage.ReadHandoffNoteAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrWhiteSpace(note) ? null : SessionHandoffNote.CreateMessage(note);
+        return string.IsNullOrWhiteSpace(note)
+            ? null
+            : SessionHandoffNote.CreateMessage(note, sessionId);
     }
 
     /// <summary>

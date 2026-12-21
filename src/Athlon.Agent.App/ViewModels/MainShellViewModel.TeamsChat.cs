@@ -380,20 +380,30 @@ public partial class MainShellViewModel
         ChatMessage message,
         bool upsert = false)
     {
-        // Keep the displayed in-memory session aligned for composer / ask-user state.
-        if (string.Equals(_displayedSessionId, sessionId, StringComparison.Ordinal))
-        {
-            _session = upsert
-                ? _session.WithUpsertedMessage(message)
-                : _session.WithMessage(message);
-            _runtime.UpdateSession(_session);
-        }
-
-        // Always append/upsert conversation.jsonl. UpdateSession+Flush alone only rewrites
-        // session.json and leaves the display log (replay activity source) without Teams bubbles —
-        // the 2nd Teams turn then RESET-replays turn-1-only and wipes the new chat rows.
+        // Event log is truth; Messages is the projection cache. upsert vs append is handled by
+        // CommitMessageAsync (same id → single-node replace).
         try
         {
+            if (string.Equals(_displayedSessionId, sessionId, StringComparison.Ordinal))
+            {
+                _session = await _sessionSurface.CommitMessageAsync(_session, message).ConfigureAwait(true);
+                _runtime.UpdateSession(_session);
+            }
+            else if (_runtime.TryGetEntry(sessionId, out var entry) && entry.Session is not null)
+            {
+                var committed = await _sessionSurface.CommitMessageAsync(entry.Session, message)
+                    .ConfigureAwait(true);
+                _runtime.UpdateSession(committed);
+            }
+            else
+            {
+                var shell = AgentSession.Create().WithTitle("Teams");
+                // Commit synthesizes from empty then appends; use real session id.
+                shell = shell with { Id = sessionId };
+                _ = await _sessionSurface.CommitMessageAsync(shell, message).ConfigureAwait(true);
+            }
+
+            // Display materialization only.
             await _runtime.UpsertAsync(sessionId, message).ConfigureAwait(true);
             RequestRefreshSessionHistory();
         }

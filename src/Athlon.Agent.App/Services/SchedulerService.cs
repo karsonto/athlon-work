@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Knowledge;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.SubAgents;
 using Athlon.Agent.Core.Teams;
 
@@ -14,6 +15,7 @@ public sealed class SchedulerService : IDisposable
     private readonly ISessionKnowledgeState _sessionKnowledgeState;
     private readonly IComputerUseDesktopCaptureSession _computerUseDesktop;
     private readonly ITeamTaskOrchestrator _teamOrchestrator;
+    private readonly SessionSurfaceAccess _sessionSurface;
     private readonly AppSettings _settings;
     private readonly IAppLogger _logger;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _runningTasks = new();
@@ -31,13 +33,15 @@ public sealed class SchedulerService : IDisposable
         IComputerUseDesktopCaptureSession computerUseDesktop,
         ITeamTaskOrchestrator teamOrchestrator,
         AppSettings settings,
-        IAppLogger logger)
+        IAppLogger logger,
+        SessionSurfaceAccess? sessionSurface = null)
     {
         _runtime = runtime;
         _storage = storage;
         _sessionKnowledgeState = sessionKnowledgeState;
         _computerUseDesktop = computerUseDesktop;
         _teamOrchestrator = teamOrchestrator;
+        _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
         _settings = settings;
         _logger = logger.ForContext("SchedulerService");
     }
@@ -361,8 +365,10 @@ public sealed class SchedulerService : IDisposable
 
         // Persist root session before orchestration so TeamMemberRunExecutor can inherit workspace.
         var session = AgentSession.Create($"定时任务: {task.Title}")
-            .WithWorkspace(workspaceRoot)
-            .WithMessage(ChatMessage.Create(MessageRole.User, prompt));
+            .WithWorkspace(workspaceRoot);
+        session = await _sessionSurface
+            .CommitMessageAsync(session, ChatMessage.Create(MessageRole.User, prompt), cancellationToken)
+            .ConfigureAwait(false);
         await _storage.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         _logger.Information(
@@ -386,7 +392,9 @@ public sealed class SchedulerService : IDisposable
             : (result.Error ?? result.Task.Error ?? "Teams 任务失败");
         var truncated = Truncate(summary);
 
-        session = session.WithMessage(ChatMessage.Create(MessageRole.Assistant, summary));
+        session = await _sessionSurface
+            .CommitMessageAsync(session, ChatMessage.Create(MessageRole.Assistant, summary), cancellationToken)
+            .ConfigureAwait(false);
         await _storage.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         task.LastThreadId = session.Id;

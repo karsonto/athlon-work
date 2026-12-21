@@ -237,6 +237,7 @@ internal static partial class ChatEventSerializer
         return SerializeAgui("COMPACTION_CHECKPOINT", new
         {
             id,
+            messageId = message.MessageId,
             title = string.IsNullOrWhiteSpace(message.CompactionCardTitle)
                 ? Strings.Get("Chat_CompactionDefault")
                 : message.CompactionCardTitle,

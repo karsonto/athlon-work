@@ -133,7 +133,7 @@ public partial class MainShellViewModel
                 StopSession(_displayedSessionId);
             }
 
-            _session = _session.WithMessages(Array.Empty<ChatMessage>());
+            _session = await _sessionSurface.CommitClearAsync(_session).ConfigureAwait(true);
             _olderDisplayCursor = null;
             _runtime.DiscardPending(_displayedSessionId);
             PendingImageAttachments.Clear();
@@ -142,10 +142,11 @@ public partial class MainShellViewModel
             // disk, so clearing only one of the two would let the plan be re-injected on the next switch.
             await _planArtifactsClearer.ClearAsync(_session.Id).ConfigureAwait(true);
 
-            // Same atomic path Compact uses: hold the runtime flush lock so a concurrent dirty flush
-            // cannot rewrite session.json / conversation.jsonl from the pre-clear snapshot.
+            // Mark SessionComplete before ReplaceDisplay: during two-phase load the entry may still
+            // be partial, and ReplaceDisplayAsync no-ops when SessionComplete is false — leaving a
+            // stale conversation.jsonl that the next cold switch would resurrect.
+            _runtime.Attach(_session, hydrated: true, sessionComplete: true);
             await _runtime.ReplaceDisplayAsync(_session, Array.Empty<ChatMessage>()).ConfigureAwait(true);
-            _runtime.Attach(_session, hydrated: true);
             _sessionNavigation.Invalidate(_session.Id);
             // Drop cached replay shards / in-page DOM snapshots for this session so a fast
             // session-switch restore cannot put the pre-clear transcript back on screen.
@@ -226,18 +227,16 @@ public partial class MainShellViewModel
 
             _session = result.Session;
             _runtime.DiscardPending(_session.Id);
-            await _runtime.ReplaceDisplayAsync(_session, _session.Messages).ConfigureAwait(true);
+            // Keep the human track on disk/UI; do not flatten display to the model surface.
+            var humanTrack = await _sessionSurface.LoadHumanTrackAsync(_session).ConfigureAwait(true);
+            await _runtime.ReplaceDisplayAsync(_session, humanTrack).ConfigureAwait(true);
             _runtime.Attach(_session, hydrated: true, _olderDisplayCursor);
             _sessionNavigation.Invalidate(_session.Id);
-            var audit = _session.Messages.LastOrDefault(message => message.Role == MessageRole.Compaction);
-            if (audit is null)
-            {
-                _activeUi.DismissManualCompactionBubble();
-            }
-            else
-            {
-                _activeUi.CompleteManualCompactionBubble(audit, _session.Messages);
-            }
+            _activeUi.DismissManualCompactionBubble();
+            await _activeUi.HydrateDisplayAsync(
+                _session,
+                humanTrack,
+                synthesizeInterruptedToolResults: false).ConfigureAwait(true);
 
             SessionUsageLine = SessionUsageFormatter.Format(_sessionUsageAccumulator.Get(_displayedSessionId));
             RefreshContextOccupancy();
@@ -566,8 +565,40 @@ public partial class MainShellViewModel
     private void OnDeleteChatRequested(object? sender, string messageId) =>
         _ = DeleteChatFromMessageAsync(messageId);
 
+    private void OnExpandCompactionRequested(object? sender, string messageId) =>
+        _ = ExpandCompactionAsync(messageId);
+
     private void OnReportDownloadRequested(object? sender, ReportDownloadRequest request) =>
         _ = DownloadReportAsync(request);
+
+    private async Task ExpandCompactionAsync(string? messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return;
+        }
+
+        try
+        {
+            await EnsureDisplayedSessionReadyAsync().ConfigureAwait(true);
+            var expanded = await _sessionSurface.ExpandSummaryAsync(_session, messageId).ConfigureAwait(true);
+            var human = await _sessionSurface.LoadHumanTrackAsync(_session).ConfigureAwait(true);
+            await _activeUi.HydrateDisplayAsync(
+                _session,
+                human,
+                synthesizeInterruptedToolResults: false).ConfigureAwait(true);
+            ShowShellToast(
+                expanded.UnresolvedSummaryIds.Count > 0
+                    ? _loc["Chat_ForkPartialHistory"]
+                    : _loc.Format("Chat_ExpandCompactionDone", expanded.ExpandedMessages.Count),
+                expanded.UnresolvedSummaryIds.Count > 0 ? ShellToastKind.Info : ShellToastKind.Success);
+        }
+        catch (Exception ex)
+        {
+            App.StartupTrace($"Expand compaction failed: {ex.Message}");
+            ShowShellToast(_loc["Chat_DeleteFailed"], ShellToastKind.Error);
+        }
+    }
 
     private async Task DownloadReportAsync(ReportDownloadRequest request)
     {
@@ -640,8 +671,10 @@ public partial class MainShellViewModel
             }
 
             await EnsureDisplayedSessionReadyAsync().ConfigureAwait(true);
-            var kept = SessionMessageDelete.TryRemoveUserTurn(_session.Messages, messageId);
-            if (kept is null)
+            // Delete targets the human track (shadowed pre-compact turns are still visible there).
+            var humanBefore = await _sessionSurface.LoadHumanTrackAsync(_session).ConfigureAwait(true);
+            if (SessionMessageDelete.TryRemoveUserTurn(humanBefore, messageId) is null
+                && SessionMessageDelete.TryRemoveUserTurn(_session.Messages, messageId) is null)
             {
                 ShowShellToast(_loc["Chat_DeleteFailed"], ShellToastKind.Error);
                 return;
@@ -650,10 +683,11 @@ public partial class MainShellViewModel
             CancelPendingSessionLoad();
             _displayedSessionReady = null;
 
-            _session = _session.WithMessages(kept);
+            _session = await _sessionSurface.CommitDeleteTurnAsync(_session, messageId).ConfigureAwait(true);
             _olderDisplayCursor = null;
             _runtime.DiscardPending(_displayedSessionId);
-            await _runtime.ReplaceDisplayAsync(_session, kept).ConfigureAwait(true);
+            var display = await _sessionSurface.LoadHumanTrackAsync(_session).ConfigureAwait(true);
+            await _runtime.ReplaceDisplayAsync(_session, display).ConfigureAwait(true);
             _runtime.Attach(_session, hydrated: true);
             _sessionNavigation.Invalidate(_session.Id);
             _activeUi.ReplayCache?.Remove(_session.Id);
@@ -662,7 +696,7 @@ public partial class MainShellViewModel
 
             await _activeUi.HydrateDisplayAsync(
                 _session,
-                kept,
+                display,
                 synthesizeInterruptedToolResults: false).ConfigureAwait(true);
             if (_savedChatView is not null)
             {
@@ -697,7 +731,10 @@ public partial class MainShellViewModel
         {
             await EnsureDisplayedSessionReadyAsync().ConfigureAwait(true);
             var source = _session;
-            var slice = SessionFork.TrySlice(source.Messages, messageId);
+            // Fork from the human track so pre-compact turns remain forkable after replace.
+            var humanTrack = await _sessionSurface.LoadHumanTrackAsync(source).ConfigureAwait(true);
+            var slice = SessionFork.TrySlice(humanTrack, messageId)
+                ?? SessionFork.TrySlice(source.Messages, messageId);
             if (slice is null)
             {
                 ShowShellToast(_loc["Chat_ForkFailed"], ShellToastKind.Error);
@@ -870,7 +907,8 @@ public partial class MainShellViewModel
         {
             // Never run PrepareForTurn / BuildRuntimeContext (sync-over-async) on the UI thread —
             // contributors use GetAwaiter().GetResult() and deadlock the WPF sync context.
-            budget = await Task.Run(() => _compactionService.ComputeBudget(session)).ConfigureAwait(true);
+            budget = await Task.Run(() => _compactionService.ComputeBudget(session))
+                .ConfigureAwait(true);
         }
         catch
         {

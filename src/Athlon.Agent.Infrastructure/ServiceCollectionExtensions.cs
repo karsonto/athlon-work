@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.Json;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
+using Athlon.Agent.Infrastructure.Storage.Repositories;
 using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Infrastructure.Harness;
 using Athlon.Agent.Infrastructure.History;
@@ -233,13 +235,19 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISessionArtifactRepository, SessionArtifactFileRepository>();
         services.AddSingleton<CompactionSurfaceFileStore>();
         services.AddSingleton<ICompactionSurfaceStore>(sp => sp.GetRequiredService<CompactionSurfaceFileStore>());
+        services.AddSingleton<SessionEventFileStore>();
+        services.AddSingleton<ISessionEventStore>(sp =>
+            sp.GetRequiredService<SessionEventFileStore>());
+        services.AddSingleton<SessionSurfaceAccess>();
         services.AddSingleton<IAppSettingsRepository, AppSettingsFileRepository>();
         services.AddSingleton<IAttemptEventRecorder>(sp =>
             new Storage.Repositories.AttemptEventRecorder(
                 sp.GetRequiredService<IAppPathProvider>(),
                 sp.GetRequiredService<AppSettings>()));
         services.AddSingleton<IFileStorageService, FileStorageService>();
-        services.AddSingleton<IConversationTranscriptWriter, ImmediateConversationTranscriptWriter>();
+        services.AddSingleton<ImmediateConversationTranscriptWriter>();
+        services.AddSingleton<IConversationTranscriptWriter>(sp =>
+            sp.GetRequiredService<ImmediateConversationTranscriptWriter>());
         services.AddSingleton<IDesktopSessionRunProbe>(_ => NullDesktopSessionRunProbe.Instance);
     }
 

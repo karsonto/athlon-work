@@ -681,6 +681,7 @@ class TimelineStore {
           key,
           seq,
           id,
+          messageId: event.messageId || id,
           title: event.title || "",
           summary: event.summary || "",
           header: event.header || "",

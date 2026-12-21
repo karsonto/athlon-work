@@ -9,6 +9,7 @@ using Athlon.Agent.Core.Knowledge;
 using Athlon.Agent.Core.Plan;
 using Athlon.Agent.Core.Prompt;
 using Athlon.Agent.Core.RuntimeDiagnostics;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.Streaming;
 using Athlon.Agent.Core.Teams;
 using Athlon.Agent.Core.Terminal;
@@ -37,6 +38,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
     private readonly IAppPathProvider _paths;
     private readonly AppSettings _settings;
     private readonly SshWorkspaceConnectionService _sshConnection;
+    private readonly SessionSurfaceAccess _sessionSurface;
     private readonly ILogger<RoomAgentBridge> _logger;
     private readonly ConcurrentDictionary<string, byte> _attachedRooms = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _roomGates = new(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +62,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         IAppPathProvider paths,
         AppSettings settings,
         SshWorkspaceConnectionService sshConnection,
-        ILogger<RoomAgentBridge> logger)
+        ILogger<RoomAgentBridge> logger,
+        SessionSurfaceAccess? sessionSurface = null)
     {
         _store = store;
         _server = server;
@@ -77,6 +80,7 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         _paths = paths;
         _settings = settings;
         _sshConnection = sshConnection;
+        _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
         _logger = logger;
         _participationRouter.SetDecisionHandler(HandleParticipationDecisionAsync);
         _idleSummarizeScheduler.SetHandler(HandleParticipationDecisionAsync);
@@ -320,7 +324,8 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             .LoadOrCreateAsync(roomId, $"Room {roomId}", cancellationToken)
             .ConfigureAwait(false);
         var syncState = await _sessionStore.LoadSyncStateAsync(roomId, cancellationToken).ConfigureAwait(false);
-        session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId);
+        session = await SyncRoomChatIntoSessionAsync(session, syncState, roomId, excludeMessageId, cancellationToken)
+            .ConfigureAwait(false);
         await _sessionStore.SaveAsync(roomId, session, cancellationToken).ConfigureAwait(false);
         await _sessionStore.SaveSyncStateAsync(roomId, syncState, cancellationToken).ConfigureAwait(false);
     }
@@ -364,7 +369,13 @@ public sealed class RoomAgentBridge : IAsyncDisposable
 
         // Mirror all room chatter into the agent transcript (agent bubbles skipped — already from SendAsync).
         var syncState = await _sessionStore.LoadSyncStateAsync(roomId, cancellationToken).ConfigureAwait(false);
-        session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId: trigger.Id);
+        session = await SyncRoomChatIntoSessionAsync(
+                session,
+                syncState,
+                roomId,
+                excludeMessageId: trigger.Id,
+                cancellationToken)
+            .ConfigureAwait(false);
         await _sessionStore.SaveAsync(roomId, session, cancellationToken).ConfigureAwait(false);
         await _sessionStore.SaveSyncStateAsync(roomId, syncState, cancellationToken).ConfigureAwait(false);
 
@@ -770,7 +781,13 @@ public sealed class RoomAgentBridge : IAsyncDisposable
             session = result;
             MarkRoomMessagesSynced(syncState, trigger.Id, messageId);
             // Pick up human chatter that arrived while this turn was running.
-            session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId: null);
+            session = await SyncRoomChatIntoSessionAsync(
+                    session,
+                    syncState,
+                    roomId,
+                    excludeMessageId: null,
+                    cancellationToken)
+                .ConfigureAwait(false);
             await PersistSessionAsync(session, cancellationToken).ConfigureAwait(false);
             await _sessionStore.SaveSyncStateAsync(roomId, syncState, CancellationToken.None).ConfigureAwait(false);
 
@@ -817,7 +834,13 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         catch (OperationCanceledException)
         {
             MarkRoomMessagesSynced(syncState, trigger.Id, messageId);
-            session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId: null);
+            session = await SyncRoomChatIntoSessionAsync(
+                    session,
+                    syncState,
+                    roomId,
+                    excludeMessageId: null,
+                    CancellationToken.None)
+                .ConfigureAwait(false);
             await PersistSessionAsync(session, CancellationToken.None).ConfigureAwait(false);
             await _sessionStore.SaveSyncStateAsync(roomId, syncState, CancellationToken.None).ConfigureAwait(false);
 
@@ -838,7 +861,13 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         catch (Exception ex)
         {
             MarkRoomMessagesSynced(syncState, trigger.Id, messageId);
-            session = SyncRoomChatIntoSession(session, syncState, roomId, excludeMessageId: null);
+            session = await SyncRoomChatIntoSessionAsync(
+                    session,
+                    syncState,
+                    roomId,
+                    excludeMessageId: null,
+                    CancellationToken.None)
+                .ConfigureAwait(false);
             await PersistSessionAsync(session, CancellationToken.None).ConfigureAwait(false);
             await _sessionStore.SaveSyncStateAsync(roomId, syncState, CancellationToken.None).ConfigureAwait(false);
             streamed.Clear();
@@ -905,11 +934,12 @@ public sealed class RoomAgentBridge : IAsyncDisposable
         }).ToList();
     }
 
-    private AgentSession SyncRoomChatIntoSession(
+    private async Task<AgentSession> SyncRoomChatIntoSessionAsync(
         AgentSession session,
         RoomAgentSyncState syncState,
         string roomId,
-        string? excludeMessageId)
+        string? excludeMessageId,
+        CancellationToken cancellationToken)
     {
         var synced = new HashSet<string>(syncState.SyncedMessageIds, StringComparer.OrdinalIgnoreCase);
         // Also treat messages already mirrored by id as synced (survives lost sync file).
@@ -952,11 +982,15 @@ public sealed class RoomAgentBridge : IAsyncDisposable
                 continue;
             }
 
-            session = session.WithMessage(
-                ChatMessage.CreateWithId(
-                    RoomAgentSessionStore.RoomChatMessageId(msg.Id),
-                    MessageRole.User,
-                    content));
+            session = await _sessionSurface
+                .CommitMessageAsync(
+                    session,
+                    ChatMessage.CreateWithId(
+                        RoomAgentSessionStore.RoomChatMessageId(msg.Id),
+                        MessageRole.User,
+                        content),
+                    cancellationToken)
+                .ConfigureAwait(false);
             synced.Add(msg.Id);
             changed = true;
         }

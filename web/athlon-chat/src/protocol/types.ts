@@ -213,6 +213,7 @@ export interface CompactionEntry {
   key: string;
   seq: number;
   id: string;
+  messageId?: string;
   title: string;
   summary: string;
   header: string;

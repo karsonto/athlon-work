@@ -4,6 +4,7 @@ using Athlon.Agent.Core.Prompt;
 using Athlon.Agent.Core.Streaming;
 using Athlon.Agent.Core.Events;
 using Athlon.Agent.Core.Middleware;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.SubAgents;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 
@@ -23,13 +24,15 @@ public sealed partial class AgentRuntime(
     IConversationTranscriptWriter transcriptWriter,
     ToolInvocationPipeline toolPipeline,
     AgentTurnCoordinator turnCoordinator,
-    IEventManager? eventManager = null) : IAgentRuntime, IAgentTurnForceCompact
+    IEventManager? eventManager = null,
+    SessionSurfaceAccess? sessionSurface = null) : IAgentRuntime, IAgentTurnForceCompact
 {
     private readonly IAppLogger _logger = logger.ForContext("AgentRuntime");
     private readonly IEventManager _eventManager = eventManager ?? NullEventManager.Instance;
     private readonly ToolInvocationPipeline _toolPipeline = toolPipeline;
     private readonly IConversationTranscriptWriter _transcript = transcriptWriter;
     private readonly AgentTurnCoordinator _turnCoordinator = turnCoordinator;
+    private readonly SessionSurfaceAccess _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
     private TrainingData.ITrainingDataCollector? _trainingDataCollector;
 
     /// <summary>
@@ -167,8 +170,8 @@ public sealed partial class AgentRuntime(
                     userInput,
                     session.Messages.LastOrDefault()?.Id,
                     imageAttachments: imageAttachments);
-                session = session.WithMessage(userMessage);
-                await PersistMessageAsync(session, userMessage, cancellationToken).ConfigureAwait(false);
+                session = await PersistMessageAsync(session, userMessage, cancellationToken)
+                    .ConfigureAwait(false);
                 await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);
             }
 
@@ -227,12 +230,16 @@ public sealed partial class AgentRuntime(
                 var runtimeContext = activePrompt.BuildRuntimeContext(session, tools);
                 turnInvocation.RuntimeContext = runtimeContext;
                 await turnPipeline.OnBeforeModelRoundAsync(turnInvocation, cancellationToken).ConfigureAwait(false);
-                session = turnInvocation.Session;
+                session = await _sessionSurface.SyncModelCacheAsync(turnInvocation.Session, cancellationToken)
+                    .ConfigureAwait(false);
+                turnInvocation.Session = session;
                 turnInvocation.EnvironmentPrompt = environmentPrompt;
+                var modelHistory = await _sessionSurface.ResolveModelAsync(session, cancellationToken)
+                    .ConfigureAwait(false);
                 var hygieneResult = ModelMessagesForApiBuilder.Build(
                     modelMessageCache,
                     environmentPrompt,
-                    session.Messages,
+                    modelHistory,
                     settings.ContextCompaction,
                     turnInvocation.RuntimeContext,
                     runtimeContextState,
@@ -300,8 +307,8 @@ public sealed partial class AgentRuntime(
                         assistantContent,
                         parentMessageId,
                         reasoningContent: response.ReasoningContent);
-                    session = session.WithMessage(assistant);
-                    await PersistMessageAsync(session, assistant, cancellationToken).ConfigureAwait(false);
+                    session = await PersistMessageAsync(session, assistant, cancellationToken)
+                        .ConfigureAwait(false);
                     await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);
                     await PublishStreamEventsAsync(callbacks, streamAdapter.FinishRun()).ConfigureAwait(false);
                     _logger.Information("Saved session {SessionId} with {MessageCount} messages", session.Id, session.Messages.Count);
@@ -319,8 +326,8 @@ public sealed partial class AgentRuntime(
                     parentMessageId,
                     response.ToolCalls,
                     response.ReasoningContent);
-                session = session.WithMessage(assistantWithToolCalls);
-                await PersistMessageAsync(session, assistantWithToolCalls, cancellationToken).ConfigureAwait(false);
+                session = await PersistMessageAsync(session, assistantWithToolCalls, cancellationToken)
+                    .ConfigureAwait(false);
                 await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);
                 await PublishStreamEventsAsync(callbacks, streamAdapter.OnAssistantRoundCompleted(assistantWithToolCalls)).ConfigureAwait(false);
 
@@ -343,9 +350,9 @@ public sealed partial class AgentRuntime(
                             MessageRole.Tool,
                             content,
                             parentMessageId);
-                        session = session.WithUpsertedMessage(toolMessage);
                         await PublishStreamEventsAsync(callbacks, streamAdapter.OnToolResult(toolMessage, toolCall)).ConfigureAwait(false);
-                        await PersistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
+                        session = await PersistMessageAsync(session, toolMessage, cancellationToken)
+                            .ConfigureAwait(false);
                     }
 
                     await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);

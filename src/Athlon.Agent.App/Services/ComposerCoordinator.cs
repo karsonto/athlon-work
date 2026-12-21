@@ -4,6 +4,7 @@ using Athlon.Agent.App.Services.SlashCommands;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Infrastructure;
 using Athlon.Agent.Skills;
 
@@ -20,6 +21,7 @@ public sealed class ComposerCoordinator
     private readonly IAppPathProvider _paths;
     private readonly IFileStorageService _storage;
     private readonly ICompactionSurfaceStore? _surfaceStore;
+    private readonly ISessionEventStore? _eventStore;
 
     public ComposerCoordinator(
         ComposerAtCompletionService atCompletion,
@@ -30,7 +32,8 @@ public sealed class ComposerCoordinator
         IImageAttachmentStore imageAttachmentStore,
         IAppPathProvider paths,
         IFileStorageService storage,
-        ICompactionSurfaceStore? surfaceStore = null)
+        ICompactionSurfaceStore? surfaceStore = null,
+        ISessionEventStore? eventStore = null)
     {
         _atCompletion = atCompletion;
         _slashRegistry = slashRegistry;
@@ -41,6 +44,7 @@ public sealed class ComposerCoordinator
         _paths = paths;
         _storage = storage;
         _surfaceStore = surfaceStore;
+        _eventStore = eventStore;
         _atCompletion.SourcesUpdated += OnAtCompletionSourcesUpdated;
     }
 
@@ -248,6 +252,7 @@ public sealed class ComposerCoordinator
             _imageAttachmentStore,
             _surfaceStore,
             _storage,
+            _eventStore,
             cancellationToken);
 
     public void AddPendingImages(

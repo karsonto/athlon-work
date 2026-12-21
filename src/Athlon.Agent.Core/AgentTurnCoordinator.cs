@@ -7,6 +7,7 @@ using Athlon.Agent.Core.BehaviorReport;
 using Athlon.Agent.Core.Compaction;
 using Athlon.Agent.Core.Prompt;
 using Athlon.Agent.Core.Streaming;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.SubAgents;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 
@@ -23,11 +24,13 @@ public sealed class AgentTurnCoordinator(
     IAgentTurnForceCompact forceCompact,
     IAppLogger logger,
     IEventManager? eventManager = null,
-    IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink = null!)
+    IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink = null!,
+    SessionSurfaceAccess? sessionSurface = null)
 {
     private readonly IAppLogger _logger = logger.ForContext("AgentTurnCoordinator");
     private readonly IEventManager _eventManager = eventManager ?? NullEventManager.Instance;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
+    private readonly SessionSurfaceAccess _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
 
     public async Task<(AgentSession Session, AgentModelResponse Response)> CompleteWithOverflowRetryAsync(
         AgentSession session,
@@ -71,13 +74,16 @@ public sealed class AgentTurnCoordinator(
                 tools,
                 ContextPressureLevel.Overflow,
                 cancellationToken).ConfigureAwait(false);
-            session = compacted.Session;
+            session = await _sessionSurface.SyncModelCacheAsync(compacted.Session, cancellationToken)
+                .ConfigureAwait(false);
 
             modelMessageCache?.Invalidate();
+            var modelHistory = await _sessionSurface.ResolveModelAsync(session, cancellationToken)
+                .ConfigureAwait(false);
             var retryResult = ModelMessagesForApiBuilder.Build(
                 modelMessageCache,
                 frozenPrompt.Text,
-                session.Messages,
+                modelHistory,
                 settings.ContextCompaction,
                 runtimeContext,
                 tokenBudgetNotice: compacted.TokenBudgetNotice);
@@ -138,10 +144,11 @@ public sealed class AgentTurnCoordinator(
                 ["retry_tokens"] = retryTokens
             });
         var skipMultiplier = tokenEstimatorCalibrator.GetMultiplier(session.Id);
+        var skipHistory = await _sessionSurface.ResolveModelAsync(session).ConfigureAwait(false);
         var skipBudget = ContextBudgetCalculator.Compute(
             environmentPrompt,
             tools,
-            session.Messages,
+            skipHistory,
             settings.ContextCompaction,
             settings.Model,
             skipMultiplier,
@@ -328,10 +335,11 @@ public sealed class AgentTurnCoordinator(
 
         // The calibrator learns actual / raw, so the estimate must be uncalibrated and exclude the
         // safety margin, which is not part of the payload.
+        var modelHistory = await _sessionSurface.ResolveModelAsync(session).ConfigureAwait(false);
         var rawBudget = ContextBudgetCalculator.Compute(
             environmentPrompt,
             tools,
-            session.Messages,
+            modelHistory,
             settings.ContextCompaction,
             settings.Model,
             calibrationMultiplier: 1.0,
@@ -341,7 +349,7 @@ public sealed class AgentTurnCoordinator(
         promptPressureStore.Record(
             session.Id,
             response.Usage.PromptTokens.Value,
-            session.Messages.Count > 0 ? session.Messages[^1].Id : null);
+            modelHistory.Count > 0 ? modelHistory[^1].Id : null);
 
         var context = runContextAccessor.Current;
         var purpose = context?.ParentSessionId is null ? ModelCallPurpose.Chat : ModelCallPurpose.SubAgent;

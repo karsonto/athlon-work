@@ -1,4 +1,5 @@
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.Streaming;
 
 namespace Athlon.Agent.Core.Middleware;
@@ -10,8 +11,11 @@ public sealed class CompactionTurnMiddleware(
     IFileStorageService storage,
     AppSettings settings,
     IConversationTranscriptWriter? transcriptWriter = null,
-    IContextCompactRequestStore? compactRequests = null) : AgentTurnMiddlewareBase
+    IContextCompactRequestStore? compactRequests = null,
+    SessionSurfaceAccess? sessionSurface = null) : AgentTurnMiddlewareBase
 {
+    private readonly SessionSurfaceAccess _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
+
     public override async ValueTask OnBeforeModelRoundAsync(
         AgentTurnInvocation invocation,
         CancellationToken cancellationToken)
@@ -21,7 +25,13 @@ public sealed class CompactionTurnMiddleware(
             return;
         }
 
-        var historyBeforePreCompletion = invocation.Session.Messages;
+        // Align Messages with the event log before compact/truncate decisions.
+        invocation.Session = await _sessionSurface.SyncModelCacheAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
+        var historyBeforePreCompletion = await _sessionSurface.ResolveModelAsync(
+                invocation.Session,
+                cancellationToken)
+            .ConfigureAwait(false);
         var options = compactRequests?.TryConsume(invocation.Session.Id) == true
             ? PreCompletionOptions.ModelRequested
             : PreCompletionOptions.AgentLoop;
@@ -31,7 +41,11 @@ public sealed class CompactionTurnMiddleware(
             invocation.EnvironmentPrompt,
             invocation.Tools,
             cancellationToken).ConfigureAwait(false);
-        invocation.ModelMessageCache?.NotePreCompletionResult(historyBeforePreCompletion, invocation.Session.Messages);
+        invocation.Session = await _sessionSurface.SyncModelCacheAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
+        var historyAfter = await _sessionSurface.ResolveModelAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
+        invocation.ModelMessageCache?.NotePreCompletionResult(historyBeforePreCompletion, historyAfter);
     }
 
     public async Task<AgentSession> RunPreCompletionAsync(
@@ -47,10 +61,12 @@ public sealed class CompactionTurnMiddleware(
         var multiplier = tokenEstimatorCalibrator.GetMultiplier(invocation.Session.Id);
         var promptOccupancy = invocation.FrozenPrompt?.Occupancy;
         var lastMeasurement = promptPressureStore.GetLastMeasurement(invocation.Session.Id);
+        var modelHistory = await _sessionSurface.ResolveModelAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
         var budget = ContextBudgetResolver.Resolve(
             environmentPrompt,
             tools,
-            invocation.Session.Messages,
+            modelHistory,
             settings.ContextCompaction,
             settings.Model,
             multiplier,
@@ -60,7 +76,7 @@ public sealed class CompactionTurnMiddleware(
         var rawHistoryEstimate = Math.Abs(multiplier - 1.0) < 0.001
             ? budget.EstimatedHistory
             : ContextBudgetCalculator.EstimateRawHistory(
-                invocation.Session.Messages,
+                modelHistory,
                 settings.ContextCompaction);
         var pressure = ContextPressureEvaluator.Evaluate(
             budget,
@@ -82,7 +98,7 @@ public sealed class CompactionTurnMiddleware(
 
         invocation.CompactionContext = runtimeContext;
         invocation.State.Compaction = runtimeContext;
-        var historyBeforeCompaction = invocation.Session.Messages;
+        var historyBeforeCompaction = modelHistory;
         var messageIdsBefore = invocation.Session.Messages.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
         invocation.Session = await preCompletionPipeline.RunAsync(
             invocation.Session,
@@ -91,12 +107,18 @@ public sealed class CompactionTurnMiddleware(
             cancellationToken).ConfigureAwait(false);
         invocation.Session = await PersistCompactionAuditsAsync(invocation, messageIdsBefore, cancellationToken)
             .ConfigureAwait(false);
+        invocation.Session = await _sessionSurface.SyncModelCacheAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
+        var historyAfterCompaction = await _sessionSurface.ResolveModelAsync(
+                invocation.Session,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         // The stored measurement describes the payload as it was *before* compaction. Keeping it
         // would let ApplyPromptPressure push the freshly reduced estimate back up, so the occupancy
         // meter and pressure level would never fall. Drop it; the next real API response records the
         // new, smaller value.
-        if (DidCompact(historyBeforeCompaction, invocation.Session.Messages))
+        if (DidCompact(historyBeforeCompaction, historyAfterCompaction))
         {
             promptPressureStore.Clear(invocation.Session.Id);
         }
@@ -104,7 +126,7 @@ public sealed class CompactionTurnMiddleware(
         var afterBudget = ContextBudgetResolver.Resolve(
             environmentPrompt,
             tools,
-            invocation.Session.Messages,
+            historyAfterCompaction,
             settings.ContextCompaction,
             settings.Model,
             multiplier,
@@ -183,7 +205,11 @@ public sealed class CompactionTurnMiddleware(
                 .ConfigureAwait(false);
         }
 
-        foreach (var message in invocation.Session.Messages)
+        // Materialize display from the human track so Compaction audit rows (log-only / off the
+        // model surface) still appear in the timeline.
+        var humanTrack = await _sessionSurface.ResolveHumanAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var message in humanTrack)
         {
             if (messageIdsBefore.Contains(message.Id))
             {

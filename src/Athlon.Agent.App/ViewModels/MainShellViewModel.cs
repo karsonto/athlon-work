@@ -57,6 +57,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     private readonly IAppLogger _logger;
     private readonly SessionTurnCoordinator _sessionTurns;
     private readonly SessionCompactionService _compactionService;
+    private readonly SessionSurfaceService _sessionSurface;
     private readonly ComposerCoordinator _composer;
     private readonly LayoutCoordinator _layout;
     private readonly NavigationCoordinator _navigation;
@@ -113,6 +114,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         IAgentSkillCatalog skillCatalog,
         SessionTurnCoordinator sessionTurns,
         SessionCompactionService compactionService,
+        SessionSurfaceService sessionSurface,
         ComposerCoordinator composer,
         LayoutCoordinator layout,
         NavigationCoordinator navigation,
@@ -160,6 +162,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
         _mcpRegistry = mcpRegistry;
         _sessionTurns = sessionTurns;
         _compactionService = compactionService;
+        _sessionSurface = sessionSurface;
         _composer = composer;
         _layout = layout;
         _navigation = navigation;
@@ -1041,6 +1044,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             _savedChatView.TeamTraceLinkRequested -= OnTeamTraceLinkRequested;
             _savedChatView.ForkChatRequested -= OnForkChatRequested;
             _savedChatView.DeleteChatRequested -= OnDeleteChatRequested;
+            _savedChatView.ExpandCompactionRequested -= OnExpandCompactionRequested;
             _savedChatView.ReportDownloadRequested -= OnReportDownloadRequested;
             _savedChatView.ToolDetailRequested -= OnToolDetailRequested;
             _planSurface.DetachChatView(_savedChatView);

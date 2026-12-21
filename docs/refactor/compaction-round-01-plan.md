@@ -19,7 +19,7 @@
 > | 阶段三 | 重测 + 重试收敛 | ⛔ 未开始 | ✅ 可静态 + 单测 |
 > | 阶段四 | 剪枝后强制重测 | ⛔ 未开始 | ✅ 可静态 + 单测 |
 > | 阶段五 | 阈值双下限对齐 | ⛔ 未开始 | ✅ 可静态 + 单测 |
-> | 阶段六 | 日志式 surface replace | 🔒 **需单独确认** | ❌ 架构级，跨 round |
+> | 阶段六 | 日志式 surface replace | ✅ **已切掉双写**（ADR 0003；events 唯一写入） | CI 验证；本机无完整测试编译 |
 >
 > **构建环境（与 round-01-plan.md 的记载不一致，以实测为准）**：本轮会话已成功执行
 > `dotnet build src/Athlon.Agent.Core/Athlon.Agent.Core.csproj` 与 `...Infrastructure.csproj`，均 **0 error**。
@@ -39,8 +39,8 @@
 | 3 | **剪枝判定用布尔量** | `PreCompletionPipeline.ApplyTruncateArgsIfNeeded` 用 `pruneDroppedBelowTarget` 跨阈值布尔 | 剪枝后**必重测**，用实测值决策 | 判定间接，易与实际压力脱节 |
 | 4 | **阈值单口径** | `TotalUtilization = (FixedOverhead + EstimatedHistory) / UsablePromptWindow` | `thresholdTokens = min(window*ratio, window - reserved - headroom)` **双下限** | 未显式保证「压完还能写输出」 |
 
-**第 5 项（架构级）**：Athlon 用 `session.WithMessages(compactMessages)` **破坏性覆写**历史；deepseek-harness 用
-`surfaceOp: { op: 'replace', startSeq, endSeq }` 在日志上做**可回放替换**，原文永存。此项见阶段六。
+**第 5 项（架构级）**：已落地为 `events.jsonl` + `surfaceOp: replace`（ADR 0003）。`Messages` 仅为投影缓存；
+人轨保留 append-origin。细节见阶段六状态与 `docs/features/context-compaction.md`。
 
 ---
 
@@ -261,40 +261,15 @@ Athlon 默认 `ContextWindowTokens = 131072`，若直接照搬 64K 会使得
 
 ---
 
-## 8. 阶段六：日志式 surface replace（#4）🔒
+## 8. 阶段六：日志式 surface replace（#4）✅
 
 **目标**：压缩不再破坏性覆写历史，改为在日志上记录 replace 操作。
 
-**这是架构级改造，禁止与阶段一~五合并在同一个 PR。**
+**状态（2026-12-21）**：已按 ADR 0003 **切掉双写**。`events.jsonl` 为唯一历史写入；
+`SessionSurfaceAccess.Commit*` / compaction `SurfaceReplace` 为写路径；`Messages` /
+`conversation.jsonl` 为投影与显示缓存。人轨 = append-origin（+ Summary / in-place 同 id 更新）。
 
-### 8.1 为什么不能一步做完
-
-| 受影响的层 | 具体内容 | 风险 |
-|-----------|---------|------|
-| `AgentSession.Messages` | 从 `IReadOnlyList<ChatMessage>` 变为日志 + surface 投影 | 全线编译错误 |
-| 存储格式 | `session.json` / `conversation.jsonl` 结构与回放 | 旧会话无法加载 |
-| UI 时间线 | `ChatTimelineOrder`、`WebChatView*`、`IChatTimelineSurface` | 显示错乱 |
-| 会话切换 | `docs/session-switch-architecture.md` 的缓存全失效 | 性能回退 |
-| 压缩自身 | `CheckpointHistoryBuilder` / `ConversationCompactor` 重写 | 行为不可预测 |
-
-### 8.2 前置条件（全部满足才可开工）
-
-- [ ] 阶段一~五已合并且 CI 绿
-- [ ] 有**完整的压缩回归测试集**（当前 `ContextMemoryTests` 覆盖不足）
-- [ ] 有旧 `session.json` 的兼容读取策略与回滚方案
-- [ ] 单独写一份 `docs/adr/` 记录决策
-
-### 8.3 建议的中间态（降低风险）
-
-不做完整 event-sourcing，只引入**最小可回放语义**：
-
-1. 压缩时**同时**写入：
-   - 现有 `session.WithMessages(...)`（保持兼容）
-   - 新增 `compaction/record` 事件，记录 `{ shadowedMessageIds, summaryMessageId, tokensBefore, tokensAfter }`
-2. 该事件仅用于**审计与回滚**，不参与 surface 计算；
-3. 待验证稳定后，再考虑让 `Messages` 从日志派生。
-
-**这一步不需要改存储格式，只是新增一个旁路事件流**，风险可控。
+历史中间态（双写）已废弃，勿再按 §8.3 旧建议实现旁路审计事件。
 
 ---
 

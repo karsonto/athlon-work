@@ -1,6 +1,7 @@
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.BehaviorReport;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Infrastructure.BehaviorReport;
 using Athlon.Agent.Core.RuntimeDiagnostics;
 using System.Collections.Concurrent;
@@ -16,7 +17,8 @@ public sealed partial class ConversationCompactor(
     IAppLogger logger,
     IAgentRunContextAccessor? runContextAccessor = null,
     IRuntimeDiagnosticEventSink? runtimeDiagnosticEventSink = null,
-    ICompactionSurfaceStore? surfaceStore = null) : IConversationCompactor
+    ICompactionSurfaceStore? surfaceStore = null,
+    ISessionEventStore? eventStore = null) : IConversationCompactor
 {
     private static readonly TimeSpan SummaryFailureBaseCooldown = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SummaryFailureMaxCooldown = TimeSpan.FromMinutes(10);
@@ -25,6 +27,7 @@ public sealed partial class ConversationCompactor(
     private readonly IAgentRunContextAccessor? _runContextAccessor = runContextAccessor;
     private readonly IRuntimeDiagnosticEventSink? _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
     private readonly ICompactionSurfaceStore? _surfaceStore = surfaceStore;
+    private readonly ISessionEventStore _eventStore = eventStore ?? NullSessionEventStore.Instance;
 
     // Without a backoff a failing summary model is retried before every model round.
     private readonly ConcurrentDictionary<string, SummaryFailureState> _summaryFailures = new(StringComparer.Ordinal);
@@ -298,9 +301,8 @@ public sealed partial class ConversationCompactor(
             return new ConversationCompactResult(session, false);
         }
 
-        var compactMessages = new List<ChatMessage>();
         var utilization = request.RuntimeContext?.Budget.TotalUtilization;
-
+        ChatMessage? auditMessage = null;
         if (request.EmitAudit)
         {
             var auditContent = CompactionMessageContent.CreateConversationCompact(
@@ -316,16 +318,9 @@ public sealed partial class ConversationCompactor(
                 summaryInputCharsBefore,
                 summaryInputCharsAfter,
                 hygieneSavingsEstimate);
-            compactMessages.Add(CompactionMessageContent.CreateCompactionMessage(auditContent));
+            auditMessage = CompactionMessageContent.CreateCompactionMessage(auditContent);
         }
 
-        compactMessages.Add(summaryMessage);
-        if (handoffMessage is not null)
-        {
-            compactMessages.Add(handoffMessage);
-        }
-
-        compactMessages.AddRange(retainedTail);
         var tokensAfterPreview = EstimateCompactedTokens(summaryMessage, retainedTail, cfg, handoffMessage);
 
         await storage.SaveContextSummaryAsync(
@@ -337,7 +332,41 @@ public sealed partial class ConversationCompactor(
                 DateTimeOffset.UtcNow),
             cancellationToken);
 
-        session = session.WithMessages(compactMessages);
+        // Event log is the only history write: replace, then append audit/handoff, then project cache.
+        await RecordReplaceEventAsync(
+                session.Id,
+                session.Messages,
+                summaryMessage,
+                prefix,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (auditMessage is not null)
+        {
+            await AppendModelMessageEventAsync(session.Id, auditMessage, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (handoffMessage is not null)
+        {
+            await AppendModelMessageEventAsync(session.Id, handoffMessage, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var events = await _eventStore.LoadAsync(session.Id, cancellationToken).ConfigureAwait(false);
+        if (events.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Compaction replace did not persist to the event log; refusing to clear Messages.");
+        }
+
+        var projected = SurfaceProjector.ProjectModelSurface(events);
+        if (!projected.Any(SummaryMessageBuilder.IsSummaryMessage))
+        {
+            throw new InvalidOperationException(
+                "Compaction event log projection is missing the Summary checkpoint.");
+        }
+
+        session = session.WithMessages(projected);
         sessionUsageAccumulator.RecordCompaction(session.Id, tokensBefore, tokensAfterPreview);
 
         // Record which messages this checkpoint replaced before anything else can fail. The session

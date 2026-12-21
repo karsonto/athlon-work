@@ -1,16 +1,21 @@
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Memory;
+using Athlon.Agent.Core.SessionEvents;
 
 namespace Athlon.Agent.Core.Middleware;
 
 public sealed class PostTurnMemoryMiddleware(
     IPostTurnMemoryProcessor memoryProcessor,
     AppSettings settings,
-    IAppLogger logger) : AgentTurnMiddlewareBase
+    IAppLogger logger,
+    SessionSurfaceAccess? sessionSurface = null) : AgentTurnMiddlewareBase
 {
     private readonly IAppLogger _logger = logger.ForContext("PostTurnMemoryMiddleware");
+    private readonly SessionSurfaceAccess _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
 
-    public override ValueTask OnTurnCompletedAsync(AgentTurnInvocation invocation, CancellationToken cancellationToken)
+    public override async ValueTask OnTurnCompletedAsync(
+        AgentTurnInvocation invocation,
+        CancellationToken cancellationToken)
     {
         // Session memory needs a workspace, but the account-level habit profile does not: a chat-only
         // session still teaches the agent how this person wants to be talked to.
@@ -18,11 +23,13 @@ public sealed class PostTurnMemoryMiddleware(
             || !string.IsNullOrWhiteSpace(invocation.Session.ActiveWorkspaceId);
         if (!workspaceBound && !settings.Profile.Enabled)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
+        var modelHistory = await _sessionSurface.ResolveModelAsync(invocation.Session, cancellationToken)
+            .ConfigureAwait(false);
         var captured = new MemoryTurnContext(
-            invocation.Session.Messages,
+            modelHistory,
             invocation.EnvironmentPrompt,
             invocation.Tools);
         var sessionId = invocation.Session.Id;
@@ -41,7 +48,5 @@ public sealed class PostTurnMemoryMiddleware(
                 _logger.Warning("Post-turn memory flush failed: {Error}", ex.Message);
             }
         }, cancellationToken);
-
-        return ValueTask.CompletedTask;
     }
 }

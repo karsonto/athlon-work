@@ -74,15 +74,24 @@ Query it with `session_history action=surface_records`. To recover original mess
 `history_search_transcripts` / `history_read_transcript` — compaction still archives the full
 pre-compaction history as a transcript file.
 
-> **What this does not give you.** The session's message list is still rewritten in place. There is
-> no projection that can restore the pre-compaction surface in the **live** session timeline.
-> Tool recovery remains by id via `history_*` transcript helpers. A replayable replace (event-sourced
-> surface projection) remains future work — see `docs/refactor/compaction-round-01-plan.md` §8.
+> **Event log + surface (ADR 0003, cutover).** `events.jsonl` is the only history write path.
+> Compaction appends `surfaceOp: replace`, then optional audit/handoff MessageAppend rows; Messages
+> is rewritten from `SurfaceProjector.ProjectModelSurface`. Outbound / budgets use
+> `SessionSurfaceAccess.ResolveModelAsync`. The **human track** is append-origin (+ Summary
+> checkpoints). Clear/Delete/CommitMessage go through `SessionSurfaceAccess`. `conversation.jsonl`
+> is display materialization only. Truncate-args is ephemeral budget-only; outbound shrink is
+> `RequestHistoryHygiene`.
 >
-> **Fork exception.** Forking from a still-visible user message expands Summary placeholders in the
-> prefix using `compaction.jsonl` + `transcript_*.jsonl`, so the new session gets pre-compaction
-> dialogue up to the fork point when those sidecars are present. Missing surface/transcript entries
-> leave the Summary in place and surface a partial-restore toast.
+> **Fork.** Expands Summary placeholders, then seeds the new session's `events.jsonl` from the
+> expanded prefix. Missing expander entries leave the Summary and toast.
+
+## Observability (event surface)
+
+- `AgentSession.SurfaceGeneration` bumps when the Messages projection cache is rewritten;
+  session-switch navigation drops the cached first display page when generation advances.
+- Drift between `SurfaceProjector.ProjectModelSurface(log)` and `session.Messages` is a hard
+  failure in `SurfaceProjectorTests` / `SessionSurfaceAccessTests`.
+- Expand-compaction toast / unresolved summary ids measure human-track restore health.
 
 ## Still orthogonal (kept)
 

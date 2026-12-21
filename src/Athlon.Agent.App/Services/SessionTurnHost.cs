@@ -5,6 +5,7 @@ using Athlon.Agent.Core.ComputerUse;
 using Athlon.Agent.Core.Debug;
 using Athlon.Agent.Core.Harness;
 using Athlon.Agent.Core.Plan;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Infrastructure.BehaviorReport;
 
 namespace Athlon.Agent.App.Services;
@@ -60,6 +61,7 @@ public sealed class SessionTurnHost
     private readonly ISessionHarnessState _harnessState;
     private readonly AppSettings _settings;
     private readonly IConversationTranscriptWriter _transcript;
+    private readonly SessionSurfaceAccess _sessionSurface;
     private readonly SessionRuntimeStore? _runtimeStore;
     private readonly IComputerUseAutomationHost? _computerUse;
     private readonly ConcurrentDictionary<string, SessionTurnRunner> _runners = new(StringComparer.Ordinal);
@@ -75,9 +77,11 @@ public sealed class SessionTurnHost
         AppSettings settings,
         IConversationTranscriptWriter? transcriptWriter = null,
         SessionRuntimeStore? runtimeStore = null,
-        IComputerUseAutomationHost? computerUse = null)
+        IComputerUseAutomationHost? computerUse = null,
+        SessionSurfaceAccess? sessionSurface = null)
     {
         _orchestrator = orchestrator;
+        _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
         _debugOrchestrator = debugOrchestrator;
         _planOrchestrator = planOrchestrator;
         _harnessState = harnessState;
@@ -582,10 +586,14 @@ public sealed class SessionTurnHost
                     {
                         var snapshot = _request.Ui.CaptureEndSnapshot(_session, cancelled, timedOut, errorMessage);
                         var reconcileResult = SessionTurnReconciler.Reconcile(_session, snapshot);
-                        _session = reconcileResult.Session;
                         persistedTurnMessages = reconcileResult.PersistedMessages;
+                        // Event log is truth: commit each persisted row, do not trust Reconcile's
+                        // WithMessages cache rewrite as a second write path.
                         foreach (var message in persistedTurnMessages)
                         {
+                            _session = await _host._sessionSurface
+                                .CommitMessageAsync(_session, message)
+                                .ConfigureAwait(false);
                             await _host._transcript.AppendAsync(_session.Id, message).ConfigureAwait(false);
                         }
                     }

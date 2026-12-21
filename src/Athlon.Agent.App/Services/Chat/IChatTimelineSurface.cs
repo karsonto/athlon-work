@@ -29,6 +29,8 @@ public interface IChatTimelineSurface
 
     event EventHandler<string>? DeleteChatRequested;
 
+    event EventHandler<string>? ExpandCompactionRequested;
+
     event EventHandler<ReportDownloadRequest>? ReportDownloadRequested;
 
     event EventHandler<string>? ExternalLinkRequested;

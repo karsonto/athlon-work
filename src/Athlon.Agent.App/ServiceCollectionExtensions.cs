@@ -76,8 +76,10 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<SessionNavigationStore>();
         services.AddSingleton<SessionRuntimeStore>();
+        // Display cache only — history commits go through SessionSurfaceAccess / events.jsonl.
         services.AddSingleton<IConversationTranscriptWriter>(sp =>
             sp.GetRequiredService<SessionRuntimeStore>());
+        services.AddSingleton<SessionSurfaceService>();
 
         services.AddSingleton<ApiKeySecretMigrationService>();
 

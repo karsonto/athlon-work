@@ -18,6 +18,7 @@
 |---|------|------|------|
 | [0001](0001-narrow-host-interface-for-code-block-copy-notice.md) | 用窄接口切断「代码块复制提示」对 `MainShellViewModel` 的具体类型依赖 | 已采纳（静态验证，未编译） | R1 / F5；`docs/refactor/round-01-plan.md` §3 |
 | [0002](0002-split-f4-into-r2a-and-r2b.md) | 把 F4 拆成 R2a（纯解析，已落地）与 R2b（触盘 IO，本轮阻塞） | 部分采纳：R2a 已采纳；R2b 已阻塞 🔒 | R2a / R2b；`docs/refactor/round-01-plan.md` §4-§6 |
+| [0003](0003-event-sourced-session-surface.md) | 会话事件日志 + Surface 投影（人机双轨），对齐 DSH；**cutover 完成** | 已采纳 | compaction stage-6；`docs/features/context-compaction.md` |
 
 ## 与其它文档的分工
 

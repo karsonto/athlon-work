@@ -174,8 +174,10 @@ public sealed class PreCompletionPipeline(
             return session;
         }
 
-        // Truncation is persisted and loses what the model just wrote, so it only runs near the
-        // compact target, and the active turn is spared unless the provider already overflowed.
+        // Ephemeral only: re-measure utilization with truncated tool args, but do NOT rewrite
+        // session.Messages / events. Durable history mutations go through the event log (ADR 0003 /
+        // DSH); in-place truncate fought SyncModelCache / ResolveModel and is removed.
+        // Outbound payload shrink remains RequestHistoryHygiene on the API builder.
         var forced = options.ForceConversationCompact
             || options.Strategy == CompactionStrategy.ManualCompact
             || runtimeContext?.ForceOverflow == true;
@@ -189,20 +191,14 @@ public sealed class PreCompletionPipeline(
 
         var protectFromIndex = forced ? int.MaxValue : FindActiveTurnStart(session.Messages);
         var truncate = TruncateArgsService.Apply(session.Messages, cfg, protectFromIndex);
-        if (!truncate.Changed)
-        {
-            return session;
-        }
-
-        session = session.WithMessages(truncate.Messages);
-        if (runtimeContext is not { } ctx)
+        if (!truncate.Changed || runtimeContext is not { } ctx)
         {
             return session;
         }
 
         var budget = ContextBudgetCalculator.RecomputeHistory(
             ctx.Budget,
-            session.Messages,
+            truncate.Messages,
             cfg,
             ctx.CalibrationMultiplier);
         runtimeContext = ctx with { Budget = budget };

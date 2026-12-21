@@ -299,7 +299,7 @@ public sealed class ToolInvocationPipeline(
         AgentSession session,
         string? parentMessageId,
         AgentToolCall toolCall,
-        Func<AgentSession, ChatMessage, CancellationToken, Task> persistMessageAsync,
+        Func<AgentSession, ChatMessage, CancellationToken, Task<AgentSession>> persistMessageAsync,
         CancellationToken cancellationToken)
     {
         var toolMessage = ChatMessage.CreateWithId(
@@ -307,9 +307,7 @@ public sealed class ToolInvocationPipeline(
             MessageRole.Tool,
             ModelMessageBuilder.FormatRunningToolPlaceholder(toolCall),
             parentMessageId);
-        session = session.WithUpsertedMessage(toolMessage);
-        await persistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
-        return session;
+        return await persistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AgentSession> PersistToolResultAsync(
@@ -319,7 +317,7 @@ public sealed class ToolInvocationPipeline(
         ToolResult result,
         AgentStreamAdapter streamAdapter,
         AgentTurnCallbacks? callbacks,
-        Func<AgentSession, ChatMessage, CancellationToken, Task> persistMessageAsync,
+        Func<AgentSession, ChatMessage, CancellationToken, Task<AgentSession>> persistMessageAsync,
         CancellationToken cancellationToken)
     {
         var content = ModelMessageBuilder.FormatToolResult(toolCall, result);
@@ -336,10 +334,8 @@ public sealed class ToolInvocationPipeline(
             content,
             parentMessageId,
             imageAttachments: result.ImageAttachments);
-        session = session.WithUpsertedMessage(toolMessage);
         await AgentRuntime.PublishStreamEventsAsync(callbacks, streamAdapter.OnToolResult(toolMessage, toolCall)).ConfigureAwait(false);
-        await persistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
-        return session;
+        return await persistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<(AgentSession Session, ToolResult Result)> InvokeAndPersistAsync(
@@ -348,7 +344,7 @@ public sealed class ToolInvocationPipeline(
         AgentToolCall toolCall,
         AgentStreamAdapter streamAdapter,
         AgentTurnCallbacks? callbacks,
-        Func<AgentSession, ChatMessage, CancellationToken, Task> persistMessageAsync,
+        Func<AgentSession, ChatMessage, CancellationToken, Task<AgentSession>> persistMessageAsync,
         CancellationToken cancellationToken)
     {
         session = await PersistRunningToolPlaceholderAsync(

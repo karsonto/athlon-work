@@ -35,9 +35,8 @@ public sealed partial class AgentRuntime
                 MessageRole.Tool,
                 content,
                 parentMessageId);
-            session = session.WithUpsertedMessage(toolMessage);
             await PublishStreamEventsAsync(callbacks, streamAdapter.OnToolResult(toolMessage, toolCall)).ConfigureAwait(false);
-            await PersistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
+            session = await PersistMessageAsync(session, toolMessage, cancellationToken).ConfigureAwait(false);
             invocation.Session = session;
             await turnPipeline.OnAfterToolInvokeAsync(invocation, toolCall, cancellationToken).ConfigureAwait(false);
             await NotifySessionUpdatedAsync(callbacks, session).ConfigureAwait(false);

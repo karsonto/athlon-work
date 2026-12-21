@@ -211,6 +211,9 @@
   <data name="Chat_DeleteBusy" xml:space="preserve">
     <value>请先停止当前回合再删除</value>
   </data>
+  <data name="Chat_ExpandCompactionDone" xml:space="preserve">
+    <value>已展开压缩前消息（{0}）</value>
+  </data>
   <data name="Chat_Play" xml:space="preserve">
     <value>朗读这条消息</value>
   </data>

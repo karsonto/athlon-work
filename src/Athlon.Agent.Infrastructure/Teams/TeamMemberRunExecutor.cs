@@ -141,6 +141,9 @@ public sealed class TeamMemberRunExecutor(
         }
 
         session = InheritWorkspaceFromRoot(session, rootSession);
+        var sessionSurface = serviceProvider.GetService<Athlon.Agent.Core.SessionEvents.SessionSurfaceAccess>()
+            ?? new Athlon.Agent.Core.SessionEvents.SessionSurfaceAccess();
+        session = await sessionSurface.SyncModelCacheAsync(session, cancellationToken).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(profile.ModelNameOverride))
         {

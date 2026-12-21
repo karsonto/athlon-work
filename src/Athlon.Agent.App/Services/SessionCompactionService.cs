@@ -3,6 +3,7 @@ using Athlon.Agent.Core;
 using Athlon.Agent.Core.Compaction;
 using Athlon.Agent.Core.Middleware;
 using Athlon.Agent.Core.Prompt;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.Streaming;
 
 namespace Athlon.Agent.App.Services;
@@ -18,12 +19,17 @@ public sealed class SessionCompactionService(
     ISystemPromptOrchestrator promptOrchestrator,
     AppSettings settings,
     ITokenEstimatorCalibrator tokenEstimatorCalibrator,
-    IPromptPressureStore promptPressureStore)
+    IPromptPressureStore promptPressureStore,
+    SessionSurfaceAccess? sessionSurface = null)
 {
+    private readonly SessionSurfaceAccess _sessionSurface = sessionSurface ?? new SessionSurfaceAccess();
+
     public async Task<ManualCompactionResult> CompactAsync(
         AgentSession session,
         CancellationToken cancellationToken = default)
     {
+        session = await _sessionSurface.SyncModelCacheAsync(session, cancellationToken)
+            .ConfigureAwait(false);
         var conversation = session.Messages
             .Where(message => message.Role != MessageRole.Compaction)
             .ToList();
@@ -69,8 +75,13 @@ public sealed class SessionCompactionService(
         return new ManualCompactionResult(compactedSession, compacted);
     }
 
-    public ContextBudgetSnapshot ComputeBudget(AgentSession session)
+    public async Task<ContextBudgetSnapshot> ComputeBudgetAsync(
+        AgentSession session,
+        CancellationToken cancellationToken = default)
     {
+        // Prefer the event-log model surface so the meter matches outbound ResolveModelAsync.
+        var modelHistory = await _sessionSurface.ResolveModelAsync(session, cancellationToken)
+            .ConfigureAwait(false);
         var tools = toolRouter.ListTools();
         var frozen = promptOrchestrator.PrepareForTurn(session, tools);
         var runtimeContext = promptOrchestrator.BuildRuntimeContext(session, tools);
@@ -79,7 +90,7 @@ public sealed class SessionCompactionService(
         return ContextBudgetResolver.Resolve(
             frozen.Text,
             tools,
-            session.Messages,
+            modelHistory,
             settings.ContextCompaction,
             settings.Model,
             tokenEstimatorCalibrator.GetMultiplier(session.Id),
@@ -87,6 +98,10 @@ public sealed class SessionCompactionService(
             frozen.Occupancy,
             promptPressureStore.GetLastMeasurement(session.Id));
     }
+
+    /// <inheritdoc cref="ComputeBudgetAsync"/>
+    public ContextBudgetSnapshot ComputeBudget(AgentSession session) =>
+        ComputeBudgetAsync(session).GetAwaiter().GetResult();
 
     /// <summary>
     /// Drops any stored prompt measurement for the session. Called after the displayed context is

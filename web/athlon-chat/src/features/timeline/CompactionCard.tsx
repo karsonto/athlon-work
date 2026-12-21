@@ -1,6 +1,8 @@
 import { memo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { type CompactionEntry } from "../../protocol/types";
+import { postToHost } from "../../protocol/bridge";
+import { t } from "../../utils/i18n";
 
 export const CompactionCard = memo(function CompactionCard({
   entry,
@@ -32,6 +34,17 @@ export const CompactionCard = memo(function CompactionCard({
         {open ? (
           <div className="compaction-body">
             {entry.summary ? <div className="compaction-summary">{entry.summary}</div> : null}
+            {entry.messageId && !entry.running ? (
+              <button
+                type="button"
+                className="compaction-tech-label"
+                onClick={() =>
+                  postToHost({ type: "expandCompaction", messageId: entry.messageId })
+                }
+              >
+                {t("expandOriginal", "Show pre-compaction messages")}
+              </button>
+            ) : null}
             {techText && !entry.running ? (
               <div className="compaction-tech">
                 <button
