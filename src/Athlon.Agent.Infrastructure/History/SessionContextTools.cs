@@ -274,14 +274,70 @@ public sealed class RequestContextCompactTool(
     }
 }
 
+public sealed class HistorySurfaceRecordsTool(
+    ICompactionSurfaceStore surfaceStore,
+    IActiveAgentSessionContext sessions) : IAgentTool, IParallelizableAgentTool
+{
+    public ToolDefinition Definition => new(
+        Name: "history_surface_records",
+        Description:
+            "List this session's recorded compaction checkpoints: which message ids each summary replaced, "
+            + "what was kept verbatim, and how many tokens it saved. Use it to tell whether earlier detail was "
+            + "compacted away, then history_search_transcripts / history_read_transcript to recover it.",
+        ToolSchema.Object().Build());
+
+    public async Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        if (!HistoryListTranscriptsTool.TrySession(sessions, out var sessionId, out var error))
+        {
+            return error;
+        }
+
+        var records = await surfaceStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (records.Count == 0)
+        {
+            return ToolResult.Success(
+                "No compaction records",
+                "This session has no recorded compaction checkpoints.");
+        }
+
+        var builder = new StringBuilder();
+        foreach (var record in records)
+        {
+            builder.Append(record.RecordedAt.ToString("O"))
+                .Append(" compaction=").Append(record.CompactionId)
+                .Append(" summary=").Append(record.SummaryMessageId)
+                .Append(" strategy=").Append(record.Strategy ?? "-")
+                .Append(" trigger=").Append(record.Trigger ?? "-")
+                .Append(" tokens=").Append(record.TokensBefore)
+                .Append("->").Append(record.TokensAfter)
+                .Append(" saved=").Append(record.SavedTokens)
+                .Append(" shadowed=").Append(record.ShadowedMessageIds.Count)
+                .Append(" retained=").Append(record.RetainedMessageIds.Count)
+                .AppendLine();
+            if (record.ShadowedMessageIds.Count > 0)
+            {
+                builder.Append("  shadowed ids: ")
+                    .Append(string.Join(", ", record.ShadowedMessageIds))
+                    .AppendLine();
+            }
+        }
+
+        return ToolResult.Success("Listed compaction records", builder.ToString().TrimEnd());
+    }
+}
+
 public sealed class SessionHistoryTool(
     IFileStorageService storage,
-    IActiveAgentSessionContext sessions) : IAgentTool, IParallelizableAgentTool
+    IActiveAgentSessionContext sessions,
+    ICompactionSurfaceStore? surfaceStore = null) : IAgentTool, IParallelizableAgentTool
 {
     private readonly HistoryListTranscriptsTool _list = new(storage, sessions);
     private readonly HistoryReadTranscriptTool _read = new(storage, sessions);
     private readonly HistorySearchTranscriptsTool _search = new(storage, sessions);
     private readonly HistoryReadEvictedTool _readEvicted = new(storage, sessions);
+    private readonly HistorySurfaceRecordsTool? _surface =
+        surfaceStore is null ? null : new HistorySurfaceRecordsTool(surfaceStore, sessions);
 
     public ToolDefinition Definition => new(
         Name: "session_history",
@@ -290,9 +346,10 @@ public sealed class SessionHistoryTool(
             + "action=list: list archived transcripts; "
             + "action=read: read a character range from one transcript (requires file_name, optional offset_chars/limit_chars); "
             + "action=search: case-sensitive literal search across archived transcripts (requires query, optional limit/preview_chars); "
-            + "action=read_evicted: read full body of an evicted tool result (requires tool_call_id).",
+            + "action=read_evicted: read full body of an evicted tool result (requires tool_call_id); "
+            + "action=surface_records: list recorded compaction checkpoints (which message ids each summary replaced).",
         ToolSchema.Object()
-            .String("action", "History operation to perform.", required: true, enumValues: ["list", "read", "search", "read_evicted"])
+            .String("action", "History operation to perform.", required: true, enumValues: ["list", "read", "search", "read_evicted", "surface_records"])
             .String("file_name", "Transcript file name for action=read (from action=list).", minLength: 1)
             .Integer("offset_chars", "Zero-based character offset for action=read.", minimum: 0)
             .Integer("limit_chars", "Maximum characters to return for action=read.", minimum: 1)
@@ -311,7 +368,14 @@ public sealed class SessionHistoryTool(
             "read" => _read.InvokeAsync(invocation, cancellationToken),
             "search" => _search.InvokeAsync(invocation, cancellationToken),
             "read_evicted" => _readEvicted.InvokeAsync(invocation, cancellationToken),
-            _ => Task.FromResult(ToolResult.Failure("Invalid action", "action must be one of: list, read, search, read_evicted."))
+            "surface_records" => _surface is null
+                ? Task.FromResult(ToolResult.Failure(
+                    "Unavailable",
+                    "Compaction surface records are not available in this runtime."))
+                : _surface.InvokeAsync(invocation, cancellationToken),
+            _ => Task.FromResult(ToolResult.Failure(
+                "Invalid action",
+                "action must be one of: list, read, search, read_evicted, surface_records."))
         };
     }
 }

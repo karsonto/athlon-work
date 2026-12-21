@@ -5,61 +5,13 @@ namespace Athlon.Agent.Core.Compaction;
 /// </summary>
 public static class ConversationCutoffPlanner
 {
-    public static bool ShouldCompact(
-        IReadOnlyList<ChatMessage> messages,
-        int estimatedTokens,
-        ContextCompactionSettings settings,
-        bool force)
-    {
-        if (messages.Count == 0)
-        {
-            return false;
-        }
-
-        if (force)
-        {
-            return true;
-        }
-
-        if (settings.TriggerMessages > 0 && messages.Count >= settings.TriggerMessages)
-        {
-            return true;
-        }
-
-        var tokenThreshold = ResolveCompactTriggerTokens(settings);
-        return tokenThreshold > 0 && estimatedTokens >= tokenThreshold;
-    }
-
-    /// <summary>
-    /// Effective token threshold: max of fixed <see cref="ContextCompactionSettings.TriggerTokens"/>
-    /// and <see cref="ContextCompactionSettings.ContextWindowTokens"/> × <see cref="ContextCompactionSettings.CompactTriggerRatio"/>.
-    /// </summary>
-    public static int ResolveCompactTriggerTokens(ContextCompactionSettings settings)
-    {
-        var fixedThreshold = Math.Max(0, settings.TriggerTokens);
-        if (settings.ContextWindowTokens <= 0 || settings.CompactTriggerRatio <= 0)
-        {
-            return fixedThreshold;
-        }
-
-        var windowThreshold = (int)Math.Floor(settings.ContextWindowTokens * settings.CompactTriggerRatio);
-        return Math.Max(fixedThreshold, windowThreshold);
-    }
-
     public static int DetermineCutoffIndex(
         IReadOnlyList<ChatMessage> messages,
         int estimatedTokens,
         ContextCompactionSettings settings)
     {
-        var rawCutoffIndex = settings.KeepTokens > 0
-            ? FindTokenBasedCutoff(
-                messages,
-                estimatedTokens,
-                settings.KeepTokens,
-                settings.IncludeReasoningInModelContext,
-                settings.MaxToolScreenshotsInModelContext)
-            : FindMessageBasedCutoff(messages, settings.KeepMessages);
-
+        _ = estimatedTokens;
+        var rawCutoffIndex = FindMessageBasedCutoff(messages, settings.KeepMessages);
         return FindSafeCutoffPoint(messages, rawCutoffIndex);
     }
 
@@ -241,49 +193,6 @@ public static class ConversationCutoffPlanner
         }
 
         return messages.Count - keepMessages;
-    }
-
-    /// <summary>
-    /// Binary search for the earliest index where the suffix fits within <paramref name="keepTokens"/>.
-    /// </summary>
-    private static int FindTokenBasedCutoff(
-        IReadOnlyList<ChatMessage> messages,
-        int totalTokens,
-        int keepTokens,
-        bool includeReasoningInModelContext,
-        int maxToolScreenshots)
-    {
-        if (totalTokens <= keepTokens)
-        {
-            return 0;
-        }
-
-        var left = 0;
-        var right = messages.Count;
-        var candidate = messages.Count;
-        var maxIter = messages.Count > 0
-            ? (int)Math.Floor(Math.Log2(messages.Count)) + 2
-            : 1;
-
-        for (var iteration = 0; iteration < maxIter && left < right; iteration++)
-        {
-            var mid = (left + right) / 2;
-            if (ContextTokenEstimator.EstimateSuffix(
-                    messages,
-                    mid,
-                    includeReasoningInModelContext,
-                    maxToolScreenshots) <= keepTokens)
-            {
-                candidate = mid;
-                right = mid;
-            }
-            else
-            {
-                left = mid + 1;
-            }
-        }
-
-        return Math.Min(candidate, messages.Count - 1);
     }
 
 }

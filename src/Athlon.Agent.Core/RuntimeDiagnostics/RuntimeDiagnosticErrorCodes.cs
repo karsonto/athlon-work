@@ -23,7 +23,6 @@ public static class RuntimeDiagnosticErrorCodes
     // Compaction
     public const string CompactionSummaryFailed = "compaction.summary_failed";
     public const string CompactionRetrySkipped = "compaction.retry_skipped";
-    public const string CompactionMiddleCutApplied = "compaction.middle_cut_applied";
 
     // UI
     public const string UiWebviewInitFailed = "ui.webview_init_failed";

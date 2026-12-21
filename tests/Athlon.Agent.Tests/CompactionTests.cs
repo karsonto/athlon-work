@@ -35,42 +35,6 @@ public sealed class CompactionTests
 
         Assert.Equal(120_000, effective);
         Assert.True(effective > estimated);
-        settings.TriggerMessages = 0;
-        settings.TriggerTokens = effective - 1;
-        Assert.True(ConversationCutoffPlanner.ShouldCompact(messages, effective, settings, force: false));
-    }
-
-
-    [Fact]
-    public void ResolveCompactTriggerTokens_UsesMaxOfFixedAndWindowRatio()
-    {
-        var settings = new ContextCompactionSettings
-        {
-            TriggerTokens = 80_000,
-            ContextWindowTokens = 200_000,
-            CompactTriggerRatio = 0.7
-        };
-
-        Assert.Equal(140_000, ConversationCutoffPlanner.ResolveCompactTriggerTokens(settings));
-    }
-
-    [Fact]
-    public void ShouldCompact_TriggersAtWindowRatioThreshold()
-    {
-        var settings = new ContextCompactionSettings
-        {
-            TriggerMessages = 0,
-            TriggerTokens = 0,
-            ContextWindowTokens = 100_000,
-            CompactTriggerRatio = 0.7
-        };
-        var messages = new[] { ChatMessage.Create(MessageRole.User, new string('x', 280_000)) };
-
-        Assert.True(ConversationCutoffPlanner.ShouldCompact(
-            messages,
-            ContextTokenEstimator.Estimate(messages),
-            settings,
-            force: false));
     }
 
     [Fact]
@@ -140,10 +104,8 @@ public sealed class CompactionTests
             messages.Add(ChatMessage.Create(MessageRole.Tool, $"ToolCallId: c{i}\noutput-{i}"));
         }
 
-        var settings = new ContextCompactionSettings { TriggerMessages = 5, KeepMessages = 2 };
+        var settings = new ContextCompactionSettings { KeepMessages = 2 };
         var estimated = ContextTokenEstimator.Estimate(messages);
-        Assert.True(ConversationCutoffPlanner.ShouldCompact(messages, estimated, settings, force: false));
-
         var cutoff = ConversationCutoffPlanner.DetermineCutoffIndex(messages, estimated, settings);
         Assert.True(cutoff > 0);
         Assert.Equal(2, messages.Count - cutoff);
@@ -392,11 +354,7 @@ public sealed class CompactionTests
     {
         var settings = new AppSettings
         {
-            ContextCompaction = new ContextCompactionSettings
-            {
-                TriggerMessages = 100,
-                TriggerTokens = 1_000_000
-            }
+            ContextCompaction = new ContextCompactionSettings()
         };
 
         var session = AgentSession.Create("test")
@@ -422,7 +380,6 @@ public sealed class CompactionTests
             ContextCompaction = new ContextCompactionSettings
             {
                 Enabled = true,
-                TriggerMessages = 2,
                 KeepMessages = 1
             }
         };
@@ -454,7 +411,6 @@ public sealed class CompactionTests
             ContextCompaction = new ContextCompactionSettings
             {
                 Enabled = false,
-                TriggerMessages = 2,
                 KeepMessages = 1
             }
         };
@@ -491,7 +447,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -561,7 +516,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -618,7 +572,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -681,7 +634,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 100,
                     KeepMessages = 20,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -736,7 +688,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 100,
                     KeepMessages = 20,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -913,7 +864,6 @@ public sealed class CompactionTests
         var estimated = ContextTokenEstimator.Estimate(conversation);
         var budget = new ContextBudgetSnapshot(256_000, 8192, 20_000, 200_000, estimated, 0.25);
 
-        Assert.True(ContextPressureEvaluator.MeetsStaticCompactThreshold(conversation, settings));
         Assert.True(budget.TotalUtilization < settings.DynamicCompaction.TargetUtilization);
 
         var plan = DynamicCompactionPlan.Create(
@@ -931,13 +881,10 @@ public sealed class CompactionTests
     {
         var settings = CreateDynamicCompactionSettings(s =>
         {
-            s.TriggerTokens = 500_000;
-            s.TriggerMessages = 0;
+            s.ContextWindowTokens = 500_000;
         });
         var conversation = new[] { ChatMessage.Create(MessageRole.User, new string('x', 400_000)) };
         var estimated = ContextTokenEstimator.Estimate(conversation);
-        Assert.False(ContextPressureEvaluator.MeetsStaticCompactThreshold(conversation, settings));
-
         var budget = new ContextBudgetSnapshot(256_000, 8192, 60_000, 120_000, estimated, 0.9);
         Assert.True(budget.TotalUtilization >= settings.DynamicCompaction.TargetUtilization);
 
@@ -1006,7 +953,6 @@ public sealed class CompactionTests
             ContextCompaction = new ContextCompactionSettings
             {
                 Enabled = true,
-                TriggerMessages = 2,
                 KeepMessages = 1,
                 DynamicCompaction = new DynamicCompactionSettings { Enabled = false }
             }
@@ -1090,7 +1036,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -1149,7 +1094,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000
@@ -1205,7 +1149,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000,
@@ -1453,7 +1396,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000,
@@ -1527,7 +1469,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000,
@@ -1593,7 +1534,6 @@ public sealed class CompactionTests
             {
                 ContextCompaction = new ContextCompactionSettings
                 {
-                    TriggerMessages = 2,
                     KeepMessages = 1,
                     SummaryMaxTokens = 512,
                     MaxConversationCharsForSummary = 10_000,
@@ -1734,8 +1674,6 @@ public sealed class CompactionTests
             s.Enabled = true;
             s.ContextWindowTokens = 12_000;
             s.KeepMessages = 1;
-            s.TriggerMessages = 1_000;
-            s.TriggerTokens = 1_000_000;
         });
         var settings = new AppSettings
         {
@@ -2019,13 +1957,9 @@ public sealed class CompactionTests
             CancellationToken cancellationToken = default)
         {
             var conversation = session.Messages.Where(message => message.Role != MessageRole.Compaction).ToList();
-            var cfg = settings.ContextCompaction;
+            _ = conversation;
 
-            if (!ConversationCutoffPlanner.ShouldCompact(
-                    conversation,
-                    ContextTokenEstimator.Estimate(conversation, cfg.IncludeReasoningInModelContext),
-                    cfg,
-                    request.Force))
+            if (!request.Force)
             {
                 return Task.FromResult(new ConversationCompactResult(session, false));
             }

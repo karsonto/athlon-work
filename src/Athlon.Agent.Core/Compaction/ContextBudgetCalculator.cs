@@ -28,6 +28,19 @@ public static class ContextBudgetCalculator
         var fixedOverhead = systemTokens + toolsTokens + margin;
         var historyBudget = Math.Max(0, totalWindow - reservedOutput - fixedOverhead);
 
+        // Two lower bounds on the trigger. The window fraction is the policy target; the pressure
+        // budget is the reality check — a checkpoint is pointless if the window left after output and
+        // headroom is already smaller than the trigger, because the next request would immediately
+        // re-trigger. Taking the minimum keeps "compact, then still have room to grow" true at every
+        // window size. Headroom is clamped so a misconfiguration cannot drive the trigger to zero.
+        var headroomTokens = Math.Max(0, Math.Min(dynamic.HeadroomTokens, Math.Max(0, historyBudget - 1)));
+        var pressureBudget = Math.Max(0, historyBudget - headroomTokens);
+        var thresholdTokens = (int)Math.Floor(Math.Min(
+            totalWindow * dynamic.TargetUtilization,
+            pressureBudget));
+        var usablePromptWindow = Math.Max(1, totalWindow - reservedOutput);
+        var thresholdUtilization = (double)(reservedOutput + fixedOverhead + thresholdTokens) / usablePromptWindow;
+
         var conversation = ConversationMessageFilters.WithoutCompactionAudits(messages);
         var estimatedHistory = ContextTokenEstimator.Estimate(
             conversation,
@@ -55,7 +68,9 @@ public static class ContextBudgetCalculator
             systemTokens,
             toolsTokens,
             margin,
-            occupancy);
+            occupancy,
+            headroomTokens,
+            thresholdUtilization);
     }
 
     public static ContextBudgetSnapshot RecomputeHistory(

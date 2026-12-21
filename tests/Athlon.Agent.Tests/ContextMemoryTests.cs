@@ -119,7 +119,6 @@ public sealed class ContextMemoryTests
         {
             ContextCompaction = new ContextCompactionSettings
             {
-                TriggerMessages = 2,
                 KeepMessages = 1,
                 SummaryMaxTokens = 256,
                 MaxConversationCharsForSummary = 10_000
@@ -175,7 +174,6 @@ public sealed class ContextMemoryTests
         {
             ContextCompaction = new ContextCompactionSettings
             {
-                TriggerMessages = 2,
                 KeepMessages = 20,
                 RetainRecentUserMaxTokens = 20_000,
                 RetainActiveTurnTailMaxTokens = 6_000,
@@ -259,7 +257,6 @@ public sealed class ContextMemoryTests
         {
             ContextCompaction = new ContextCompactionSettings
             {
-                TriggerMessages = 2,
                 KeepMessages = 1,
                 SummaryMaxTokens = 256,
                 MaxConversationCharsForSummary = 10_000

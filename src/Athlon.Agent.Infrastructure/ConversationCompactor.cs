@@ -15,7 +15,8 @@ public sealed partial class ConversationCompactor(
     ISessionUsageAccumulator sessionUsageAccumulator,
     IAppLogger logger,
     IAgentRunContextAccessor? runContextAccessor = null,
-    IRuntimeDiagnosticEventSink? runtimeDiagnosticEventSink = null) : IConversationCompactor
+    IRuntimeDiagnosticEventSink? runtimeDiagnosticEventSink = null,
+    ICompactionSurfaceStore? surfaceStore = null) : IConversationCompactor
 {
     private static readonly TimeSpan SummaryFailureBaseCooldown = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SummaryFailureMaxCooldown = TimeSpan.FromMinutes(10);
@@ -23,6 +24,7 @@ public sealed partial class ConversationCompactor(
     private readonly IAppLogger _logger = logger.ForContext("ConversationCompactor");
     private readonly IAgentRunContextAccessor? _runContextAccessor = runContextAccessor;
     private readonly IRuntimeDiagnosticEventSink? _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
+    private readonly ICompactionSurfaceStore? _surfaceStore = surfaceStore;
 
     // Without a backoff a failing summary model is retried before every model round.
     private readonly ConcurrentDictionary<string, SummaryFailureState> _summaryFailures = new(StringComparer.Ordinal);
@@ -34,11 +36,6 @@ public sealed partial class ConversationCompactor(
         CompactionExecutionRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.Strategy == CompactionStrategy.MiddleCutOnRetrySkipped)
-        {
-            return await ApplyMiddleCutCompactAsync(session, request, cancellationToken).ConfigureAwait(false);
-        }
-
         var cfg = settings.ContextCompaction;
         var conversation = ConversationMessageFilters.WithoutHandoffNotes(
             ConversationMessageFilters.WithoutCompactionAudits(session.Messages));
@@ -54,15 +51,17 @@ public sealed partial class ConversationCompactor(
             request.RuntimeContext?.Budget,
             request.RuntimeContext?.RawHistoryEstimate);
         var pressure = request.Plan?.Pressure ?? ContextPressureLevel.Normal;
+        // The checkpoint trigger is the measured-utilization threshold. Without a runtime budget
+        // there is nothing to measure against, so only an explicit force or manual request compacts.
         var shouldCompact = isManualCompact
-            || (request.RuntimeContext is { } runtime && cfg.DynamicCompaction.Enabled
-                ? ContextPressureEvaluator.ShouldCompact(
+            || request.Force
+            || (request.RuntimeContext is { } runtime
+                && ContextPressureEvaluator.ShouldCompact(
                     runtime.Budget,
                     conversation,
                     cfg,
                     pressure,
-                    request.Force)
-                : ConversationCutoffPlanner.ShouldCompact(conversation, estimatedTokens, cfg, request.Force));
+                    request.Force));
 
         if (!shouldCompact)
         {
@@ -114,25 +113,26 @@ public sealed partial class ConversationCompactor(
         // plan still uses the legacy KeepMessages cutoff so the tail is a message count, not an
         // extra retained user plus that tail. Forced and manual compacts keep TrySplit so a
         // thread shorter than KeepMessages can still shed a prefix.
-        CheckpointHistoryBuilder.CheckpointSplit? split;
+        CompactRangeSelector.CompactRange? split;
         if (handoffMessage is not null)
         {
-            split = CheckpointHistoryBuilder.SummarizeAll(conversation, requirePairingBalance: false);
+            split = CompactRangeSelector.SelectAll(conversation, requirePairingBalance: false);
         }
         else if (request.Plan is null && !request.Force && !isManualCompact)
         {
-            split = SplitByLegacyKeepMessages(conversation, estimatedTokens, cfg);
+            split = CompactRangeSelector.SelectByKeepMessages(conversation, estimatedTokens, cfg);
         }
         else
         {
-            split = SplitByRetainBudgets(
+            split = CompactRangeSelector.SelectByBudgets(
                 conversation,
-                cfg,
                 retainBudget,
-                CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(cfg, pressure, request.Force, runtimeBudget));
+                cfg.KeepMessages,
+                CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(cfg, pressure, request.Force, runtimeBudget),
+                cfg.RequestHistoryHygiene);
             if (split is null && isManualCompact)
             {
-                split = CheckpointHistoryBuilder.SummarizeAll(conversation);
+                split = CompactRangeSelector.SelectAll(conversation);
             }
         }
         if (split is null || split.PrefixToSummarize.Count == 0)
@@ -159,7 +159,7 @@ public sealed partial class ConversationCompactor(
             && cfg.DynamicCompaction.Enabled)
         {
             var multiplier = request.RuntimeContext?.CalibrationMultiplier ?? 1.0;
-            if (OnlyReplacesCheckpoints(split))
+            if (CompactRangeSelector.OnlyReplacesCheckpoints(split))
             {
                 CompactionDecisionLog.Write(
                     _logger,
@@ -182,13 +182,14 @@ public sealed partial class ConversationCompactor(
                 {
                     var tighterRetainBudget = CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(
                         cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget);
-                    var tighter = SplitByRetainBudgets(
+                    var tighter = CompactRangeSelector.SelectByBudgets(
                         conversation,
-                        cfg,
                         tighterRetainBudget,
+                        cfg.KeepMessages,
                         CheckpointHistoryBuilder.ResolveRetainTailTokenBudget(
-                            cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget));
-                    var tighterProjected = tighter is null || OnlyReplacesCheckpoints(tighter)
+                            cfg, ContextPressureLevel.Overflow, force: true, runtimeBudget),
+                        cfg.RequestHistoryHygiene);
+                    var tighterProjected = tighter is null || CompactRangeSelector.OnlyReplacesCheckpoints(tighter)
                         ? double.MaxValue
                         : ProjectUtilizationAfter(tighter, handoffMessage, runtimeBudget, cfg, multiplier);
                     if (tighterProjected >= cfg.DynamicCompaction.TargetUtilization)
@@ -262,6 +263,41 @@ public sealed partial class ConversationCompactor(
             summary,
             transcriptPath,
             handoffAttached: handoffMessage is not null);
+
+        // A summary that is not smaller than the span it replaces frees nothing: the next request
+        // is just as large, so the caller's pressure check fails again and the next round pays for
+        // another summary call. deepseek-harness rejects this outright; here it is reported as a
+        // skip because compaction runs before every model round and throwing would abort the turn.
+        //
+        // Both sides are priced with the same estimator and the same hygiene settings: comparing
+        // a hygiene-priced replacement against a raw prefix would flag healthy compactions.
+        var prefixTokensBefore = ContextTokenEstimator.Estimate(
+            prefix,
+            cfg.IncludeReasoningInModelContext,
+            hygiene: cfg.RequestHistoryHygiene);
+        var replacementTokens = EstimateCompactedTokens(
+            summaryMessage,
+            retainedTail,
+            cfg,
+            handoffMessage);
+        if (replacementTokens >= prefixTokensBefore)
+        {
+            RecordSummaryFailure(session.Id);
+            CompactionDecisionLog.Write(
+                _logger,
+                _runtimeDiagnosticEventSink,
+                session.Id,
+                outcome: "skipped",
+                reason: "summary_not_smaller",
+                pressure: pressure,
+                cutoff: split.SummarizedEndExclusive,
+                tailMessages: retainedTail.Count,
+                tokensBefore: prefixTokensBefore,
+                projectedAfter: replacementTokens,
+                keepBudget: retainBudget);
+            return new ConversationCompactResult(session, false);
+        }
+
         var compactMessages = new List<ChatMessage>();
         var utilization = request.RuntimeContext?.Budget.TotalUtilization;
 
@@ -303,6 +339,20 @@ public sealed partial class ConversationCompactor(
 
         session = session.WithMessages(compactMessages);
         sessionUsageAccumulator.RecordCompaction(session.Id, tokensBefore, tokensAfterPreview);
+
+        // Record which messages this checkpoint replaced before anything else can fail. The session
+        // no longer mentions them, so without this the only trace is the transcript sidecar and the
+        // summary text; with it, "what did this checkpoint swallow" is answerable by id.
+        await RecordSurfaceAsync(
+            session.Id,
+            summaryMessage,
+            prefix,
+            retainedTail,
+            tokensBefore,
+            tokensAfterPreview,
+            request,
+            cancellationToken).ConfigureAwait(false);
+
         try
         {
             BehaviorEventManager.Instance.Record(
@@ -357,55 +407,11 @@ public sealed partial class ConversationCompactor(
     }
 
     /// <summary>
-    /// Static cutoff: keep the last <see cref="ContextCompactionSettings.KeepMessages"/> messages,
-    /// walked back so a tool pair is not split. That puts the user turn before an open tool
-    /// group into the summarized prefix.
-    /// </summary>
-    private static CheckpointHistoryBuilder.CheckpointSplit? SplitByLegacyKeepMessages(
-        IReadOnlyList<ChatMessage> conversation,
-        int estimatedTokens,
-        ContextCompactionSettings cfg)
-    {
-        var cutoff = ConversationCutoffPlanner.DetermineCutoffIndex(conversation, estimatedTokens, cfg);
-        if (cutoff <= 0 || cutoff >= conversation.Count)
-        {
-            return null;
-        }
-
-        return new CheckpointHistoryBuilder.CheckpointSplit(
-            conversation.Take(cutoff).ToList(),
-            Array.Empty<ChatMessage>(),
-            conversation.Skip(cutoff).ToList(),
-            cutoff);
-    }
-
-    private static CheckpointHistoryBuilder.CheckpointSplit? SplitByRetainBudgets(
-        IReadOnlyList<ChatMessage> conversation,
-        ContextCompactionSettings cfg,
-        int retainUserTokenBudget,
-        int retainTailTokenBudget) =>
-        CheckpointHistoryBuilder.TrySplit(
-            conversation,
-            retainUserTokenBudget,
-            cfg.KeepMessages > 0 ? cfg.KeepMessages : int.MaxValue,
-            retainTailTokenBudget,
-            cfg.RequestHistoryHygiene);
-
-    /// <summary>True when every message the summary would replace is itself an earlier checkpoint.</summary>
-    private static bool OnlyReplacesCheckpoints(CheckpointHistoryBuilder.CheckpointSplit split)
-    {
-        var kept = split.RetainedUsers.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-        return split.PrefixToSummarize
-            .Where(m => !kept.Contains(m.Id))
-            .All(m => SummaryMessageBuilder.IsSummaryMessage(m) || SessionHandoffNote.IsHandoffMessage(m));
-    }
-
-    /// <summary>
     /// Utilization the compacted history would have on the estimate path (the stored measurement is
     /// dropped after a compaction), counting the summary at its full output budget.
     /// </summary>
     private static double ProjectUtilizationAfter(
-        CheckpointHistoryBuilder.CheckpointSplit split,
+        CompactRangeSelector.CompactRange split,
         ChatMessage? handoffMessage,
         ContextBudgetSnapshot budget,
         ContextCompactionSettings cfg,
@@ -548,112 +554,5 @@ public sealed partial class ConversationCompactor(
         }
 
         return (string.Empty, false);
-    }
-
-    private async Task<ConversationCompactResult> ApplyMiddleCutCompactAsync(
-        AgentSession session,
-        CompactionExecutionRequest request,
-        CancellationToken cancellationToken)
-    {
-        var cfg = settings.ContextCompaction;
-        var conversation = ConversationMessageFilters.WithoutCompactionAudits(session.Messages);
-        if (conversation.Count == 0)
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        var keepHead = Math.Max(1, cfg.MiddleCutKeepHeadMessages);
-        var keepTail = Math.Max(1, cfg.MiddleCutKeepTailMessages);
-        if (conversation.Count <= keepHead + keepTail + 1)
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        keepHead = ConversationCutoffPlanner.FindNextBalancedPrefixEnd(conversation, keepHead);
-        if (keepHead >= conversation.Count)
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        var tailStart = conversation.Count - keepTail;
-        while (tailStart < conversation.Count && conversation[tailStart].Role == MessageRole.Tool)
-        {
-            tailStart++;
-        }
-
-        if (tailStart >= conversation.Count || tailStart <= keepHead)
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        var middleCount = tailStart - keepHead;
-        if (middleCount <= 0)
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        var head = conversation.Take(keepHead).ToList();
-        var middle = conversation.Skip(keepHead).Take(middleCount).ToList();
-        var tail = conversation.Skip(tailStart).ToList();
-        var summary = TemplateSummaryBuilder.Build(middle, cfg, mustPreserveAppendix: null);
-        if (string.IsNullOrWhiteSpace(summary))
-        {
-            return new ConversationCompactResult(session, false);
-        }
-
-        var hiddenSummary = SummaryMessageBuilder.CreateSummaryPlaceholder(summary, transcriptPath: null, hiddenFromTimeline: true);
-        var compactMessages = new List<ChatMessage>(head.Count + tail.Count + 2);
-        compactMessages.AddRange(head);
-        compactMessages.Add(hiddenSummary);
-        compactMessages.AddRange(tail);
-        var tokensBefore = ContextTokenEstimator.Estimate(
-            conversation,
-            cfg.IncludeReasoningInModelContext,
-            hygiene: cfg.RequestHistoryHygiene);
-
-        if (request.EmitAudit)
-        {
-            var auditContent = CompactionMessageContent.CreateConversationCompact(
-                tokensBefore: tokensBefore,
-                tokensAfter: ContextTokenEstimator.Estimate(
-                    compactMessages,
-                    cfg.IncludeReasoningInModelContext,
-                    hygiene: cfg.RequestHistoryHygiene),
-                originalMessageCount: conversation.Count,
-                transcriptPath: null,
-                summaryPreview: "Middle-cut compaction applied due to overflow retry skip.",
-                strategy: CompactionStrategy.MiddleCutOnRetrySkipped,
-                layers: [CompactionLayer.ConversationCompact],
-                pressureLevel: request.Plan?.Pressure,
-                utilization: request.RuntimeContext?.Budget.TotalUtilization);
-            compactMessages.Insert(0, CompactionMessageContent.CreateCompactionMessage(auditContent));
-        }
-
-        session = session.WithMessages(compactMessages);
-        var runContext = _runContextAccessor?.Current;
-        if (_runtimeDiagnosticEventSink is { } runtimeSink)
-        {
-            var evt = new RuntimeDiagnosticEvent(
-                eventId: "",
-                ts: default,
-                sequence: 0,
-                sessionId: session.Id,
-                runId: runContext?.RunId ?? session.Id,
-                turnId: null,
-                attemptId: IdGen.NewId(),
-                parentAttemptId: null,
-                toolCallId: null,
-                messageId: null,
-                component: RuntimeDiagnosticComponent.Compaction,
-                phase: RuntimeDiagnosticPhase.Compact,
-                eventType: "compaction.middle_cut_applied",
-                severity: RuntimeDiagnosticSeverity.Warning,
-                errorCode: RuntimeDiagnosticErrorCodes.CompactionMiddleCutApplied,
-                message: $"keptHead={keepHead}, keptTail={keepTail}, droppedMiddle={middleCount}, summaryChars={summary.Length}");
-            await runtimeSink.EnqueueAsync(evt, CancellationToken.None).ConfigureAwait(false);
-        }
-
-        await Task.CompletedTask.ConfigureAwait(false);
-        return new ConversationCompactResult(session, true);
     }
 }

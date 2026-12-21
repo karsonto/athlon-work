@@ -414,16 +414,16 @@
     <div class="cell code">DynamicCompaction.Enabled = <span style="color:#4ade80">true</span></div>
 
     <div class="cell row-label">触发条件</div>
-    <div class="cell">消息数 ≥ <strong>50</strong> 或<br>Token ≥ <strong>80,000</strong> 或<br>窗口 ≥ <strong>70%</strong></div>
-    <div class="cell">利用率 ≥ <strong>72%</strong> → ① 截断<br>利用率 ≥ <strong>72%</strong>+ → ② 归档<br>利用率 ≥ <strong>80%</strong> → ③ 摘要</div>
+    <div class="cell">❌ 已移除<br>（无独立静态阈值路径）</div>
+    <div class="cell">利用率 ≥ <strong>ThresholdUtilization</strong><br>= min(窗口×80%, 历史预算 − 8192)</div>
 
     <div class="cell row-label">压缩动作</div>
-    <div class="cell">一次性 LLM 摘要<br>（无前置截断/归档）</div>
-    <div class="cell">三级递进：截断 → 归档 → 摘要<br>（逐级加压，避免过早摘要）</div>
+    <div class="cell">❌ 已移除</div>
+    <div class="cell">CONTEXT CHECKPOINT<br>摘要须小于被替换区间，否则不提交</div>
 
     <div class="cell row-label">保留策略</div>
-    <div class="cell code">KeepMessages = <strong>20</strong>（固定条数）<br>KeepTokens = <strong>0</strong></div>
-    <div class="cell code">PostCompactionUtilization = <strong>30%</strong><br>（按预算比例保留，更灵活）</div>
+    <div class="cell">❌ 已移除</div>
+    <div class="cell code">KeepMessages = <strong>20</strong><br>RetainRecentUserMaxTokens = <strong>20 000</strong><br>RetainActiveTurnTailMaxTokens = <strong>16 000</strong></div>
 
     <div class="cell row-label">语义截断</div>
     <div class="cell">❌ 无</div>

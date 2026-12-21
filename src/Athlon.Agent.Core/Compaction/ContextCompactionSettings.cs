@@ -9,20 +9,8 @@ public sealed class ContextCompactionSettings
 
     public int ContextWindowTokens { get; set; } = 131_072;
 
-    /// <summary>
-    /// When &gt; 0 with <see cref="ContextWindowTokens"/>, static (non-dynamic) compaction also triggers when
-    /// estimated history tokens reach <c>ContextWindowTokens * CompactTriggerRatio</c>.
-    /// </summary>
-    public double CompactTriggerRatio { get; set; } = 0.7;
-
-    public int TriggerMessages { get; set; } = 50;
-
-    public int TriggerTokens { get; set; } = 80_000;
-
-    /// <summary>Legacy keep message floor for static cutoff helpers; checkpoint path uses user token budgets.</summary>
+    /// <summary>Message-count floor for the retained-tail walk; the checkpoint path budget is <see cref="RetainRecentUserMaxTokens"/>.</summary>
     public int KeepMessages { get; set; } = 20;
-
-    public int KeepTokens { get; set; }
 
     public bool OffloadBeforeCompact { get; set; } = true;
 
@@ -70,14 +58,12 @@ public sealed class ContextCompactionSettings
     /// <summary>When true, Overflow summary LLM failure falls back to a deterministic template summary.</summary>
     public bool EnableTemplateSummaryOnOverflowFailure { get; set; } = true;
 
-    /// <summary>After an overflow force-compact fails to shrink the outbound payload, run one middle-cut retry.</summary>
-    public bool MiddleCutOnRetrySkipped { get; set; } = true;
-
-    public int MiddleCutKeepHeadMessages { get; set; } = 2;
-
-    public int MiddleCutKeepTailMessages { get; set; } = 12;
-
-    public int MiddleCutMaxPerRun { get; set; } = 1;
+    /// <summary>
+    /// Extra checkpoint passes after the first one while measured utilization is still at or above
+    /// the trigger. Each pass re-measures the session, so a pass that frees nothing is not repeated
+    /// blindly. Defaults to <c>1</c>, matching deepseek-harness <c>compactionRetries</c>.
+    /// </summary>
+    public int CompactionRetryLimit { get; set; } = 1;
 
     /// <summary>
     /// When FixedOverhead / UsablePromptWindow is at or above this ratio, history compaction cannot
@@ -96,6 +82,40 @@ public sealed class ContextCompactionSettings
     public TruncateArgsSettings TruncateArgs { get; set; } = new();
 
     public ToolStormSettings ToolStorm { get; set; } = new();
+
+    /// <summary>
+    /// Reports a retention budget that cannot leave room under the trigger, i.e. every checkpoint
+    /// would hand back a history that immediately re-triggers. deepseek-harness rejects this at load
+    /// time; Athlon settings deserialize from a user file, so the caller decides whether to fail the
+    /// load or warn instead of throwing during deserialization.
+    /// </summary>
+    /// <param name="contextWindow">Effective context window in tokens.</param>
+    /// <param name="reservedOutput">Completion tokens reserved by the routed request.</param>
+    /// <returns>A human-readable problem description, or null when the configuration is usable.</returns>
+    public string? FindRetentionOverflowProblem(int contextWindow, int reservedOutput)
+    {
+        if (contextWindow <= 0)
+        {
+            return null;
+        }
+
+        var dynamic = DynamicCompaction;
+        var messageBudget = contextWindow - Math.Max(0, reservedOutput);
+        if (messageBudget <= 0)
+        {
+            return $"context window {contextWindow} reserves {reservedOutput} output tokens, leaving no message budget";
+        }
+
+        // Mirror ContextBudgetCalculator.Compute so the check reports the ratio actually enforced.
+        var pressureBudget = Math.Max(0, messageBudget - Math.Max(0, dynamic.HeadroomTokens));
+        var thresholdTokens = (int)Math.Floor(Math.Min(contextWindow * dynamic.TargetUtilization, pressureBudget));
+        var retainTokens = Math.Max(RetainRecentUserMaxTokens, RetainActiveTurnTailMaxTokens);
+        return retainTokens >= thresholdTokens
+            ? $"retain budget {retainTokens} tokens is at or above the trigger {thresholdTokens} tokens "
+              + $"(window {contextWindow}, output {reservedOutput}, headroom {dynamic.HeadroomTokens}); "
+              + "checkpoints would re-trigger immediately"
+            : null;
+    }
 
     private static RequestHistoryHygieneSettings CreateDefaultHistoryHygiene()
     {

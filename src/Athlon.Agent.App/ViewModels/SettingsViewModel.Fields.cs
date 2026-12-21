@@ -160,12 +160,6 @@ public sealed partial class SettingsViewModel
         set => Settings.ContextCompaction.ContextWindowTokens = ParsePositiveInt(value, Settings.ContextCompaction.ContextWindowTokens);
     }
 
-    public string CompactTriggerMessagesText
-    {
-        get => Settings.ContextCompaction.TriggerMessages.ToString();
-        set => Settings.ContextCompaction.TriggerMessages = ParsePositiveInt(value, Settings.ContextCompaction.TriggerMessages);
-    }
-
     public string CompactTargetUtilizationPercentText
     {
         get => (Settings.ContextCompaction.DynamicCompaction.TargetUtilization * 100).ToString("0");

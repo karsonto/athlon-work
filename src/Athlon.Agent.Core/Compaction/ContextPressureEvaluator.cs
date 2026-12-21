@@ -72,30 +72,6 @@ public static class ContextPressureEvaluator
             return true;
         }
 
-        if (!settings.DynamicCompaction.Enabled)
-        {
-            var estimated = ContextTokenEstimator.Estimate(
-                conversation,
-                settings.IncludeReasoningInModelContext,
-                maxToolScreenshots: settings.MaxToolScreenshotsInModelContext,
-                hygiene: settings.RequestHistoryHygiene);
-            return ConversationCutoffPlanner.ShouldCompact(conversation, estimated, settings, force: false);
-        }
-
         return budget.TotalUtilization >= ResolveCompactThreshold(settings.DynamicCompaction);
-    }
-
-    public static bool MeetsStaticCompactThreshold(
-        IReadOnlyList<ChatMessage> conversation,
-        ContextCompactionSettings settings,
-        int? knownRawHistoryEstimate = null)
-    {
-        var estimated = knownRawHistoryEstimate
-            ?? ContextTokenEstimator.Estimate(
-                conversation,
-                settings.IncludeReasoningInModelContext,
-                maxToolScreenshots: settings.MaxToolScreenshotsInModelContext,
-                hygiene: settings.RequestHistoryHygiene);
-        return ConversationCutoffPlanner.ShouldCompact(conversation, estimated, settings, force: false);
     }
 }

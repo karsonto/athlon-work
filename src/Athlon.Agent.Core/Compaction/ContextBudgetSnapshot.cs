@@ -11,7 +11,18 @@ public sealed record ContextBudgetSnapshot(
     int SystemTokens = 0,
     int ToolsTokens = 0,
     int MarginTokens = 0,
-    ContextOccupancyBreakdown Occupancy = null!)
+    ContextOccupancyBreakdown Occupancy = null!,
+    /// <summary>
+    /// Window capacity held back beyond <see cref="ReservedOutput"/> so a checkpoint leaves room to
+    /// grow before triggering again. Carried from the settings that produced this snapshot.
+    /// </summary>
+    int HeadroomTokens = 0,
+    /// <summary>
+    /// Utilization at which a checkpoint may begin: the lower of the configured window fraction and
+    /// the fraction still usable once output plus headroom are reserved. <c>0</c> means "no separate
+    /// threshold known"; callers fall back to plain <see cref="TotalUtilization"/> comparisons.
+    /// </summary>
+    double ThresholdUtilization = 0)
 {
     /// <summary>Estimated history + system/tools/margin — approximates total prompt tokens.</summary>
     public int EstimatedTotalPrompt => FixedOverhead + EstimatedHistory;
@@ -24,6 +35,14 @@ public sealed record ContextBudgetSnapshot(
     /// This is the dynamic pressure metric used by <see cref="ContextPressureEvaluator"/>.
     /// </summary>
     public double TotalUtilization => (double)EstimatedTotalPrompt / UsablePromptWindow;
+
+    /// <summary>
+    /// True when this snapshot reports a threshold that differs from the plain window fraction.
+    /// </summary>
+    public bool HasThreshold => ThresholdUtilization > 0;
+
+    /// <summary>True when the full prompt has reached the checkpoint threshold.</summary>
+    public bool ReachedThreshold => HasThreshold && TotalUtilization >= ThresholdUtilization;
 
     public int AvailableHistory => Math.Max(0, HistoryBudget - EstimatedHistory);
 

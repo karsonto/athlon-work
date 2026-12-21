@@ -31,7 +31,6 @@ public static class RuntimeDiagnosticFailureMatrix
 
         new("compaction.summary.failed", "Compaction", "Persist", RuntimeDiagnosticErrorCodes.CompactionSummaryFailed, "Error"),
         new("compaction.retry.skipped", "Compaction", "Persist", RuntimeDiagnosticErrorCodes.CompactionRetrySkipped, "Warning"),
-        new("compaction.middle_cut.applied", "Compaction", "Compact", RuntimeDiagnosticErrorCodes.CompactionMiddleCutApplied, "Warning"),
 
         new("ui.webview.init_failed", "UiWebview", "Initialize", RuntimeDiagnosticErrorCodes.UiWebviewInitFailed, "Error"),
         new("ui.webview.script_failed", "UiWebview", "Invoke", RuntimeDiagnosticErrorCodes.UiWebviewScriptFailed, "Error"),

@@ -82,7 +82,7 @@ public sealed class AgentRuntimeOverflowTests
                 }
             }));
 
-        // ForceCompact then MiddleCutOnRetrySkipped — both Force=true; neither shrinks payload.
+        // One forced checkpoint that does not shrink the payload ends the turn with the original error.
         Assert.Equal(2, compactor.ForceCallCount);
         Assert.Equal(1, modelClient.CallCount);
         Assert.Contains("context_length", error.Message, StringComparison.OrdinalIgnoreCase);
@@ -91,37 +91,10 @@ public sealed class AgentRuntimeOverflowTests
             && updated.Pressure == ContextPressureLevel.Overflow);
     }
 
-    [Fact]
-    public async Task SendAsync_ContextOverflow_RetrySkipped_TriggersMiddleCutAndContinues()
-    {
-        var compactor = new MiddleCutRecoveryCompactor();
-        var settings = CreateOverflowSettings();
-        var modelClient = new OverflowCapturingModelClient();
-        var runtime = CreateRuntime(compactor, modelClient, settings);
-
-        var session = AgentSession.Create("overflow-middle-cut");
-        session = session.WithMessage(ChatMessage.Create(MessageRole.User, new string('x', 50_000)));
-        var result = await runtime.SendAsync(session, "continue");
-
-        // Initial failed completion + one ForceCompact retry after middle-cut.
-        Assert.Equal(2, modelClient.CallCount);
-        Assert.Equal(1, compactor.CallCount);
-        Assert.NotNull(modelClient.RetryRequest);
-        Assert.Contains(
-            modelClient.RetryRequest!.Messages,
-            message => message.Content is string content
-                && content.Contains(ConversationCompactionDefaults.HiddenSummaryMessageMarker, StringComparison.Ordinal));
-        Assert.Contains(result.Messages, message => message.Role == MessageRole.Assistant);
-    }
-
     private static AppSettings CreateOverflowSettings() =>
         new()
         {
-            ContextCompaction = new ContextCompactionSettings
-            {
-                TriggerMessages = 100,
-                TriggerTokens = 1_000_000
-            }
+            ContextCompaction = new ContextCompactionSettings()
         };
 
     private static AgentRuntime CreateRuntime(
@@ -256,28 +229,6 @@ public sealed class AgentRuntimeOverflowTests
             }
 
             return Task.FromResult(new ConversationCompactResult(session, false));
-        }
-    }
-
-    private sealed class MiddleCutRecoveryCompactor : IConversationCompactor
-    {
-        public int CallCount { get; private set; }
-
-        public Task<ConversationCompactResult> CompactIfNeededAsync(
-            AgentSession session,
-            CompactionExecutionRequest request,
-            CancellationToken cancellationToken = default)
-        {
-            CallCount++;
-            if (request.Strategy is not CompactionStrategy.ForceCompact
-                and not CompactionStrategy.MiddleCutOnRetrySkipped)
-            {
-                return Task.FromResult(new ConversationCompactResult(session, false));
-            }
-
-            var summary = SummaryMessageBuilder.CreateSummaryPlaceholder("middle cut summary", null, hiddenFromTimeline: true);
-            var compacted = session.WithMessages([summary, .. session.Messages.TakeLast(1)]);
-            return Task.FromResult(new ConversationCompactResult(compacted, true));
         }
     }
 

@@ -54,13 +54,16 @@ public sealed class PreCompletionPipeline(
         if (cfg.DynamicCompaction.Enabled && budget is { } dynamicBudget)
         {
             var targetUtilization = ContextPressureEvaluator.ResolveCompactThreshold(cfg.DynamicCompaction);
-            var pruneDroppedBelowTarget = budgetBeforePrune is { } beforeBudget
-                && beforeBudget.TotalUtilization >= targetUtilization
-                && dynamicBudget.TotalUtilization < targetUtilization;
+            // Truncation may already have brought utilization back under the trigger, in which case
+            // a summary would free nothing worth its cost. Decide on the re-measured budget rather
+            // than on a before/after crossing test: the budget in hand is the one the request will
+            // actually be built from, so it is what the decision must use.
+            var measuredBelowTarget = dynamicBudget.TotalUtilization < targetUtilization;
             // A stale Overflow override must not force a summary after truncation already
             // brought utilization back under target. Provider overflow still compacts when
             // the local estimate was already under the target.
-            var honorForcedCompact = executionForce && !pruneDroppedBelowTarget;
+            var honorForcedCompact = executionForce
+                && !(measuredBelowTarget && budgetBeforePrune is not null);
             pressure = ContextPressureEvaluator.Evaluate(
                 dynamicBudget,
                 cfg.DynamicCompaction,
@@ -107,18 +110,43 @@ public sealed class PreCompletionPipeline(
                 return session;
             }
 
-            var compactResult = await conversationCompactor.CompactIfNeededAsync(
-                session,
-                new CompactionExecutionRequest(
-                    options.CompactionKind,
-                    executionForce,
-                    options.EmitCompactionAudit,
-                    options.Strategy,
-                    runtimeContext,
-                    plan),
-                cancellationToken).ConfigureAwait(false);
+            // One pass may not bring utilization under the trigger: the retained tail alone can
+            // exceed it, or the summary can replace a span that was already mostly checkpoints.
+            // Each extra pass re-measures the session first, so a pass that freed nothing is not
+            // repeated blindly and the budget the decision uses is never stale.
+            var executed = false;
+            for (var attempt = 0; attempt <= Math.Max(0, cfg.CompactionRetryLimit); attempt++)
+            {
+                var compactResult = await conversationCompactor.CompactIfNeededAsync(
+                    session,
+                    new CompactionExecutionRequest(
+                        options.CompactionKind,
+                        executionForce,
+                        options.EmitCompactionAudit,
+                        options.Strategy,
+                        runtimeContext,
+                        plan),
+                    cancellationToken).ConfigureAwait(false);
 
-            if (compactResult.Compacted)
+                if (!compactResult.Compacted)
+                {
+                    break;
+                }
+
+                executed = true;
+                session = compactResult.Session;
+                var remeasured = ContextBudgetCalculator.RecomputeHistory(
+                    dynamicBudget,
+                    session.Messages,
+                    cfg,
+                    runtimeContext?.CalibrationMultiplier ?? 1.0);
+                if (remeasured.TotalUtilization < targetUtilization)
+                {
+                    break;
+                }
+            }
+
+            if (executed)
             {
                 _logger.Information(
                     "Checkpoint applied for session {SessionId} at pressure {Pressure}",
@@ -126,39 +154,13 @@ public sealed class PreCompletionPipeline(
                     pressure);
             }
 
-            return compactResult.Session;
-        }
-
-        // Static thresholds when dynamic compaction is off.
-        var estimated = ContextTokenEstimator.Estimate(
-            conversation,
-            cfg.IncludeReasoningInModelContext,
-            maxToolScreenshots: cfg.MaxToolScreenshotsInModelContext,
-            hygiene: cfg.RequestHistoryHygiene);
-        if (!compactDespitePrune
-            && !executionForce
-            && !ConversationCutoffPlanner.ShouldCompact(conversation, estimated, cfg, force: false))
-        {
             return session;
         }
 
-        pressure = executionForce ? ContextPressureLevel.Overflow : ContextPressureLevel.Critical;
-        var staticPlan = new DynamicCompactionPlan(
-            pressure,
-            ApplyConversationCompact: true,
-            CheckpointHistoryBuilder.ResolveRetainUserTokenBudget(cfg, pressure, executionForce));
-
-        var result = await conversationCompactor.CompactIfNeededAsync(
-            session,
-            new CompactionExecutionRequest(
-                options.CompactionKind,
-                executionForce,
-                options.EmitCompactionAudit,
-                options.Strategy,
-                runtimeContext,
-                staticPlan),
-            cancellationToken).ConfigureAwait(false);
-        return result.Session;
+        // Without dynamic compaction there is no measured budget, so there is no trigger to
+        // evaluate. A force or manual request still reaches the compactor, which compacts on
+        // `request.Force` alone; a proactive pass has nothing to measure and does nothing.
+        return session;
     }
 
     private static AgentSession ApplyTruncateArgsIfNeeded(

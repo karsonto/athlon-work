@@ -53,7 +53,6 @@ public sealed class SessionCompactionServiceTests
             ContextCompaction = new ContextCompactionSettings
             {
                 Enabled = false,
-                TriggerMessages = 2,
                 KeepMessages = 1,
                 SummaryMaxTokens = 512,
                 MaxConversationCharsForSummary = 10_000

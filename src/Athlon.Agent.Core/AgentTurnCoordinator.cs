@@ -28,7 +28,6 @@ public sealed class AgentTurnCoordinator(
     private readonly IAppLogger _logger = logger.ForContext("AgentTurnCoordinator");
     private readonly IEventManager _eventManager = eventManager ?? NullEventManager.Instance;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
-    private static readonly ConditionalWeakTable<AgentRunContext, StrongBox<int>> MiddleCutAttemptsByRun = new();
 
     public async Task<(AgentSession Session, AgentModelResponse Response)> CompleteWithOverflowRetryAsync(
         AgentSession session,
@@ -87,68 +86,10 @@ public sealed class AgentTurnCoordinator(
             if (retryTokens >= failedTokens)
             {
                 await HandleOverflowRetrySkippedAsync(callbacks, session, initialAttemptId, tools, environmentPrompt, runtimeContext, failedTokens, retryTokens).ConfigureAwait(false);
-                if (!settings.ContextCompaction.MiddleCutOnRetrySkipped)
-                {
-                    throw;
-                }
-
-                if (runContextAccessor.Current is { } runContext)
-                {
-                    var attempts = MiddleCutAttemptsByRun.GetOrCreateValue(runContext);
-                    if (attempts.Value >= Math.Max(1, settings.ContextCompaction.MiddleCutMaxPerRun))
-                    {
-                        throw;
-                    }
-
-                    attempts.Value++;
-                }
-
-                var middleCut = await forceCompact.RunAsync(
-                    session,
-                    callbacks,
-                    new PreCompletionOptions
-                    {
-                        AllowTruncateArgs = true,
-                        AllowConversationCompact = true,
-                        ForceConversationCompact = true,
-                        EmitCompactionAudit = true,
-                        Strategy = CompactionStrategy.MiddleCutOnRetrySkipped
-                    },
-                    environmentPrompt,
-                    runtimeContext,
-                    tools,
-                    ContextPressureLevel.Overflow,
-                    cancellationToken).ConfigureAwait(false);
-                session = middleCut.Session;
-
-                modelMessageCache?.Invalidate();
-                var middleCutResult = ModelMessagesForApiBuilder.Build(
-                    modelMessageCache,
-                    frozenPrompt.Text,
-                    session.Messages,
-                    settings.ContextCompaction,
-                    runtimeContext,
-                    tokenBudgetNotice: middleCut.TokenBudgetNotice);
-                var middleRetryTokens = RequestHistoryHygiene.EstimatePayloadTokens(middleCutResult.Messages);
-                if (middleRetryTokens >= failedTokens)
-                {
-                    throw;
-                }
-
-                var middleCutRequest = new AgentModelRequest(middleCutResult.Messages, tools, AllowToolCalls: allowToolCalls);
-                var middleCutResponse = await CompleteRecordedAsync(
-                    session,
-                    callbacks,
-                    streamAdapter,
-                    assistantMessageId,
-                    middleCutRequest,
-                    environmentPrompt,
-                    runtimeContext,
-                    middleCutResult.EstimatedSavingsTokens,
-                    IdGen.NewId(),
-                    ParentAttemptId: initialAttemptId,
-                    cancellationToken).ConfigureAwait(false);
-                return (session, middleCutResponse);
+                // The checkpoint above did not shrink the payload. There is no non-LLM fallback:
+                // the retry-convergence loop already re-measures and re-compacts, so a payload that
+                // still fails to shrink means the remaining history cannot be reduced further.
+                throw;
             }
 
             var request = new AgentModelRequest(retryResult.Messages, tools, AllowToolCalls: allowToolCalls);

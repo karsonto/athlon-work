@@ -130,7 +130,6 @@ public static class CompactionAuditDisplay
         {
             CompactionStrategy.ForceCompact => "force_compact",
             CompactionStrategy.ManualCompact => "manual_compact",
-            CompactionStrategy.MiddleCutOnRetrySkipped => "middle_cut_on_retry_skipped",
             _ => "conversation_compact",
         };
 
@@ -163,7 +162,6 @@ public static class CompactionAuditDisplay
             {
                 "force_compact" => CompactionStrategy.ForceCompact,
                 "manual_compact" => CompactionStrategy.ManualCompact,
-                "middle_cut_on_retry_skipped" => CompactionStrategy.MiddleCutOnRetrySkipped,
                 _ => CompactionStrategy.ConversationCompact,
             };
         }

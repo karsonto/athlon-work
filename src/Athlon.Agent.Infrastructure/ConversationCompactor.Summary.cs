@@ -12,6 +12,50 @@ public sealed partial class ConversationCompactor
         return string.IsNullOrWhiteSpace(note) ? null : SessionHandoffNote.CreateMessage(note);
     }
 
+    /// <summary>
+    /// Persists which messages the checkpoint replaced. Best effort: the store is an audit side
+    /// channel, so a failure here must not turn a committed checkpoint into a failed turn.
+    /// </summary>
+    private async Task RecordSurfaceAsync(
+        string sessionId,
+        ChatMessage summaryMessage,
+        IReadOnlyList<ChatMessage> shadowed,
+        IReadOnlyList<ChatMessage> retained,
+        int tokensBefore,
+        int tokensAfter,
+        CompactionExecutionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (_surfaceStore is null || shadowed.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await _surfaceStore.AppendAsync(
+                sessionId,
+                new CompactionSurfaceRecord(
+                    CompactionId: IdGen.NewId(),
+                    SummaryMessageId: summaryMessage.Id,
+                    ShadowedMessageIds: shadowed.Select(message => message.Id).ToList(),
+                    RetainedMessageIds: retained.Select(message => message.Id).ToList(),
+                    TokensBefore: tokensBefore,
+                    TokensAfter: tokensAfter,
+                    RecordedAt: DateTimeOffset.UtcNow,
+                    Trigger: request.Force ? "force" : "pressure",
+                    Strategy: request.Strategy.ToString()),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                "Failed to record compaction surface for session {SessionId}: {Message}",
+                sessionId,
+                ex.Message);
+        }
+    }
+
     private static int EstimateCompactedTokens(
         ChatMessage summaryMessage,
         IReadOnlyList<ChatMessage> retainedTail,

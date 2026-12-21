@@ -231,6 +231,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISessionStorageRepository, SessionStorageFileRepository>();
         services.AddSingleton<IConversationDisplayRepository, ConversationDisplayFileRepository>();
         services.AddSingleton<ISessionArtifactRepository, SessionArtifactFileRepository>();
+        services.AddSingleton<CompactionSurfaceFileStore>();
+        services.AddSingleton<ICompactionSurfaceStore>(sp => sp.GetRequiredService<CompactionSurfaceFileStore>());
         services.AddSingleton<IAppSettingsRepository, AppSettingsFileRepository>();
         services.AddSingleton<IAttemptEventRecorder>(sp =>
             new Storage.Repositories.AttemptEventRecorder(
@@ -342,6 +344,10 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IAgentRunContextAccessor>(),
             sp.GetService<Athlon.Agent.Infrastructure.ComputerUse.CuaHelperClient>()));
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.ComputerUse.CuaApiReferenceTool>();
+        services.AddSingleton<IAgentTool>(sp => new Athlon.Agent.Infrastructure.ComputerUse.CuaResetTool(
+            sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.IComputerUseAutomationHost>(),
+            sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.CuaHandleStore>(),
+            sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.ComputerUse.ComputerUseToolsPromptContributor>();
         services.AddSingleton<Lazy<ChildAgentToolRouter>>(static sp => new Lazy<ChildAgentToolRouter>(() =>
             new ChildAgentToolRouter(

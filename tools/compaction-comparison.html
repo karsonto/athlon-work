@@ -300,10 +300,10 @@
         <div class="timeline">
           <h3>策略时间线</h3>
           <div class="steps" id="static-steps">
-            <div class="step" data-step="0"><span class="dot"></span><span>累积对话：未达 <code>TriggerTokens=80k</code> 或 <code>TriggerMessages=50</code></span></div>
-            <div class="step" data-step="1"><span class="dot"></span><span>达到静态阈值 → 触发 LLM 对话摘要（无前置截断/归档层级）</span></div>
+            <div class="step" data-step="0"><span class="dot"></span><span>累积对话：未达测得的 <code>ThresholdUtilization</code>（窗口比例与压力预算取小）</span></div>
+            <div class="step" data-step="1"><span class="dot"></span><span>达到阈值 → 触发一次 CONTEXT CHECKPOINT（摘要必须小于被替换区间，否则不提交）</span></div>
             <div class="step" data-step="2"><span class="dot"></span><span>前缀替换为摘要消息，仅保留尾部 <code>KeepMessages=20</code></span></div>
-            <div class="step" data-step="3"><span class="dot"></span><span>Token 计数回落，但保留量由固定条数决定，非预算比例</span></div>
+            <div class="step" data-step="3"><span class="dot"></span><span>重测利用率；仍超阈值则再压一次，最多 <code>CompactionRetryLimit</code> 次</span></div>
           </div>
         </div>
 
@@ -366,17 +366,17 @@
   </div>
 
   <p class="footer-note">
-    参数来源：<code>ContextCompactionSettings</code>（TriggerTokens 80k / KeepMessages 20 / CompactTriggerRatio 0.7）与
-    <code>DynamicCompactionSettings</code>（TargetUtilization 80% / TruncateLeadRatio 90% / PostCompactionUtilization 30%）。
+    参数来源：<code>ContextCompactionSettings</code>（ContextWindowTokens 131072 / KeepMessages 20 / CompactionRetryLimit 1）与
+    <code>DynamicCompactionSettings</code>（TargetUtilization 80% / HeadroomTokens 8192）。
+    触发阈值 = min(窗口 × TargetUtilization, 可用历史预算 − HeadroomTokens)，取两者较小值。
     打开方式：双击本文件或在浏览器地址栏拖入 <code>tools/compaction-comparison.html</code>。
   </p>
 
   <script>
     const CONFIG = {
-      staticTriggerTokens: 80000,
+      dynamicCompactAt: 0.80,
       staticKeepMessages: 20,
       dynamicTruncateAt: 0.72,
-      dynamicCompactAt: 0.80,
       dynamicPostCompact: 0.30,
       usableWindow: 256000 - 8192,
       historyBudget: 180000,
