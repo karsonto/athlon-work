@@ -50,6 +50,7 @@ export const SidebarMethods = {
   OpenUpdateDialog: "sidebar.openUpdateDialog",
   QueueRemove: "sidebar.queueRemove",
   QueueSave: "sidebar.queueSave",
+  RenameSession: "sidebar.renameSession",
   SsoLogout: "sidebar.ssoLogout",
   StopSession: "sidebar.stopSession",
   ToggleGroup: "sidebar.toggleGroup",

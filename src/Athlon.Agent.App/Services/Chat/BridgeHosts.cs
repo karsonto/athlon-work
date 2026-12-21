@@ -75,6 +75,7 @@ public interface ISidebarBridgeHost : INotifyPropertyChanged
     IAsyncRelayCommand<AgentRecordGroupViewModel?> NewSessionInWorkspaceCommand { get; }
     IRelayCommand<string> NavigateCommand { get; }
     IAsyncRelayCommand<SessionHistoryItemViewModel?> LoadSessionCommand { get; }
+    IAsyncRelayCommand<SessionHistoryItemViewModel?> RenameSessionCommand { get; }
     IAsyncRelayCommand<SessionHistoryItemViewModel?> DeleteSessionCommand { get; }
     IAsyncRelayCommand ToggleNavigationSidebarCommand { get; }
     IAsyncRelayCommand ToggleToolsNavExpandedCommand { get; }

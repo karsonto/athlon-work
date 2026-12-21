@@ -233,6 +233,7 @@
 }
 
 .nav-session-stop,
+.nav-session-rename-btn,
 .nav-session-delete {
   display: inline-flex;
   align-items: center;
@@ -248,9 +249,31 @@
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-.nav-session-stop:hover {
+.nav-session-stop:hover,
+.nav-session-rename-btn:hover {
   background: var(--c-hover-tint);
   color: var(--assistant-text, #f4f4f5);
+}
+
+/* Inline rename editor: takes the row's flex space where the title button was. */
+.nav-session-rename {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--c-focus-border, rgba(120, 170, 255, 0.75));
+  background: var(--c-input-bg, rgba(255, 255, 255, 0.06));
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+/* The editor replaces the title, so hide the hover actions while it is open. */
+.nav-session-row:has(.nav-session-rename) .nav-session-actions {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .nav-session-delete {

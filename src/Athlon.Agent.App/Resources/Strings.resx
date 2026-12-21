@@ -2310,6 +2310,15 @@
   <data name="Shell_DeleteFailedMessage" xml:space="preserve">
     <value>无法删除「{0}」：{1}</value>
   </data>
+  <data name="Shell_RenameSessionFailedMessage" xml:space="preserve">
+    <value>无法重命名「{0}」：{1}</value>
+  </data>
+  <data name="Shell_RenameSessionFailedStatus" xml:space="preserve">
+    <value>重命名失败：{0}</value>
+  </data>
+  <data name="Shell_RenameSessionFailedTitle" xml:space="preserve">
+    <value>重命名失败</value>
+  </data>
   <data name="Shell_DeleteFailedStatus" xml:space="preserve">
     <value>删除失败：{0}</value>
   </data>

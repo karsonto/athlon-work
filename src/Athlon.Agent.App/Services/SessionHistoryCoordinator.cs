@@ -17,6 +17,7 @@ public sealed class SessionHistoryCoordinator : IDisposable
     private string? _currentSessionId;
     private Func<string, bool>? _isSessionRunning;
     private Action<string>? _stopSession;
+    private Action<SessionHistoryItemViewModel>? _renameSession;
 
     public SessionHistoryCoordinator(IFileStorageService storage)
     {
@@ -41,11 +42,13 @@ public sealed class SessionHistoryCoordinator : IDisposable
     public async Task RefreshAsync(
         string currentSessionId,
         Func<string, bool> isSessionRunning,
-        Action<string>? stopSession)
+        Action<string>? stopSession,
+        Action<SessionHistoryItemViewModel>? renameSession = null)
     {
         _currentSessionId = currentSessionId;
         _isSessionRunning = isSessionRunning;
         _stopSession = stopSession;
+        _renameSession = renameSession;
 
         var entries = await _storage.ListSessionsAsync();
 
@@ -62,7 +65,8 @@ public sealed class SessionHistoryCoordinator : IDisposable
                          currentSessionId,
                          isSessionRunning,
                          stopSession,
-                         previouslyExpanded.Count > 0 ? previouslyExpanded : null))
+                         previouslyExpanded.Count > 0 ? previouslyExpanded : null,
+                         renameSession))
             {
                 if (group.Items.Count > 0)
                 {
@@ -123,7 +127,7 @@ public sealed class SessionHistoryCoordinator : IDisposable
             return;
         }
 
-        _ = RefreshAsync(_currentSessionId, _isSessionRunning, _stopSession);
+        _ = RefreshAsync(_currentSessionId, _isSessionRunning, _stopSession, _renameSession);
     }
 
     private static async Task DebouncedRefreshAsync(Func<Task> refreshAction, CancellationToken cancellationToken)

@@ -58,6 +58,7 @@ public static class WebBridgeMethods
         public const string OpenUpdateDialog = "sidebar.openUpdateDialog";
         public const string QueueRemove = "sidebar.queueRemove";
         public const string QueueSave = "sidebar.queueSave";
+        public const string RenameSession = "sidebar.renameSession";
         public const string SsoLogout = "sidebar.ssoLogout";
         public const string StopSession = "sidebar.stopSession";
         public const string ToggleGroup = "sidebar.toggleGroup";

@@ -155,6 +155,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "Shell_DeleteConversationTitle": ("删除对话", "Delete conversation"),
     "Shell_DeleteConversationMessage": ("确定删除对话「{0}」吗？此操作无法撤销。", 'Delete conversation "{0}"? This cannot be undone.'),
     "Shell_DeleteConversationDone": ("对话已删除。", "Conversation deleted."),
+    "Shell_RenameSessionFailedTitle": ("重命名失败", "Rename failed"),
+    "Shell_RenameSessionFailedMessage": ("无法重命名「{0}」：{1}", 'Could not rename "{0}": {1}'),
     "Shell_CannotPreviewTitle": ("无法预览", "Cannot preview"),
     "Shell_CannotPreviewMessage": ("无法解析文件路径。请先配置工作区。", "Could not resolve the file path. Configure a workspace first."),
     "Shell_OpenFolderFailedTitle": ("打开失败", "Open failed"),
@@ -329,6 +331,7 @@ ENTRIES: dict[str, tuple[str, str]] = {
         "Turn on the knowledge base toggle in the composer for the agent to use retrieval in answers.",
     ),
     "Shell_DeleteFailedStatus": ("删除失败：{0}", "Delete failed: {0}"),
+    "Shell_RenameSessionFailedStatus": ("重命名失败：{0}", "Rename failed: {0}"),
     "Knowledge_ModuleNotSelected": ("未选择", "Not selected"),
     "Knowledge_SearchResultsHint": (
         "在左侧选择知识空间或文档后，输入问题可测试检索效果。",

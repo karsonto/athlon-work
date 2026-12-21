@@ -370,6 +370,70 @@ public partial class MainShellViewModel
         }
     }
 
+    /// <summary>
+    /// Persists a new sidebar title for <paramref name="item"/>. Only the <see cref="AgentSession.Title"/>
+    /// changes: the live in-memory session is updated too, otherwise the next
+    /// <c>PrepareSessionForSwitchAsync</c> flush would write the stale title back over the rename.
+    /// The row keeps its old title until the write succeeds, then the sidebar refreshes from disk.
+    /// </summary>
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
+    private async Task RenameSessionAsync(SessionHistoryItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var title = (item.RenameDraft ?? string.Empty).ReplaceLineEndings(" ").Trim();
+        if (title.Length == 0)
+        {
+            item.CancelRename();
+            return;
+        }
+
+        if (string.Equals(title, item.Title, StringComparison.Ordinal))
+        {
+            item.CancelRename();
+            return;
+        }
+
+        try
+        {
+            if (string.Equals(item.Id, _displayedSessionId, StringComparison.Ordinal))
+            {
+                // The displayed session holds the authoritative in-memory copy; retitle it directly.
+                _session = _session.WithTitle(title);
+                _runtime.UpdateSession(_session);
+                CurrentSessionTitle = _session.Title;
+                await _storage.SaveSessionAsync(_session).ConfigureAwait(true);
+            }
+            else
+            {
+                var stored = await _storage.LoadSessionAsync(item.Id).ConfigureAwait(true);
+                if (stored is null)
+                {
+                    item.CancelRename();
+                    ShowShellToast(_loc.Format("Shell_RenameSessionFailedStatus", item.Title), ShellToastKind.Error);
+                    return;
+                }
+
+                await _storage.SaveSessionAsync(stored.WithTitle(title)).ConfigureAwait(true);
+                _sessionNavigation.UpdateCachedSession(stored.WithTitle(title));
+            }
+        }
+        catch (Exception ex)
+        {
+            // Report rather than let this escape the AsyncRelayCommand and crash the dispatcher.
+            item.CancelRename();
+            _notifier.Warning("Shell_RenameSessionFailedTitle", "Shell_RenameSessionFailedMessage", item.Title, ex.Message);
+            ShowShellToast(_loc.Format("Shell_RenameSessionFailedStatus", ex.Message), ShellToastKind.Error);
+            return;
+        }
+
+        item.ApplyTitle(title);
+        RequestRefreshSessionHistory();
+    }
+
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task DeleteSessionAsync(SessionHistoryItemViewModel? item)
     {

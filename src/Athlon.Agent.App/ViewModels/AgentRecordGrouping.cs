@@ -13,7 +13,8 @@ public static class AgentRecordGrouping
         string activeSessionId,
         Func<string, bool> isRunning,
         Action<string>? stopSession,
-        IReadOnlySet<string>? previouslyExpandedKeys = null)
+        IReadOnlySet<string>? previouslyExpandedKeys = null,
+        Action<SessionHistoryItemViewModel>? renameSession = null)
     {
         var buckets = new Dictionary<string, (string Title, string? WorkspacePath, string? ActiveWorkspaceId, bool IsRemote, List<SessionHistoryItemViewModel> Items)>(
             StringComparer.OrdinalIgnoreCase);
@@ -24,7 +25,8 @@ public static class AgentRecordGrouping
                 entry,
                 entry.Id == activeSessionId,
                 isRunning(entry.Id),
-                stopSession);
+                stopSession,
+                renameSession);
 
             var isRemote = !string.IsNullOrWhiteSpace(entry.ActiveWorkspaceId);
             var key = ResolveRepositoryKey(entry.ActiveWorkspace, entry.ActiveWorkspaceId);

@@ -2301,6 +2301,15 @@ The system prompt will be rebuilt on the next message (workspace, tools, skills,
   <data name="Shell_DeleteFailedMessage" xml:space="preserve">
     <value>Could not delete "{0}": {1}</value>
   </data>
+  <data name="Shell_RenameSessionFailedMessage" xml:space="preserve">
+    <value>Could not rename "{0}": {1}</value>
+  </data>
+  <data name="Shell_RenameSessionFailedStatus" xml:space="preserve">
+    <value>Rename failed: {0}</value>
+  </data>
+  <data name="Shell_RenameSessionFailedTitle" xml:space="preserve">
+    <value>Rename failed</value>
+  </data>
   <data name="Shell_DeleteFailedStatus" xml:space="preserve">
     <value>Delete failed: {0}</value>
   </data>

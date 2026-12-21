@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   MoreHorizontal,
   PanelLeft,
+  Pencil,
   Plus,
   Send,
   Settings,
@@ -36,6 +37,8 @@ export function NavigationSidebar() {
   );
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
   const [queueDraft, setQueueDraft] = useState("");
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [sessionDraft, setSessionDraft] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const moreWrapRef = useRef<HTMLDivElement>(null);
 
@@ -74,6 +77,20 @@ export function NavigationSidebar() {
 
   const call = (method: string, params?: Record<string, unknown>) => {
     void ipcClient.invoke(method, params).catch(() => {});
+  };
+
+  const beginSessionRename = (sessionId: string, title: string) => {
+    setEditingSessionId(sessionId);
+    setSessionDraft(title);
+  };
+
+  const commitSessionRename = (sessionId: string, draft: string) => {
+    setEditingSessionId(null);
+    setSessionDraft("");
+    const title = draft.trim();
+    // Blank or unchanged drafts are a no-op: the host would reject an empty title anyway.
+    if (title.length === 0) return;
+    call("sidebar.renameSession", { sessionId, title });
   };
 
   const navigateAndClose = (target: string) => {
@@ -202,18 +219,43 @@ export function NavigationSidebar() {
                           item.isRunning ? " is-running" : ""
                         }`}
                       >
-                        <button
-                          type="button"
-                          className="nav-session-main"
-                          title={item.statusText || item.title}
-                          onClick={() => call("sidebar.loadSession", { sessionId: item.id })}
-                        >
-                          {item.isRunning ? (
-                            <ActivitySparkIcon className="nav-running-spark" title="Running" />
-                          ) : null}
-                          <span className="nav-session-title">{item.title}</span>
-                        </button>
-                        {item.metaText ? (
+                        {editingSessionId === item.id ? (
+                          <input
+                            type="text"
+                            className="nav-session-rename"
+                            autoFocus
+                            value={sessionDraft}
+                            aria-label={`Rename ${item.title}`}
+                            onChange={(e) => setSessionDraft(e.target.value)}
+                            onBlur={() => {
+                              commitSessionRename(item.id, sessionDraft);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                commitSessionRename(item.id, sessionDraft);
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                setEditingSessionId(null);
+                                setSessionDraft("");
+                              }
+                            }}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="nav-session-main"
+                            title={item.statusText || item.title}
+                            onClick={() => call("sidebar.loadSession", { sessionId: item.id })}
+                            onDoubleClick={() => beginSessionRename(item.id, item.title)}
+                          >
+                            {item.isRunning ? (
+                              <ActivitySparkIcon className="nav-running-spark" title="Running" />
+                            ) : null}
+                            <span className="nav-session-title">{item.title}</span>
+                          </button>
+                        )}
+                        {item.metaText && editingSessionId !== item.id ? (
                           <span className="nav-session-time" aria-hidden={item.isRunning}>
                             {item.metaText}
                           </span>
@@ -230,6 +272,15 @@ export function NavigationSidebar() {
                               <Square size={10} fill="currentColor" />
                             </button>
                           ) : null}
+                          <button
+                            type="button"
+                            className="nav-session-rename-btn"
+                            title="Rename"
+                            aria-label={`Rename ${item.title}`}
+                            onClick={() => beginSessionRename(item.id, item.title)}
+                          >
+                            <Pencil size={11} />
+                          </button>
                           <button
                             type="button"
                             className="nav-session-delete"

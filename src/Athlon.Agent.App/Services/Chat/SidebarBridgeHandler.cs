@@ -153,6 +153,28 @@ public sealed class SidebarBridgeHandler : IDisposable
             return new { ok = true };
         });
 
+        bridge.Register(WebBridgeMethods.Sidebar.RenameSession, async parameters =>
+        {
+            var sessionId = GetString(parameters, "sessionId");
+            var title = GetString(parameters, "title");
+            var item = FindSessionItem(sessionId);
+            if (item is null || string.IsNullOrWhiteSpace(title))
+            {
+                item?.CancelRename();
+                SchedulePushState();
+                return new { ok = false };
+            }
+
+            item.RenameDraft = title;
+            if (_shell.RenameSessionCommand.CanExecute(item))
+            {
+                await _shell.RenameSessionCommand.ExecuteAsync(item).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
         bridge.RegisterSync(WebBridgeMethods.Sidebar.ToggleToolsNav, _ =>
         {
             if (_shell.ToggleToolsNavExpandedCommand.CanExecute(null))
