@@ -80,6 +80,9 @@ public static class ModelMessagesForApiBuilder
             compaction.MaxToolScreenshotsInModelContext,
             stripUiTrees,
             compaction.RequestHistoryHygiene.HistoryUiTreeRetention);
+        // Screenshots are user messages and end the tool block; repair any orphan tool rows that
+        // survived history reshape so the provider does not 400 on unpaired role=tool.
+        withMedia = ModelMessageBuilder.EnsureToolResultsFollowToolCalls(withMedia);
         result = new RequestHistoryHygiene.ApplyResult(withMedia, result.EstimatedSavingsTokens);
 
         if (string.IsNullOrWhiteSpace(tokenBudgetNotice) && string.IsNullOrWhiteSpace(completionNudge))

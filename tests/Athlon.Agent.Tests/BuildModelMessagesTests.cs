@@ -101,6 +101,70 @@ public sealed class BuildModelMessagesTests
     }
 
     [Fact]
+    public void BuildModelMessages_OrphanToolWithCallId_EmitsAsUserNotToolRole()
+    {
+        var call = new AgentToolCall("call_orphan", "file_list", new Dictionary<string, string>());
+        var history = new[]
+        {
+            ChatMessage.Create(MessageRole.User, "hello"),
+            ChatMessage.Create(
+                MessageRole.Tool,
+                AgentRuntime.FormatToolResult(call, ToolResult.Success("ok", "a.txt")))
+        };
+
+        var messages = AgentRuntime.BuildModelMessages("system", history);
+
+        Assert.Equal("user", messages[^1].Role);
+        Assert.Null(messages[^1].ToolCallId);
+        Assert.DoesNotContain(messages, m => string.Equals(m.Role, "tool", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BuildModelMessages_SystemBetweenAssistantAndTool_OrphanResultBecomesUser()
+    {
+        var call = new AgentToolCall("call_gap", "file_list", new Dictionary<string, string>());
+        var history = new[]
+        {
+            ChatMessage.Create(MessageRole.User, "list"),
+            ChatMessage.Create(MessageRole.Assistant, string.Empty, toolCalls: [call]),
+            ChatMessage.Create(MessageRole.System, "（生成已停止）"),
+            ChatMessage.Create(
+                MessageRole.Tool,
+                AgentRuntime.FormatToolResult(call, ToolResult.Success("ok", "a.txt")))
+        };
+
+        var messages = AgentRuntime.BuildModelMessages("system", history);
+        var repaired = ModelMessageBuilder.EnsureToolResultsFollowToolCalls(messages);
+
+        // Real tool body must not stay as role=tool after the system gap broke the block.
+        Assert.DoesNotContain(
+            repaired,
+            m => string.Equals(m.Role, "tool", StringComparison.Ordinal)
+                 && (m.Content?.ToString()?.Contains("a.txt", StringComparison.Ordinal) ?? false));
+        Assert.Contains(
+            repaired,
+            m => string.Equals(m.Role, "user", StringComparison.Ordinal)
+                 && (m.Content?.ToString()?.Contains("a.txt", StringComparison.Ordinal) ?? false));
+    }
+
+    [Fact]
+    public void EnsureToolResultsFollowToolCalls_RewritesOrphanToolRole()
+    {
+        var messages = new List<AgentModelMessage>
+        {
+            new("system", "sys"),
+            new("user", "hi"),
+            new("tool", "orphan body", ToolCallId: "call_x")
+        };
+
+        var fixedMessages = ModelMessageBuilder.EnsureToolResultsFollowToolCalls(messages);
+
+        Assert.Equal("user", fixedMessages[^1].Role);
+        Assert.Null(fixedMessages[^1].ToolCallId);
+        Assert.Contains("[Tool output]", fixedMessages[^1].Content.ToString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BuildModelMessages_MultipleToolCalls_EachGetsToolMessage()
     {
         var callA = "call_a";

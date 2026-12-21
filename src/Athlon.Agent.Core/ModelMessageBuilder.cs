@@ -70,24 +70,24 @@ internal static class ModelMessageBuilder
                 return AppendAssistantModelMessages(messages, history, index, includeReasoningInModelContext, stripUiTrees);
             case MessageRole.Tool:
             {
+                // Reaching this branch means AppendAssistantModelMessages did not consume the row:
+                // the preceding assistant lacked tool_calls, or a non-tool/compaction message broke
+                // the contiguous tool block. Providers reject role=tool without a preceding
+                // tool_calls assistant, so always fall back to a user-shaped payload (with or without
+                // ToolCallId in the body).
                 if (IsRunningToolResult(message.Content))
                 {
                     return index;
                 }
 
-                var toolCallId = ExtractToolCallId(message.Content);
-                if (toolCallId is not null)
+                messages.Add(new AgentModelMessage(
+                    "user",
+                    HistoryToolBody(FormatToolResultAsUserContent(message.Content), stripUiTrees)));
+                if (message.ImageAttachments is { Count: > 0 } toolImages)
                 {
-                    messages.Add(new AgentModelMessage("tool", HistoryToolBody(message.Content, stripUiTrees), toolCallId));
-                    if (message.ImageAttachments is { Count: > 0 } toolImages)
-                    {
-                        AppendToolImageMessage(messages, toolImages);
-                    }
+                    AppendToolImageMessage(messages, toolImages);
                 }
-                else
-                {
-                    messages.Add(new AgentModelMessage("user", HistoryToolBody(FormatToolResultAsUserContent(message.Content), stripUiTrees)));
-                }
+
                 return index;
             }
             case MessageRole.Summary:
@@ -423,6 +423,75 @@ internal static class ModelMessageBuilder
     /// </summary>
     public static void RemoveInlineToolScreenshots(List<AgentModelMessage> messages) =>
         messages.RemoveAll(IsInlineToolScreenshot);
+
+    /// <summary>
+    /// Converts any <c>role=tool</c> that is not answering an open <c>tool_calls</c> id into a
+    /// user message. Last line of defence for providers that 400 on orphaned tool rows after
+    /// history reshape (compaction, cancel reconcile, interrupted tool blocks).
+    /// </summary>
+    public static List<AgentModelMessage> EnsureToolResultsFollowToolCalls(
+        IReadOnlyList<AgentModelMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Count == 0)
+        {
+            return messages as List<AgentModelMessage> ?? messages.ToList();
+        }
+
+        var openCallIds = new HashSet<string>(StringComparer.Ordinal);
+        var output = new List<AgentModelMessage>(messages.Count);
+        var changed = false;
+
+        foreach (var message in messages)
+        {
+            if (string.Equals(message.Role, "assistant", StringComparison.Ordinal))
+            {
+                openCallIds.Clear();
+                if (message.ToolCalls is { Count: > 0 } calls)
+                {
+                    foreach (var call in calls)
+                    {
+                        if (!string.IsNullOrWhiteSpace(call.Id))
+                        {
+                            openCallIds.Add(call.Id);
+                        }
+                    }
+                }
+
+                output.Add(message);
+                continue;
+            }
+
+            if (string.Equals(message.Role, "tool", StringComparison.Ordinal))
+            {
+                if (!string.IsNullOrWhiteSpace(message.ToolCallId)
+                    && openCallIds.Remove(message.ToolCallId!))
+                {
+                    output.Add(message);
+                    continue;
+                }
+
+                changed = true;
+                var body = message.Content?.ToString() ?? string.Empty;
+                output.Add(new AgentModelMessage(
+                    "user",
+                    body.StartsWith("[Tool output]", StringComparison.Ordinal)
+                        ? body
+                        : FormatToolResultAsUserContent(body)));
+                continue;
+            }
+
+            // A non-tool message ends the contiguous tool block; leftover ids cannot be answered later.
+            if (openCallIds.Count > 0)
+            {
+                openCallIds.Clear();
+            }
+
+            output.Add(message);
+        }
+
+        return changed ? output : messages as List<AgentModelMessage> ?? messages.ToList();
+    }
 
     private static bool IsInlineToolScreenshot(AgentModelMessage message)
     {
