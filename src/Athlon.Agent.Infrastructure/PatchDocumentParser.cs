@@ -70,11 +70,14 @@ internal static class PatchDocumentParser
             var trimmed = rawLine.Trim();
             if (trimmed.Length == 0)
             {
-                if (rawLine.Length > 0 && current is not null)
-                {
-                    current.Lines.Add(new UnifiedDiffLine(UnifiedDiffLineKind.Context, string.Empty));
-                }
-
+                // A blank line inside a hunk is context, whether or not it carries a leading space.
+                // It used to be dropped when it was completely empty (rawLine.Length == 0), which
+                // silently removed a line from the expected block: the patch then looked for a run
+                // of lines that no longer existed in that shape and failed with "expected lines not
+                // found" for a hunk the caller had written correctly. Dropping a line is never the
+                // safer reading — the only case where a blank line is *not* a patch line is before
+                // the first file section, and there is no chunk to extend yet either way.
+                current?.Lines.Add(new UnifiedDiffLine(UnifiedDiffLineKind.Context, string.Empty));
                 continue;
             }
 
@@ -136,7 +139,12 @@ internal static class PatchDocumentParser
 
             if (trimmed.StartsWith("@@", StringComparison.Ordinal))
             {
-                var anchor = ReadAnchor(trimmed);
+                // A standard unified-diff hunk header ("@@ -12,7 +12,9 @@") is a line range, not a
+                // text anchor. Reading it as one made the applier search the file for the literal
+                // string "-12,7 +12,9", which never exists, so every hunk written in the diff format
+                // failed with "Failed to find context". It still has to start a new chunk; it just
+                // must not contribute an anchor.
+                var anchor = IsLineRangeHeader(trimmed) ? null : ReadAnchor(trimmed);
                 // "@@ class Foo" followed directly by "@@ def bar" narrows the search: bar inside Foo.
                 if (current is not { Lines.Count: 0, EndOfFile: false })
                 {
@@ -354,6 +362,32 @@ internal static class PatchDocumentParser
 
         var rest = trimmed[2..].TrimStart();
         return rest.Length == 0 ? null : rest;
+    }
+
+    /// <summary>
+    /// True for a unified-diff hunk header, whose body starts with a line range such as
+    /// <c>-12,7 +12,9 @@</c> or <c>-1 +1 @@</c>. Those numbers describe where the hunk sits in the old
+    /// and new file; they name no text, so treating them as an anchor sends the applier looking for
+    /// a line that reads "-12,7 +12,9" and fails every time.
+    /// </summary>
+    private static bool IsLineRangeHeader(string trimmed)
+    {
+        var rest = trimmed[2..].TrimStart();
+        if (rest.Length < 2 || rest[0] != '-')
+        {
+            return false;
+        }
+
+        // Require at least one digit after the '-': "@@ - not a range" stays a text anchor.
+        var index = 1;
+        var digits = 0;
+        while (index < rest.Length && char.IsAsciiDigit(rest[index]))
+        {
+            index++;
+            digits++;
+        }
+
+        return digits > 0;
     }
 
     private static string NormalizePath(string path) =>

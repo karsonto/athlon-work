@@ -152,7 +152,7 @@ internal static class PatchApplier
                     continue;
                 }
 
-                return PatchApplyResult.Fail(FormatMissing(chunk.OldLines));
+                return PatchApplyResult.Fail(FormatMismatch(fileLines, chunk, start));
             }
 
             var inserted = kind == PatchLineMatcher.LineMatch.Exact
@@ -333,6 +333,155 @@ internal static class PatchApplier
 
     private static string FormatMissing(IReadOnlyList<string> lines)
     {
+        return "Failed to find expected lines:\n" + FormatLines(lines);
+    }
+
+    /// <summary>
+    /// Builds the mismatch report for a chunk that matched nowhere.
+    ///
+    /// The old message only echoed the lines the patch expected, which told the caller nothing about
+    /// *why* they were not there — the file was already read, the model had a picture of it, and it
+    /// still could not see the difference. Most mismatches are one reworded comment, an indentation
+    /// that is tabs here and spaces there, or a line the model remembered but the file no longer has,
+    /// and none of those are visible from the expected side alone. Finding the closest place in the
+    /// file and printing both sides turns "it failed" into "line 42 says X, you expected Y".
+    /// </summary>
+    private static string FormatMismatch(IReadOnlyList<string> fileLines, PatchChunk chunk, int start)
+    {
+        var expected = chunk.OldLines;
+        var report = new System.Text.StringBuilder();
+        report.Append("Failed to find expected lines:\n").Append(FormatLines(expected));
+
+        if (fileLines.Count == 0)
+        {
+            report.Append("\n\nThe file is empty.");
+            return report.ToString();
+        }
+
+        if (expected.Count == 0)
+        {
+            return report.ToString();
+        }
+
+        var best = FindClosestBlock(fileLines, expected, Math.Clamp(start, 0, Math.Max(0, fileLines.Count - 1)));
+        if (best is not { } hit)
+        {
+            report.Append("\n\nNo part of the file resembles these lines.");
+            return report.ToString();
+        }
+
+        var (at, score) = hit;
+        if (score == 0)
+        {
+            report.Append("\n\nNo part of the file resembles these lines.");
+            return report.ToString();
+        }
+
+        report.Append($"\n\nClosest match is around line {at + 1} ({score}/{expected.Count} lines equal after whitespace normalization).");
+
+        // Show the first divergence first: that is the line the caller has to reconcile, and burying
+        // it under a full block diff makes the report long enough to be skipped.
+        var firstDifference = -1;
+        for (var j = 0; j < expected.Count && at + j < fileLines.Count; j++)
+        {
+            if (!PatchLineMatcher.LineEqualsNormalized(fileLines[at + j], expected[j]))
+            {
+                firstDifference = j;
+                break;
+            }
+        }
+
+        if (firstDifference >= 0)
+        {
+            report.Append($"\nFirst difference at expected line {firstDifference + 1}:");
+            report.Append("\n  patch expects: ").Append(Describe(expected[firstDifference]));
+            report.Append("\n  file has:      ").Append(
+                at + firstDifference < fileLines.Count
+                    ? Describe(fileLines[at + firstDifference])
+                    : "<end of file>");
+        }
+
+        report.Append("\n\nFile at that place:");
+        var from = Math.Max(0, at - 2);
+        var to = Math.Min(fileLines.Count, at + expected.Count + 2);
+        for (var i = from; i < to; i++)
+        {
+            report.Append('\n').Append(i + 1).Append(": ").Append(Describe(fileLines[i]));
+        }
+
+        return report.ToString();
+    }
+
+    /// <summary>
+    /// Index of the file lines that share the most lines with <paramref name="expected"/>, compared
+    /// after whitespace and typographic normalization. Windowed rather than exact: the point is to
+    /// locate the place the caller meant even when it has drifted by a line or a space.
+    /// </summary>
+    private static (int Index, int Score)? FindClosestBlock(
+        IReadOnlyList<string> fileLines,
+        IReadOnlyList<string> expected,
+        int start)
+    {
+        var bestIndex = -1;
+        var bestScore = 0;
+        for (var i = 0; i < fileLines.Count; i++)
+        {
+            var score = 0;
+            for (var j = 0; j < expected.Count && i + j < fileLines.Count; j++)
+            {
+                if (PatchLineMatcher.LineEqualsNormalized(fileLines[i + j], expected[j]))
+                {
+                    score++;
+                }
+            }
+
+            // Ties prefer the block nearest the region the chunk was searching, so a repeated block
+            // (a common closing brace, say) does not drag the report to the top of the file.
+            if (score > bestScore
+                || (score == bestScore && score > 0 && bestIndex >= 0
+                    && Math.Abs(i - start) < Math.Abs(bestIndex - start)))
+            {
+                bestScore = score;
+                bestIndex = i;
+            }
+        }
+
+        return bestIndex < 0 ? null : (bestIndex, bestScore);
+    }
+
+    /// <summary>
+    /// Renders a line so that whitespace differences are visible: trailing spaces and tabs are the
+    /// single most common cause of an "invisible" mismatch, and they are unreadable when printed raw.
+    /// </summary>
+    private static string Describe(string line)
+    {
+        if (line.Length == 0)
+        {
+            return "<empty line>";
+        }
+
+        var trimmed = line.Length > 200 ? line[..200] + "…" : line;
+        var builder = new System.Text.StringBuilder(trimmed.Length + 8);
+        foreach (var c in trimmed)
+        {
+            builder.Append(c switch
+            {
+                '\t' => "\\t",
+                '\r' => "\\r",
+                _ => c.ToString()
+            });
+        }
+
+        if (line.Length != line.TrimEnd().Length)
+        {
+            builder.Append(" [has trailing whitespace]");
+        }
+
+        return builder.ToString();
+    }
+
+    private static string FormatLines(IReadOnlyList<string> lines)
+    {
         var shown = lines.Take(12).Select(line => line.Length > 200 ? line[..200] : line);
         var text = string.Join('\n', shown);
         if (lines.Count > 12)
@@ -340,7 +489,7 @@ internal static class PatchApplier
             text += "\n...";
         }
 
-        return "Failed to find expected lines:\n" + text;
+        return text;
     }
 
     private static List<string> Split(string normalized)

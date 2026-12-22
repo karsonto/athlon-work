@@ -659,6 +659,112 @@ public sealed class ApplyPatchToolTests
         Assert.Contains("empty", error!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task InvokeAsync_ReportsClosestFileLocation_WhenContextIsMissing()
+    {
+        var env = await CreateEnvironmentAsync();
+        var path = Path.Combine(env.WorkspaceRoot, "sample.txt");
+        await File.WriteAllTextAsync(path, "alpha\nbeta\ngamma\ndelta\n");
+        var patch = """
+            *** Begin Patch
+            *** Update File: sample.txt
+             beta
+            -BETA
+            +bravo
+             gamma
+            *** End Patch
+            """;
+
+        try
+        {
+            var result = await env.Tool.InvokeAsync(new ToolInvocation("apply_patch", new Dictionary<string, string>
+            {
+                ["patch"] = patch
+            }));
+
+            Assert.False(result.Succeeded);
+
+            // Echoing only the expected lines left the caller unable to see why they did not match.
+            // The report has to name the place in the file and show what the file actually says.
+            Assert.Contains("Closest match is around line", result.Error, StringComparison.Ordinal);
+            Assert.Contains("patch expects: BETA", result.Error, StringComparison.Ordinal);
+            Assert.Contains("file has:      beta", result.Error, StringComparison.Ordinal);
+            Assert.Equal("alpha\nbeta\ngamma\ndelta\n", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            env.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_TreatsBareBlankLineInHunkAsContext()
+    {
+        var env = await CreateEnvironmentAsync();
+        var path = Path.Combine(env.WorkspaceRoot, "sample.txt");
+        await File.WriteAllTextAsync(path, "alpha\n\nbeta\n");
+
+        // The blank context line carries no leading space. It used to be dropped while parsing, so
+        // the applier searched for a two-line block that the file no longer had in that shape.
+        var patch = "*** Begin Patch\n"
+            + "*** Update File: sample.txt\n"
+            + " alpha\n"
+            + "\n"
+            + "-beta\n"
+            + "+BETA\n"
+            + "*** End Patch\n";
+
+        try
+        {
+            var result = await env.Tool.InvokeAsync(new ToolInvocation("apply_patch", new Dictionary<string, string>
+            {
+                ["patch"] = patch
+            }));
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal("alpha\n\nBETA\n", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            env.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_TreatsLineRangeHunkHeaderAsPositionNotAnchor()
+    {
+        var env = await CreateEnvironmentAsync();
+        var path = Path.Combine(env.WorkspaceRoot, "sample.txt");
+        await File.WriteAllTextAsync(path, "alpha\nbeta\ngamma\n");
+
+        // A standard unified hunk header names a line range. Read as a text anchor it made the
+        // applier search for the literal "-2,1 +2,1", which no file contains.
+        var patch = """
+            --- a/sample.txt
+            +++ b/sample.txt
+            @@ -2,1 +2,1 @@
+             beta
+            -gamma
+            +GAMMA
+            """;
+
+        try
+        {
+            var result = await env.Tool.InvokeAsync(new ToolInvocation("apply_patch", new Dictionary<string, string>
+            {
+                ["patch"] = patch
+            }));
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.DoesNotContain("Failed to find context", result.Error ?? string.Empty, StringComparison.Ordinal);
+            Assert.Equal("alpha\nbeta\nGAMMA\n", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            env.Dispose();
+        }
+    }
+
     private static async Task<TestEnvironment> CreateEnvironmentAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), $"athlon-patch-{Guid.NewGuid():N}");
