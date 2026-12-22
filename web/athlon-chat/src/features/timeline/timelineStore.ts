@@ -13,7 +13,6 @@ import {
   TtsPlaybackState,
   TurnActivityEntry,
   UserEntry,
-  resolveEventHtml,
   resolveEventMarkdown,
 } from "../../protocol/types";
 
@@ -34,6 +33,11 @@ const BLOCK_OFFSET = 2_000;
 
 type Listener = () => void;
 
+/** Rewrites an entry's `seq` without widening the discriminated `TimelineEntry` union. */
+function withSeq(entry: TimelineEntry, seq: number): TimelineEntry {
+  return { ...entry, seq } as TimelineEntry;
+}
+
 class TimelineStore {
   private entriesMap = new Map<string, TimelineEntry>();
   private snapshots = new Map<string, SessionSnapshot>();
@@ -49,6 +53,12 @@ class TimelineStore {
   private currentSessionId: string | null = null;
   private renderedRevision: string | null = null;
   private currentScrollTop = 0;
+  /**
+   * True while older history is being merged in. Those events are already numbered by the host,
+   * so they must not advance the live turn counters (a hydrated page would otherwise inflate
+   * `liveTurn` by one per historical user message and skew every later fallback band).
+   */
+  private applyingHistory = false;
 
   private state: TimelineState = {
     entries: [],
@@ -301,8 +311,16 @@ class TimelineStore {
       }
       case "prepend": {
         this.beginBatch();
-        for (const ev of command.events || []) {
-          this.handleEvent(ev);
+        // Move the rows already on screen out of the way first: the older page is numbered from
+        // band 0, so the page's band count is exactly how far everything else has to rise.
+        this.shiftTurnBands(command.turnShift);
+        this.applyingHistory = true;
+        try {
+          for (const ev of command.events || []) {
+            this.handleEvent(ev);
+          }
+        } finally {
+          this.applyingHistory = false;
         }
         if (typeof command.hasOlderMessages === "boolean") {
           this.state = {
@@ -378,8 +396,12 @@ class TimelineStore {
         break;
 
       case "USER_MESSAGE": {
-        this.liveTurn++;
-        this.liveContentOrdinal = 0;
+        // Hydrated history is not a live turn: counting it would push every later live fallback
+        // band far past the rows on screen.
+        if (!this.applyingHistory) {
+          this.liveTurn++;
+          this.liveContentOrdinal = 0;
+        }
         const messageId = event.messageId || `user-${this.liveTurn}`;
         const key = `msg:${messageId}`;
         // Replay assigns User(0), User(2), … — even segment indices. liveTurn is 1-based.
@@ -430,14 +452,12 @@ class TimelineStore {
         const existing = this.entriesMap.get(key);
         const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
         const markdown = resolveEventMarkdown(event) || (existing?.kind === "assistant" ? existing.markdown : "");
-        const html = resolveEventHtml(event);
         const entry: AssistantEntry = {
           kind: "assistant",
           key,
           seq,
           messageId,
           markdown,
-          html: html || undefined,
           streaming: event.streaming === true,
           responseDurationMs: event.streaming ? null : event.responseDurationMs ?? null,
         };
@@ -562,7 +582,6 @@ class TimelineStore {
           args: existing?.kind === "toolCall" ? existing.args : "",
           output: existing?.kind === "toolCall" ? existing.output : "",
           resultMarkdown: existing?.kind === "toolCall" ? existing.resultMarkdown : "",
-          resultHtml: existing?.kind === "toolCall" ? existing.resultHtml : "",
           images: existing?.kind === "toolCall" ? existing.images : [],
           status: "running",
           awaitingApproval: false,
@@ -613,7 +632,6 @@ class TimelineStore {
             ...existing,
             status,
             resultMarkdown: resolveEventMarkdown(event) || existing.resultMarkdown,
-            resultHtml: resolveEventHtml(event) || existing.resultHtml,
             images: event.images || existing.images,
           });
           this.markDirty(true);
@@ -639,7 +657,6 @@ class TimelineStore {
                 args: event.arguments || "",
                 output: "",
                 resultMarkdown: "",
-                resultHtml: "",
                 images: [],
                 status: "running",
                 awaitingApproval: true,
@@ -836,7 +853,31 @@ class TimelineStore {
   }
 
   private sortedEntries(): TimelineEntry[] {
-    return Array.from(this.entriesMap.values()).sort((a, b) => a.seq - b.seq);
+    // `seq` is unique by construction; the key tie-break exists so a regression can never turn a
+    // tie into a silent dependency on Map insertion order (Array.sort is stable, which is how the
+    // prepend bug rendered older rows below the newer ones that already owned the same seq).
+    return Array.from(this.entriesMap.values()).sort(
+      (a, b) => a.seq - b.seq || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    );
+  }
+
+  /**
+   * Lifts every rendered entry by `turns` turn bands.
+   *
+   * A prepend page is projected from band 0 because it is its own window, so the rows already on
+   * screen have to move out of the way. Doing it here keeps a single strictly rising sequence that
+   * matches a full replay of the widened window — the host numbers its live seqs over the whole
+   * displayed list, so without the shift those two numberings disagreed.
+   */
+  private shiftTurnBands(turns: number | undefined) {
+    const bands =
+      typeof turns === "number" && Number.isFinite(turns) ? Math.max(0, Math.trunc(turns)) : 0;
+    if (bands === 0) return;
+    const delta = bands * TURN_BAND;
+    for (const entry of this.entriesMap.values()) {
+      this.entriesMap.set(entry.key, withSeq(entry, entry.seq + delta));
+    }
+    if (this.maxSeq > 0) this.maxSeq += delta;
   }
 
   private markDirty(shouldScroll: boolean) {

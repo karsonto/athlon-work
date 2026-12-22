@@ -201,14 +201,14 @@ internal static partial class ChatEventSerializer
         long? seq = null,
         IReadOnlyList<ImageAttachment>? browserScreenshots = null)
     {
-        var markdown = message.Content ?? string.Empty;
-        var rendered = BrowserScreenshotMarkdown.Rewrite(markdown, browserScreenshots);
+        // The page renders `markdown` only, so the screenshot citation rewrite has to land there;
+        // the old `html` field was serialized on every replay batch and never read.
+        var markdown = BrowserScreenshotMarkdown.Rewrite(message.Content ?? string.Empty, browserScreenshots);
         return SerializeAgui("STATIC_ASSISTANT_HTML", new
         {
             seq,
             messageId = message.MessageId,
             markdown,
-            html = MarkdownHtmlRenderer.ToHtmlFragment(rendered),
             createIfMissing = true,
             streaming,
             responseDurationMs = streaming ? null : responseDurationMs
@@ -274,7 +274,6 @@ internal static partial class ChatEventSerializer
             summary = message.ToolSummary,
             status = SerializeToolStatus(message.ToolCallStatus, message.ToolApprovalState),
             markdown = detail,
-            html = RenderToolResultHtml(message, detail),
             images
         });
     }
@@ -306,7 +305,6 @@ internal static partial class ChatEventSerializer
             title = run.Title,
             overview = run.Overview,
             markdown = run.PlanMarkdown,
-            html = MarkdownHtmlRenderer.ToHtmlFragment(run.PlanMarkdown),
             todos = run.Todos.Select(t => new { id = t.Id, content = t.Content }).ToList(),
             built = run.Phase == PlanPhase.Done
                 || string.Equals(run.Status, PlanRunStatuses.Approved, StringComparison.OrdinalIgnoreCase),
@@ -320,9 +318,4 @@ internal static partial class ChatEventSerializer
     /// </summary>
     public static string SerializePlanCleared(string runId) =>
         SerializeAgui("PLAN_CLEARED", new { runId });
-
-    private static string RenderToolResultHtml(ChatMessageViewModel message, string detail) =>
-        message.IsCompaction && message.IsToolRunning
-            ? MarkdownHtmlRenderer.ToPlainTextHtmlFragment(detail)
-            : MarkdownHtmlRenderer.ToHtmlFragment(detail);
 }

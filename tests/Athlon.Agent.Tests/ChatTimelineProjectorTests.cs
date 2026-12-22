@@ -44,8 +44,10 @@ public sealed class ChatTimelineProjectorTests
     }
 
     [Fact]
-    public void Replay_keeps_computer_use_tools_as_individual_cards()
+    public void Replay_folds_computer_use_tools_into_turn_activity()
     {
+        // cua / computer_* fold like every other activity tool — TurnActivityClassifier keeps only
+        // browser_screenshot as a card, so a Computer Use step must not add its own tool card.
         var user = new ChatMessageViewModel(ChatMessage.Create(MessageRole.User, "look"));
         var observe = CreateToolMessage("computer_observe", "cu-1", "Tool `computer_observe`\nSummary: frame");
         var assistant = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "clicked"));
@@ -55,8 +57,15 @@ public sealed class ChatTimelineProjectorTests
             showToolCalls: true,
             includeReset: false);
 
-        Assert.Equal(1, CountToolStarts(events));
-        Assert.DoesNotContain(events, json => json.Contains("\"TURN_ACTIVITY\"", StringComparison.Ordinal));
+        Assert.Equal(0, CountToolStarts(events));
+
+        var activity = Assert.Single(
+            events,
+            json => json.Contains("\"TURN_ACTIVITY\"", StringComparison.Ordinal));
+        using var doc = JsonDocument.Parse(activity);
+        var items = doc.RootElement.GetProperty("items").EnumerateArray().ToList();
+        Assert.Single(items);
+        Assert.Equal("cu-1", items[0].GetProperty("toolCallId").GetString());
     }
 
     [Fact]
@@ -72,10 +81,11 @@ public sealed class ChatTimelineProjectorTests
     {
         // The model replied between two tool calls; the projection must keep that interleaving so
         // live and replay agree on each bubble's seq. Previously tools were hoisted ahead of text.
+        // browser_screenshot is the one tool that still keeps its own card.
         var user = new ChatMessageViewModel(ChatMessage.Create(MessageRole.User, "go"));
-        var tool1 = CreateToolMessage("computer_observe", "cu-1", "Tool `computer_observe`\nSummary: frame 1");
+        var tool1 = CreateToolMessage("browser_screenshot", "shot-1", "Tool `browser_screenshot`\nSummary: frame 1");
         var assistant = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "next"));
-        var tool2 = CreateToolMessage("computer_observe", "cu-2", "Tool `computer_observe`\nSummary: frame 2");
+        var tool2 = CreateToolMessage("browser_screenshot", "shot-2", "Tool `browser_screenshot`\nSummary: frame 2");
 
         var segments = ChatTimelineProjector.BuildSegments(
             [user, tool1, assistant, tool2],
@@ -85,7 +95,7 @@ public sealed class ChatTimelineProjectorTests
             .Blocks
             .OfType<ChatTimelineProjector.ContentBlock>()
             .Select(block => block.Message);
-        Assert.Equal(["cu-1", "next", "cu-2"], content.Select(ResolveKey));
+        Assert.Equal(["shot-1", "next", "shot-2"], content.Select(ResolveKey));
     }
 
     [Fact]

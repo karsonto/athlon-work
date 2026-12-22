@@ -65,8 +65,6 @@ export interface AguiEvent {
   content?: string;
   markdown?: string;
   markdownB64?: string;
-  html?: string;
-  htmlB64?: string;
   delta?: string;
   createIfMissing?: boolean;
   streaming?: boolean;
@@ -115,6 +113,8 @@ export interface HostWebMessageCommand {
   command: string;
   events?: AguiEvent[];
   hasOlderMessages?: boolean;
+  /** Turn bands an incremental page occupies (prepend only). */
+  turnShift?: number;
   sessionId?: string;
   revision?: string;
   renderGeneration?: number;
@@ -146,7 +146,6 @@ export interface AssistantEntry {
   seq: number;
   messageId: string;
   markdown: string;
-  html?: string;
   streaming: boolean;
   responseDurationMs?: number | null;
 }
@@ -200,7 +199,6 @@ export interface ToolCallEntry {
   args: string;
   output: string;
   resultMarkdown: string;
-  resultHtml: string;
   images: ImageAttachmentItem[];
   status: "running" | "success" | "failed";
   awaitingApproval: boolean;
@@ -309,10 +307,4 @@ export function resolveEventMarkdown(event?: AguiEvent | null): string {
   if (event.content) return event.content;
   if (event.overview) return event.overview;
   return "";
-}
-
-export function resolveEventHtml(event?: AguiEvent | null): string {
-  if (!event) return "";
-  if (event.htmlB64) return decodeBase64Utf8(event.htmlB64);
-  return event.html || "";
 }

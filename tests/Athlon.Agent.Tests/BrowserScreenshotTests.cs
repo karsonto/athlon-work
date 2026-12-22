@@ -228,22 +228,23 @@ public sealed class BrowserScreenshotTests
             MessageRole.Assistant,
             // The traversal citation must not contain the decoy LocalPath "/etc/passwd".
             // "screenshot:../../etc/passwd" contains that substring, so the leak check below
-            // would fail even when the absolute path is never rewritten into the HTML.
+            // would fail even when the absolute path is never rewritten into the markdown.
             "![登录页](screenshot:browser-frame-abc.png)\n\n![missing](screenshot:browser-frame-missing.png)\n\n![other](screenshot:notes.png)\n\n![path](screenshot:../../etc/shadow)"));
 
         var json = ChatEventSerializer.SerializeStaticAssistantHtml(
             assistant,
             browserScreenshots: [known, decoy]);
         using var document = JsonDocument.Parse(json);
-        var html = document.RootElement.GetProperty("html").GetString() ?? string.Empty;
+        // The page renders `markdown`, so the rewrite has to be visible there.
+        var markdown = document.RootElement.GetProperty("markdown").GetString() ?? string.Empty;
 
-        Assert.Contains("data:image/png;base64,AQID", html, StringComparison.Ordinal);
-        Assert.Contains("screenshot:browser-frame-missing.png", html, StringComparison.Ordinal);
-        Assert.Contains("screenshot:notes.png", html, StringComparison.Ordinal);
-        Assert.Contains("screenshot:../../etc/shadow", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("DECOY", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("/tmp/secret.png", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("/etc/passwd", html, StringComparison.Ordinal);
+        Assert.Contains("data:image/png;base64,AQID", markdown, StringComparison.Ordinal);
+        Assert.Contains("screenshot:browser-frame-missing.png", markdown, StringComparison.Ordinal);
+        Assert.Contains("screenshot:notes.png", markdown, StringComparison.Ordinal);
+        Assert.Contains("screenshot:../../etc/shadow", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("DECOY", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("/tmp/secret.png", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("/etc/passwd", markdown, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -289,10 +290,10 @@ public sealed class BrowserScreenshotTests
 
             var json = ChatEventSerializer.SerializeStaticAssistantHtml(assistant, browserScreenshots: [frame]);
             using var document = JsonDocument.Parse(json);
-            var html = document.RootElement.GetProperty("html").GetString() ?? string.Empty;
+            var markdown = document.RootElement.GetProperty("markdown").GetString() ?? string.Empty;
 
-            Assert.Contains("data:image/png;base64,AQID", html, StringComparison.Ordinal);
-            Assert.DoesNotContain(root, html, StringComparison.Ordinal);
+            Assert.Contains("data:image/png;base64,AQID", markdown, StringComparison.Ordinal);
+            Assert.DoesNotContain(root, markdown, StringComparison.Ordinal);
         }
         finally
         {
@@ -347,7 +348,10 @@ public sealed class BrowserScreenshotTests
         Assert.Equal(2, assistantEvents.Count);
         Assert.DoesNotContain("data:image/png;base64,AQID", assistantEvents[0], StringComparison.Ordinal);
         Assert.Contains("data:image/png;base64,AQID", assistantEvents[1], StringComparison.Ordinal);
-        Assert.Contains("![login](screenshot:browser-frame-abc.png)", assistantEvents[1], StringComparison.Ordinal);
+        // The citation is rewritten inside markdown (the only body the page renders), so the raw
+        // screenshot reference must be gone rather than sitting in a dead html field.
+        Assert.DoesNotContain("screenshot:browser-frame-abc.png", assistantEvents[1], StringComparison.Ordinal);
+        Assert.Contains("![login](data:image/png;base64,AQID)", assistantEvents[1], StringComparison.Ordinal);
     }
 
     private static IEnumerable<ChatMessage> Shot(string id, string toolName, string fileName, string dataUrl)

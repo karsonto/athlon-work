@@ -5,6 +5,23 @@
   align-items: flex-start;
   width: 100%;
 }
+
+/*
+ * Long sessions: skip layout/paint for rows that have scrolled far above the viewport. A switch
+ * replays the whole transcript at once, so this is what keeps first paint proportional to the
+ * visible rows rather than to the page size.
+ *
+ * The last rows are deliberately excluded. The timeline pins to the bottom by reading
+ * scrollHeight, and content-visibility measures unseen rows from contain-intrinsic-size instead of
+ * laying them out — excluding the tail keeps that measurement exact where it is actually read.
+ * `auto` in contain-intrinsic-size makes the browser remember each row's real height once it has
+ * been rendered, so scrolling up does not keep re-estimating.
+ */
+#messages > .message-row:not(:nth-last-child(-n + 8)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
 .message-row.user {
   flex-direction: column;
   align-items: stretch;

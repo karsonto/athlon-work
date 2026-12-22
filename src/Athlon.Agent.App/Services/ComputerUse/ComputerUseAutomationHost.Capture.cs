@@ -75,6 +75,18 @@ public sealed partial class ComputerUseAutomationHost
         ComputerUseObserveTarget? target = null)
     {
         var (desktop, rootHandle) = ResolveDesktopCapture(monitorX, monitorY, target);
+
+        // Tell the floating monitor what the agent is looking at, so it can keep a live mirror of
+        // that window instead of repainting once per observe. Published here rather than in the tool
+        // handler: this is the one place that knows which window or rectangle the capture resolved
+        // to, and it runs for every observe, including the ones the model never sees a picture from.
+        mirrorTargets?.Publish(
+            (long)rootHandle,
+            desktop.Left,
+            desktop.Top,
+            desktop.Width,
+            desktop.Height);
+
         if (!includeUiTree)
         {
             return new CapturedState(desktop, EmptyUi(desktop), target, TargetWindowHandle: rootHandle);

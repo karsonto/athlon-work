@@ -26,8 +26,10 @@ internal static partial class ChatEventSerializer
             writer.WriteStartArray();
             foreach (var eventJson in eventJsonStrings)
             {
-                using var doc = JsonDocument.Parse(eventJson);
-                doc.RootElement.WriteTo(writer);
+                // Each event was produced by this serializer, so the string is already valid JSON.
+                // Writing it raw skips a parse + re-serialize round-trip per event; on a long
+                // session's replay that round-trip was the dominant cost of assembling the payload.
+                writer.WriteRawValue(eventJson, skipInputValidation: true);
             }
 
             writer.WriteEndArray();
@@ -35,6 +37,27 @@ internal static partial class ChatEventSerializer
 
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    /// <summary>
+    /// Builds a page command around an events array that is already serialized as
+    /// <c>[{…},{…}]</c>. The replay cache stores those arrays, so a cache hit costs one
+    /// <see cref="MemoryStream"/> copy per batch instead of re-parsing every event.
+    /// </summary>
+    public static string SerializeEventsCommandFromArrayJson(
+        string command,
+        string eventsArrayJson,
+        int? renderGeneration = null,
+        bool replayComplete = false,
+        string? sessionId = null,
+        string? revision = null) =>
+        SerializeWebMessageCommandFromArray(
+            command,
+            eventsArrayJson,
+            hasOlderMessages: null,
+            renderGeneration: renderGeneration,
+            replayComplete: replayComplete,
+            sessionId: sessionId,
+            revision: revision);
 
     public static string SerializeReplayCommand(
         IReadOnlyList<ChatMessageViewModel> messages,
@@ -104,15 +127,23 @@ internal static partial class ChatEventSerializer
         IReadOnlyList<ChatMessageViewModel> messages,
         bool showToolCalls,
         bool hasOlderMessages,
-        IReadOnlyList<ChatMessage>? activitySourceMessages = null) =>
-        SerializeWebMessageCommand(
+        IReadOnlyList<ChatMessage>? activitySourceMessages = null)
+    {
+        // The older page is projected from band 0 (it is its own window), so the command has to
+        // carry how many bands it occupies: the page lifts every already rendered row by that many
+        // bands first. Without it the page reused the bands on screen and the older rows sorted
+        // after the equal-seq ones instead of above them.
+        var projection = BuildReplayProjection(
+            messages,
+            showToolCalls,
+            includeReset: false,
+            activitySourceMessages: activitySourceMessages);
+        return SerializeWebMessageCommand(
             "prepend",
-            BuildReplayEvents(
-                messages,
-                showToolCalls,
-                includeReset: false,
-                activitySourceMessages: activitySourceMessages),
-            hasOlderMessages);
+            projection.Events,
+            hasOlderMessages,
+            turnShift: projection.TurnCount);
+    }
 
     public static string SerializeHistoryAvailabilityCommand(bool hasOlderMessages) =>
         JsonSerializer.Serialize(new

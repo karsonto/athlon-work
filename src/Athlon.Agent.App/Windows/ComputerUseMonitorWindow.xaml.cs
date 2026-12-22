@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Athlon.Agent.App.Resources;
 using Athlon.Agent.App.Services.ComputerUse;
@@ -20,6 +21,11 @@ namespace Athlon.Agent.App.Windows;
 /// The picture doubles as the zoom surface: a control the agent clicks in a corner of a downscaled
 /// preview is unreadable, so the frame can be zoomed and panned in place without tearing down the
 /// monitor or pausing the live feed.
+///
+/// While the window is visible it paints a continuous mirror of the window the agent is looking at
+/// (<see cref="ComputerUseMirror"/>), falling back to the last snapshot the agent reasoned from when
+/// no live frame is available. Being visible is what gates the mirror: a closed preview must not
+/// leave a capture session running over someone's desktop.
 /// </summary>
 public partial class ComputerUseMonitorWindow : Window
 {
@@ -31,8 +37,14 @@ public partial class ComputerUseMonitorWindow : Window
 
     private readonly MainShellViewModel _shell;
     private readonly ComputerUseMonitorFeed _feed;
+    private readonly ComputerUseMirror _mirror;
     private readonly ComputerUsePointerGate _pointerGate;
     private readonly DispatcherTimer _refresh;
+
+    /// <summary>Reused paint target: reallocating per frame would churn the LOH at 30 fps.</summary>
+    private WriteableBitmap? _liveBitmap;
+    private long _consumedLiveVersion;
+    private IReadOnlyList<string> _lastActions = Array.Empty<string>();
 
     private double _zoom = MinZoom;
     private Point _panOffset;
@@ -43,21 +55,52 @@ public partial class ComputerUseMonitorWindow : Window
     public ComputerUseMonitorWindow(
         MainShellViewModel shell,
         ComputerUseMonitorFeed feed,
+        ComputerUseMirror mirror,
         ComputerUsePointerGate pointerGate)
     {
         _shell = shell;
         _feed = feed;
+        _mirror = mirror;
         _pointerGate = pointerGate;
         InitializeComponent();
         DataContext = shell;
 
         _feed.Updated += OnFrameUpdated;
+        _mirror.Feed.Updated += OnLiveFrameUpdated;
+        _mirror.Changed += OnMirrorChanged;
         _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _refresh.Tick += OnRefreshTick;
         _refresh.Start();
-        Loaded += (_, _) => Refresh();
+        Loaded += OnLoaded;
+        IsVisibleChanged += OnIsVisibleChanged;
         Closed += OnClosed;
         KeyDown += OnKeyDown;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // The mirror is topmost and repaints continuously, so it has to be invisible to capture or
+        // every desktop frame the agent takes would contain this window — including its own picture.
+        ComputerUseCaptureExclusion.Exclude(this);
+        Refresh();
+        SyncMirror();
+    }
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => SyncMirror();
+
+    /// <summary>Runs the capture thread only while the preview is actually on screen.</summary>
+    private void SyncMirror()
+    {
+        if (IsVisible)
+        {
+            _mirror.Start();
+        }
+        else
+        {
+            _mirror.Stop();
+            _liveBitmap = null;
+            _consumedLiveVersion = 0;
+        }
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -65,6 +108,9 @@ public partial class ComputerUseMonitorWindow : Window
         _refresh.Stop();
         _refresh.Tick -= OnRefreshTick;
         _feed.Updated -= OnFrameUpdated;
+        _mirror.Feed.Updated -= OnLiveFrameUpdated;
+        _mirror.Changed -= OnMirrorChanged;
+        _mirror.Stop();
 
         // Closing the monitor must not leave the agent parked at a gate the user can no longer see
         // or release. Resume before going away, or a paused run would hang until it was stopped.
@@ -83,9 +129,16 @@ public partial class ComputerUseMonitorWindow : Window
 
     private void Refresh()
     {
-        if (Thumbnail.Source is null || !ReferenceEquals(Thumbnail.Source, _feed.Current))
+        // The snapshot is the picture the model reasoned from, and it is only ever right when the
+        // mirror is not painting: overwriting a live frame with it would drop the preview back to a
+        // still image every 600 ms, which is exactly the lag this window exists to remove.
+        if (!_mirror.IsProducingFrames
+            && _feed.Current is { } snapshot
+            && !ReferenceEquals(Thumbnail.Source, snapshot))
         {
-            Thumbnail.Source = _feed.Current;
+            Thumbnail.Source = snapshot;
+            _liveBitmap = null;
+            _consumedLiveVersion = 0;
         }
 
         var suspended = _pointerGate.IsSuspended;
@@ -100,7 +153,17 @@ public partial class ComputerUseMonitorWindow : Window
             : _shell.IsBusy
                 ? Strings.Get("ComputerUse_MonitorBusy")
                 : Strings.Get("ComputerUse_MonitorIdle");
-        Actions.ItemsSource = RecentActions();
+
+        // Rebuilding the list every 600 ms handed the ItemsControl a new collection that was
+        // identical to the old one, so it re-templated the action lines on every tick.
+        var actions = RecentActions();
+        if (!actions.SequenceEqual(_lastActions, StringComparer.Ordinal))
+        {
+            _lastActions = actions;
+            Actions.ItemsSource = actions;
+        }
+
+        UpdateLiveBadge();
     }
 
     private IReadOnlyList<string> RecentActions()
@@ -116,6 +179,81 @@ public partial class ComputerUseMonitorWindow : Window
         }
 
         return lines;
+    }
+
+    // ---- Live mirror ------------------------------------------------------
+
+    private void OnLiveFrameUpdated(object? sender, EventArgs e) => PostLiveFrame();
+
+    private void OnMirrorChanged(object? sender, EventArgs e) => PostLiveFrame();
+
+    private void PostLiveFrame()
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        // Render priority rather than Normal: the picture should beat layout work from the chat
+        // transcript to the frame, because a mirror that queues behind streamed text reads as lag.
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, PaintLiveFrame);
+    }
+
+    private void PaintLiveFrame()
+    {
+        var consumed = _consumedLiveVersion;
+        if (!_mirror.Feed.TryConsume(ref consumed, out var frame))
+        {
+            UpdateLiveBadge();
+            return;
+        }
+
+        _consumedLiveVersion = consumed;
+        try
+        {
+            if (_liveBitmap is null
+                || _liveBitmap.PixelWidth != frame.Width
+                || _liveBitmap.PixelHeight != frame.Height)
+            {
+                _liveBitmap = new WriteableBitmap(
+                    frame.Width,
+                    frame.Height,
+                    96,
+                    96,
+                    ComputerUseMirrorFeed.MirrorFrame.Format,
+                    null);
+                Thumbnail.Source = _liveBitmap;
+            }
+
+            _liveBitmap.WritePixels(
+                new Int32Rect(0, 0, frame.Width, frame.Height),
+                frame.Pixels,
+                frame.Stride,
+                0);
+        }
+        finally
+        {
+            // Hand the buffer back or the capture thread allocates a fresh multi-megabyte array into
+            // the large object heap for every single frame.
+            _mirror.Feed.Recycle(frame.Pixels);
+        }
+
+        UpdateLiveBadge();
+    }
+
+    private void UpdateLiveBadge()
+    {
+        var live = _mirror.IsProducingFrames;
+        LiveBadge.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        LiveBadge.ToolTip = _mirror.Mode switch
+        {
+            ComputerUseMirrorMode.Window => Strings.Get("ComputerUse_MonitorLiveWindow"),
+            ComputerUseMirrorMode.Monitor => Strings.Get("ComputerUse_MonitorLiveMonitor"),
+            // Worth surfacing: this is the degraded path, and a user who expects 30 fps should be
+            // told why they are seeing four instead of being left to guess.
+            ComputerUseMirrorMode.DesktopPolling => Strings.Get("ComputerUse_MonitorLivePolling"),
+            _ => Strings.Get("ComputerUse_MonitorLive")
+        };
     }
 
     private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -479,6 +479,28 @@ public partial class MainShellViewModel
             ? rebuiltPage.Messages
             : humanTrack.TakeLast(ConversationDisplayLimits.PageSize).ToArray();
 
+        // First paint already rendered this exact page: replaying it a second time would clear and
+        // rebuild the whole timeline for identical pixels, which is both the largest remaining cost
+        // of a switch and the reason the content blinks and loses its scroll position. The check is
+        // strict (id/role/text/tool/reasoning/attachments per position) and also covers the activity
+        // source, because turn folds are derived from it: any difference in either falls through to
+        // the authoritative rebuild below.
+        if (!preserveActiveTurn
+            && SessionDisplayEquivalence.AreEquivalent(_activeUi.DisplayMessagesSnapshot, rebuiltMessages)
+            && SessionDisplayEquivalence.AreEquivalent(_activeUi.ActivitySourceMessages, rebuiltMessages))
+        {
+            ChatRenderTrace.Record(
+                "adoptSkipped",
+                $"session={sessionId} msgs={rebuiltMessages.Count} older={_olderDisplayCursor is not null}");
+            if (_savedChatView is not null)
+            {
+                await _savedChatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null)
+                    .ConfigureAwait(true);
+            }
+
+            return;
+        }
+
         await _activeUi.HydrateDisplayAsync(
             adopted,
             rebuiltMessages,

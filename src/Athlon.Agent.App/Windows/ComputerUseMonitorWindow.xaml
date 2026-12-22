@@ -27,11 +27,32 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{loc:Localize Key=ComputerUse_MenuStart}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.SubtleText}"
-                           VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{loc:Localize Key=ComputerUse_MenuStart}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.SubtleText}"
+                               VerticalAlignment="Center" />
+                    <Border x:Name="LiveBadge"
+                            Margin="6,0,0,0"
+                            Padding="5,1"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource Brush.AccentSubtle}"
+                            CornerRadius="6"
+                            Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="5"
+                                     Height="5"
+                                     Margin="0,0,4,0"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource Brush.Accent}" />
+                            <TextBlock Text="{loc:Localize Key=ComputerUse_MonitorLive}"
+                                       FontSize="9"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Accent}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
                 <Button Grid.Column="1"
                         Content="×"
                         Click="CloseButton_OnClick"

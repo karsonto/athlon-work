@@ -273,9 +273,18 @@ public partial class WebChatView
         const int batchSize = ConversationDisplayLimits.WebViewReplayBatchSize;
         // Build the full timeline once so turn folding (final assistant vs activity) stays correct,
         // then post event batches to keep the UI responsive.
-        var revision = replayCache is { Enabled: true } && !string.IsNullOrEmpty(sessionId)
-            ? ChatReplayRevision.Compute(messages, showToolCalls, activitySource, planRun)
-            : null;
+        // The fingerprint walks every message's text (a tool result alone can be 256K chars), so it
+        // runs on the thread pool: computing it inline froze the UI thread before the first batch was
+        // even posted, which is the one part of a switch the user actually feels.
+        string? revision = null;
+        if (replayCache is { Enabled: true } && !string.IsNullOrEmpty(sessionId))
+        {
+            var revisionMessages = messages;
+            revision = await Task.Run(
+                    () => ChatReplayRevision.Compute(revisionMessages, showToolCalls, activitySource, planRun))
+                .ConfigureAwait(true);
+        }
+
         if (revision is not null
             && await TrySwitchSessionSnapshotAsync(sessionId!, revision, expectedGeneration).ConfigureAwait(true))
         {
@@ -304,9 +313,12 @@ public partial class WebChatView
                 .ConfigureAwait(true);
         }
 
+        // Slice into pre-serialized events arrays: they are what the cache stores, and posting a
+        // batch then only wraps the array in the command envelope (no per-event JSON work).
+        var batches = SliceBatchArrays(allEvents, batchSize);
         if (revision is not null && replayCache is { Enabled: true })
         {
-            replayCache.Set(sessionId!, revision, SliceBatches(allEvents, batchSize));
+            replayCache.Set(sessionId!, revision, batches);
         }
 
         if (expectedGeneration != _renderGeneration)
@@ -336,7 +348,7 @@ public partial class WebChatView
         }
 
         var postedLast = false;
-        for (var offset = 0; offset < allEvents.Count; offset += batchSize)
+        for (var index = 0; index < batches.Count; index++)
         {
             if (expectedGeneration != _renderGeneration)
             {
@@ -345,29 +357,19 @@ public partial class WebChatView
                 // a genuinely slow one look the same from the outside otherwise.
                 ChatRenderTrace.Record(
                     "batchesAbandoned",
-                    $"gen={expectedGeneration} now={_renderGeneration} sent={offset}/{allEvents.Count} lastSent={postedLast}");
+                    $"gen={expectedGeneration} now={_renderGeneration} sent={index}/{batches.Count} lastSent={postedLast}");
                 return;
             }
 
-            var take = Math.Min(batchSize, allEvents.Count - offset);
-            var slice = allEvents.Skip(offset).Take(take).ToArray();
-            var isFirst = offset == 0;
-            var isLast = offset + take >= allEvents.Count;
-            var json = await Task.Run(() => ChatEventSerializer.SerializeEventsCommand(
-                    isFirst ? "replay" : "append",
-                    slice,
-                    expectedGeneration,
-                    replayComplete: isLast,
-                    sessionId: isFirst ? sessionId : null,
-                    revision: isLast ? revision : null))
-                .ConfigureAwait(true);
-            if (expectedGeneration != _renderGeneration)
-            {
-                ChatRenderTrace.Record(
-                    "batchesAbandoned",
-                    $"gen={expectedGeneration} now={_renderGeneration} sent={offset}/{allEvents.Count} lastSent={postedLast}");
-                return;
-            }
+            var isFirst = index == 0;
+            var isLast = index == batches.Count - 1;
+            var json = ChatEventSerializer.SerializeEventsCommandFromArrayJson(
+                isFirst ? "replay" : "append",
+                batches[index],
+                expectedGeneration,
+                replayComplete: isLast,
+                sessionId: isFirst ? sessionId : null,
+                revision: isLast ? revision : null);
 
             using (SessionSwitchProfiler.Measure(SessionSwitchPhases.PostBatches))
             {
@@ -376,7 +378,7 @@ public partial class WebChatView
 
             postedLast = isLast;
 
-            if (offset + take < allEvents.Count)
+            if (!isLast)
             {
                 await Dispatcher.Yield(DispatcherPriority.Background);
             }
@@ -388,20 +390,21 @@ public partial class WebChatView
     }
 
     /// <summary>
-    /// Slices a full replay event stream into the fixed-size shards the timeline is fed in. Shards
-    /// (not the final command JSON) are cached because the render generation changes on every render
-    /// and would otherwise poison the cache.
+    /// Slices a full replay event stream into the fixed-size shards the timeline is fed in and
+    /// serializes each shard to its events-array JSON (<c>[{…},{…}]</c>). Batching is cached in that
+    /// pre-serialized form so posting costs one envelope write per shard rather than a parse of every
+    /// event; the render generation is deliberately not baked in because it changes every render.
     /// </summary>
-    private static IReadOnlyList<IReadOnlyList<string>> SliceBatches(
+    private static IReadOnlyList<string> SliceBatchArrays(
         IReadOnlyList<string> allEvents,
         int batchSize)
     {
         if (allEvents.Count == 0)
         {
-            return Array.Empty<IReadOnlyList<string>>();
+            return Array.Empty<string>();
         }
 
-        var batches = new List<IReadOnlyList<string>>((allEvents.Count + batchSize - 1) / batchSize);
+        var batches = new List<string>((allEvents.Count + batchSize - 1) / batchSize);
         for (var offset = 0; offset < allEvents.Count; offset += batchSize)
         {
             var take = Math.Min(batchSize, allEvents.Count - offset);
@@ -411,7 +414,7 @@ public partial class WebChatView
                 slice[i] = allEvents[offset + i];
             }
 
-            batches.Add(slice);
+            batches.Add(ChatEventSerializer.SerializeEventsToJsonArray(slice));
         }
 
         return batches;
@@ -484,11 +487,12 @@ public partial class WebChatView
     }
 
     /// <summary>
-    /// Posts a cached shard set. Serialization (and the render generation stamped into each command)
-    /// still runs per render; only the expensive markdown-to-HTML replay build is skipped.
+    /// Posts a cached shard set. Each shard is already an events-array JSON string, so a hit only
+    /// writes the command envelope (fresh render generation) around it — neither the markdown-to-HTML
+    /// replay build nor a per-event parse runs on this path.
     /// </summary>
     private async Task PostCachedBatchesAsync(
-        IReadOnlyList<IReadOnlyList<string>> batches,
+        IReadOnlyList<string> batches,
         int expectedGeneration,
         string? sessionId,
         string? revision)
@@ -518,21 +522,15 @@ public partial class WebChatView
                 return;
             }
 
-            var slice = batches[index];
             var isFirst = index == 0;
             var isLast = index == batches.Count - 1;
-            var json = await Task.Run(() => ChatEventSerializer.SerializeEventsCommand(
-                    isFirst ? "replay" : "append",
-                    slice,
-                    expectedGeneration,
-                    replayComplete: isLast,
-                    sessionId: isFirst ? sessionId : null,
-                    revision: isLast ? revision : null))
-                .ConfigureAwait(true);
-            if (expectedGeneration != _renderGeneration)
-            {
-                return;
-            }
+            var json = ChatEventSerializer.SerializeEventsCommandFromArrayJson(
+                isFirst ? "replay" : "append",
+                batches[index],
+                expectedGeneration,
+                replayComplete: isLast,
+                sessionId: isFirst ? sessionId : null,
+                revision: isLast ? revision : null);
 
             using (SessionSwitchProfiler.Measure(SessionSwitchPhases.PostBatches))
             {

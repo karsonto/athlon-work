@@ -13,9 +13,9 @@ namespace Athlon.Agent.App.Services;
 /// show-tool-calls flag changes the revision, so a stale shard can never be served — the worst
 /// case is a miss and a rebuild.
 ///
-/// The stored shards are the pre-sliced AG-UI event arrays (batch size
-/// <see cref="ConversationDisplayLimits.WebViewReplayBatchSize"/>); the render generation is not
-/// part of the cache because it changes every render.
+/// Each stored shard is a batch of events **already serialized as a JSON array** (<c>[{…},{…}]</c>),
+/// so a hit only wraps the array in the page command envelope and never re-parses the events. The
+/// render generation is not part of the cache because it changes every render.
 /// </summary>
 public sealed class ChatReplaySnapshotCache
 {
@@ -55,19 +55,21 @@ public sealed class ChatReplaySnapshotCache
     }
 
     /// <summary>
-    /// Returns the cached shards when <paramref name="revision"/> matches the stored one.
+    /// Returns the cached shards when <paramref name="revision"/> matches the stored one. Each entry
+    /// is a pre-serialized events array, ready to be wrapped into a <c>replay</c>/<c>append</c>
+    /// command.
     /// </summary>
     public bool TryGet(
         string sessionId,
         string revision,
-        out IReadOnlyList<IReadOnlyList<string>> batches)
+        out IReadOnlyList<string> batches)
     {
         ArgumentException.ThrowIfNullOrEmpty(sessionId);
         ArgumentNullException.ThrowIfNull(revision);
 
         if (!Enabled)
         {
-            batches = Array.Empty<IReadOnlyList<string>>();
+            batches = Array.Empty<string>();
             return false;
         }
 
@@ -82,7 +84,7 @@ public sealed class ChatReplaySnapshotCache
             }
         }
 
-        batches = Array.Empty<IReadOnlyList<string>>();
+        batches = Array.Empty<string>();
         return false;
     }
 
@@ -90,7 +92,7 @@ public sealed class ChatReplaySnapshotCache
     public void Set(
         string sessionId,
         string revision,
-        IReadOnlyList<IReadOnlyList<string>> batches)
+        IReadOnlyList<string> batches)
     {
         ArgumentException.ThrowIfNullOrEmpty(sessionId);
         ArgumentNullException.ThrowIfNull(revision);
@@ -157,5 +159,5 @@ public sealed class ChatReplaySnapshotCache
         }
     }
 
-    private sealed record Entry(string Revision, IReadOnlyList<IReadOnlyList<string>> Batches);
+    private sealed record Entry(string Revision, IReadOnlyList<string> Batches);
 }

@@ -674,8 +674,9 @@ public sealed class SessionTurnUiControllerDisplayTests
         ui.SetDisplayed(false);
 
         var callbacks = ui.BuildCallbacks();
-        // computer_* stay as tool cards; activity tools (file_read etc.) never enter Messages.
-        await EmitToolStart(callbacks, "call-1", "computer_observe", 0);
+        // browser_screenshot stays a tool card (see TurnActivityClassifier.KeepAsToolCard); activity
+        // tools such as computer_observe / cua / file_read never enter Messages.
+        await EmitToolStart(callbacks, "call-1", "browser_screenshot", 0);
         await EmitToolArgs(callbacks, "call-1", "{\"path\":");
         await EmitToolArgs(callbacks, "call-1", "{\"path\":\"/tmp\"}");
 

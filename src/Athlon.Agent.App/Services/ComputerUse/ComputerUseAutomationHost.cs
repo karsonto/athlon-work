@@ -18,7 +18,8 @@ public sealed partial class ComputerUseAutomationHost(
     IImageAttachmentPruner attachmentPruner,
     ICuaActivityHighlighter? activityHighlighter = null,
     ComputerUsePointerGate? pointerGate = null,
-    IComputerUseWindowCapture? windowCapture = null) : IComputerUseAutomationHost
+    IComputerUseWindowCapture? windowCapture = null,
+    ComputerUseMirrorTargetStore? mirrorTargets = null) : IComputerUseAutomationHost
 {
     private readonly ComputerUseSettings _settings = settings.ComputerUse;
     private readonly SemaphoreSlim _operationGate = new(1, 1);

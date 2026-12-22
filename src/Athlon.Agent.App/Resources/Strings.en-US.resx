@@ -821,6 +821,18 @@ Hold to talk</value>
   <data name="ComputerUse_MonitorZoomHint" xml:space="preserve">
     <value>Click to zoom · drag to pan · wheel to scale · Esc to restore</value>
   </data>
+  <data name="ComputerUse_MonitorLive" xml:space="preserve">
+    <value>LIVE</value>
+  </data>
+  <data name="ComputerUse_MonitorLiveWindow" xml:space="preserve">
+    <value>Live mirror: following the target window</value>
+  </data>
+  <data name="ComputerUse_MonitorLiveMonitor" xml:space="preserve">
+    <value>Live mirror: following the display</value>
+  </data>
+  <data name="ComputerUse_MonitorLivePolling" xml:space="preserve">
+    <value>Slow polling: window capture unavailable, fell back to the desktop</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>Approve</value>
   </data>

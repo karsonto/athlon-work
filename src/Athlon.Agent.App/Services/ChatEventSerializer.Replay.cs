@@ -19,7 +19,39 @@ internal static partial class ChatEventSerializer
         bool includeReset = true,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
         PlanRun? planRun = null,
-        string? rootSessionId = null)
+        string? rootSessionId = null) =>
+        BuildReplayProjection(
+            messages,
+            showToolCalls,
+            includeReset,
+            activitySourceMessages,
+            planRun,
+            rootSessionId).Events;
+
+    /// <summary>Serialized replay events plus the number of turn bands the projection occupies.</summary>
+    /// <remarks>
+    /// <see cref="TurnCount"/> is what an incremental page needs. A prepend page is projected with
+    /// its own bands starting at 0, so every already rendered row has to be lifted by exactly that
+    /// many bands to keep the live sequence strictly rising. Without the shift the older page
+    /// re-used the bands that were already on screen; the page sorts stably by <c>seq</c>, so the
+    /// newly inserted rows landed *after* the equal-<c>seq</c> ones and older history appeared
+    /// wedged between later turns.
+    /// </remarks>
+    public readonly record struct ReplayProjection(IReadOnlyList<string> Events, long TurnCount);
+
+    /// <summary>
+    /// Builds a replay projection. <paramref name="firstTurnIndex"/> is the band the first turn
+    /// occupies, so an incremental page can be numbered inside the session-wide sequence instead
+    /// of always restarting at 0.
+    /// </summary>
+    public static ReplayProjection BuildReplayProjection(
+        IReadOnlyList<ChatMessageViewModel> messages,
+        bool showToolCalls = false,
+        bool includeReset = true,
+        IReadOnlyList<ChatMessage>? activitySourceMessages = null,
+        PlanRun? planRun = null,
+        string? rootSessionId = null,
+        long firstTurnIndex = 0)
     {
         var timeline = activitySourceMessages is { Count: > 0 }
             ? activitySourceMessages
@@ -30,18 +62,20 @@ internal static partial class ChatEventSerializer
                 .Select(message => new ChatMessageViewModel(message))
                 .ToList()
             : messages.ToList();
-        var segments = BuildReplaySegments(timeline, showToolCalls, rootSessionId);
-        return BuildEventsFromSegments(segments, includeReset, planRun);
+        var segments = BuildReplaySegments(timeline, showToolCalls, rootSessionId, firstTurnIndex, out var turnCount);
+        return new ReplayProjection(BuildEventsFromSegments(segments, includeReset, planRun), turnCount);
     }
 
     private static IReadOnlyList<ReplayTurnSegment> BuildReplaySegments(
         IReadOnlyList<ChatMessageViewModel> timeline,
         bool showToolCalls,
-        string? rootSessionId = null)
+        string? rootSessionId,
+        long firstTurnIndex,
+        out long turnCount)
     {
         var projected = ChatTimelineProjector.BuildSegments(timeline, showToolCalls);
         var segments = new List<ReplayTurnSegment>(projected.Count);
-        var turnIndex = -1L;
+        var turnIndex = firstTurnIndex - 1;
         // A report can cite a screenshot taken in an earlier turn, matching the live path, which
         // collects frames from the whole transcript.
         var browserScreenshots = new List<ImageAttachment>();
@@ -184,6 +218,9 @@ internal static partial class ChatEventSerializer
             }
         }
 
+        // Bands consumed, including turns whose events were dropped above: a turn that had nothing
+        // to render still owns its slot, so the next prepended page must not re-use it.
+        turnCount = Math.Max(0, turnIndex - firstTurnIndex + 1);
         return segments;
     }
 
@@ -408,7 +445,6 @@ internal static partial class ChatEventSerializer
                 summary = message.ToolSummary,
                 status = SerializeToolStatus(message.ToolCallStatus, message.ToolApprovalState),
                 markdown = detail,
-                html = RenderToolResultHtml(message, detail),
                 images
             });
         }

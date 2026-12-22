@@ -821,6 +821,18 @@
   <data name="ComputerUse_MonitorZoomHint" xml:space="preserve">
     <value>单击放大 · 拖动平移 · 滚轮缩放 · Esc 还原</value>
   </data>
+  <data name="ComputerUse_MonitorLive" xml:space="preserve">
+    <value>实时</value>
+  </data>
+  <data name="ComputerUse_MonitorLiveWindow" xml:space="preserve">
+    <value>实时镜像：正在跟随目标窗口</value>
+  </data>
+  <data name="ComputerUse_MonitorLiveMonitor" xml:space="preserve">
+    <value>实时镜像：正在跟随显示器</value>
+  </data>
+  <data name="ComputerUse_MonitorLivePolling" xml:space="preserve">
+    <value>低频轮询：窗口采集不可用，已回退到桌面</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>允许</value>
   </data>

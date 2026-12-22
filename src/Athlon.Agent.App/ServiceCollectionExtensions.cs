@@ -190,6 +190,12 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IAgentRunContextAccessor>()));
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureGate>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseMonitorFeed>();
+        // Real-time mirror for the floating monitor. The store is the seam between the capture path
+        // (which publishes what the agent is looking at) and the mirror thread (which follows it);
+        // the feed carries raw frames so the monitor never waits on an encode/decode round trip.
+        services.AddSingleton<Athlon.Agent.Core.ComputerUse.ComputerUseMirrorTargetStore>();
+        services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseMirrorFeed>();
+        services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseMirror>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.IComputerUseDesktopCaptureSession,
             Athlon.Agent.App.Services.ComputerUse.ComputerUseDesktopCaptureSession>();
         services.AddSingleton<Athlon.Agent.App.Services.ComputerUse.ComputerUseCaptureService>();
@@ -247,7 +253,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ICuaActivityHighlighter>(),
                 sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate>(),
-                sp.GetService<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture>()));
+                sp.GetService<Athlon.Agent.Core.ComputerUse.IComputerUseWindowCapture>(),
+                sp.GetRequiredService<Athlon.Agent.Core.ComputerUse.ComputerUseMirrorTargetStore>()));
 
         services.AddSingleton(sp => new KnowledgeViewModel(
             sp.GetRequiredService<IKnowledgeStore>(),

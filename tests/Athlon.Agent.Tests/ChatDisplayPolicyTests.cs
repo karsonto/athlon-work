@@ -216,7 +216,7 @@ public sealed class ChatDisplayPolicyTests
     }
 
     [Fact]
-    public void SerializeReplayCommand_embeds_events_as_json_and_prerenders_assistant_markdown()
+    public void SerializeReplayCommand_embeds_events_as_json_with_markdown_only()
     {
         var assistant = new ChatMessageViewModel(
             ChatMessage.Create(MessageRole.Assistant, "**bold**"));
@@ -232,13 +232,14 @@ public sealed class ChatDisplayPolicyTests
         var assistantEvent = Assert.Single(
             events.EnumerateArray(),
             item => item.GetProperty("type").GetString() == "STATIC_ASSISTANT_HTML");
-        var html = assistantEvent.GetProperty("html").GetString()!;
-        Assert.Contains("<strong>bold</strong>", html, StringComparison.Ordinal);
+        // The page renders `markdown`; the host no longer ships a pre-rendered html copy.
+        Assert.Equal("**bold**", assistantEvent.GetProperty("markdown").GetString());
+        Assert.False(assistantEvent.TryGetProperty("html", out _));
         Assert.False(assistantEvent.TryGetProperty("htmlB64", out _));
     }
 
     [Fact]
-    public void SerializeStaticAssistantHtml_streaming_true_prerenders_markdown_with_flag()
+    public void SerializeStaticAssistantHtml_streaming_true_keeps_markdown_and_flag()
     {
         var assistant = new ChatMessageViewModel(
             ChatMessage.Create(MessageRole.Assistant, "## Title\n**bold**"));
@@ -249,9 +250,8 @@ public sealed class ChatDisplayPolicyTests
         var root = document.RootElement;
         Assert.Equal("STATIC_ASSISTANT_HTML", root.GetProperty("type").GetString());
         Assert.True(root.GetProperty("streaming").GetBoolean());
-        Assert.Contains("<h2", root.GetProperty("html").GetString()!, StringComparison.Ordinal);
-        Assert.Contains("<strong>bold</strong>", root.GetProperty("html").GetString()!, StringComparison.Ordinal);
         Assert.Equal(assistant.Content, root.GetProperty("markdown").GetString());
+        Assert.False(root.TryGetProperty("html", out _));
     }
 
     [Fact]
@@ -328,6 +328,59 @@ public sealed class ChatDisplayPolicyTests
             root.GetProperty("events").EnumerateArray(),
             item => item.GetProperty("type").GetString() == "RESET_TIMELINE");
     }
+
+    [Fact]
+    public void SerializePrependCommand_reports_the_turn_bands_the_page_occupies()
+    {
+        var user = new ChatMessageViewModel(ChatMessage.Create(MessageRole.User, "older"));
+        var reply = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "older reply"));
+
+        using var document = JsonDocument.Parse(
+            ChatEventSerializer.SerializePrependCommand(
+                [user, reply],
+                showToolCalls: false,
+                hasOlderMessages: false));
+
+        // A replayed turn owns two bands (user segment + content segment), so the page has to lift
+        // the rows already on screen by exactly that many bands.
+        Assert.Equal(2, document.RootElement.GetProperty("turnShift").GetInt64());
+    }
+
+    [Fact]
+    public void BuildReplayProjection_offsets_every_seq_past_the_page_it_follows()
+    {
+        var user = new ChatMessageViewModel(ChatMessage.Create(MessageRole.User, "older"));
+        var reply = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "older reply"));
+
+        var page = ChatEventSerializer.BuildReplayProjection(
+            [user, reply],
+            showToolCalls: false,
+            includeReset: false);
+        var followed = ChatEventSerializer.BuildReplayProjection(
+            [user, reply],
+            showToolCalls: false,
+            includeReset: false,
+            firstTurnIndex: page.TurnCount);
+
+        var pageSeqs = ReplaySeqValues(page.Events);
+        Assert.NotEmpty(pageSeqs);
+        var pageMaxSeq = pageSeqs.Max();
+
+        Assert.All(
+            ReplaySeqValues(followed.Events),
+            seq => Assert.True(
+                seq > pageMaxSeq,
+                $"seq {seq} did not sort after the page it follows (page max {pageMaxSeq})."));
+    }
+
+    private static List<long> ReplaySeqValues(IReadOnlyList<string> events) =>
+        events
+            .Select(json =>
+            {
+                using var document = JsonDocument.Parse(json);
+                return document.RootElement.GetProperty("seq").GetInt64();
+            })
+            .ToList();
 
     [Fact]
     public void SerializeAppendCommand_omits_reset()

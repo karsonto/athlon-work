@@ -232,7 +232,8 @@ internal static partial class ChatEventSerializer
         int? renderGeneration = null,
         bool replayComplete = false,
         string? sessionId = null,
-        string? revision = null)
+        string? revision = null,
+        long? turnShift = null)
     {
         var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -243,39 +244,88 @@ internal static partial class ChatEventSerializer
             writer.WriteStartArray();
             foreach (var eventJson in events)
             {
-                using var document = JsonDocument.Parse(eventJson);
-                document.RootElement.WriteTo(writer);
+                // See SerializeEventsToJsonArray: the event strings are already valid JSON, so a
+                // raw write avoids parsing every event again on each replay.
+                writer.WriteRawValue(eventJson, skipInputValidation: true);
             }
 
             writer.WriteEndArray();
-            if (hasOlderMessages is not null)
-            {
-                writer.WriteBoolean("hasOlderMessages", hasOlderMessages.Value);
-            }
 
-            if (renderGeneration is not null)
-            {
-                writer.WriteNumber("renderGeneration", renderGeneration.Value);
-            }
-
-            if (!string.IsNullOrEmpty(sessionId))
-            {
-                writer.WriteString("sessionId", sessionId);
-            }
-
-            if (replayComplete)
-            {
-                writer.WriteBoolean("replayComplete", true);
-            }
-
-            if (!string.IsNullOrEmpty(revision))
-            {
-                writer.WriteString("revision", revision);
-            }
-
+            WriteCommandTrailer(writer, hasOlderMessages, renderGeneration, replayComplete, sessionId, revision, turnShift);
             writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// Wraps an already serialized events array (<c>[{…},{…}]</c>) in the page command envelope.
+    /// The replay cache stores the array, so this path never touches the individual events.
+    /// </summary>
+    private static string SerializeWebMessageCommandFromArray(
+        string command,
+        string eventsArrayJson,
+        bool? hasOlderMessages,
+        int? renderGeneration,
+        bool replayComplete,
+        string? sessionId,
+        string? revision)
+    {
+        var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("command", command);
+            writer.WritePropertyName("events");
+            writer.WriteRawValue(
+                string.IsNullOrWhiteSpace(eventsArrayJson) ? "[]" : eventsArrayJson,
+                skipInputValidation: true);
+            WriteCommandTrailer(writer, hasOlderMessages, renderGeneration, replayComplete, sessionId, revision);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static void WriteCommandTrailer(
+        Utf8JsonWriter writer,
+        bool? hasOlderMessages,
+        int? renderGeneration,
+        bool replayComplete,
+        string? sessionId,
+        string? revision,
+        long? turnShift = null)
+    {
+        if (hasOlderMessages is not null)
+        {
+            writer.WriteBoolean("hasOlderMessages", hasOlderMessages.Value);
+        }
+
+        // Only a prepend carries this: the number of turn bands the prepended page occupies, which
+        // is how far the page has to lift the rows it already rendered.
+        if (turnShift is > 0)
+        {
+            writer.WriteNumber("turnShift", turnShift.Value);
+        }
+
+        if (renderGeneration is not null)
+        {
+            writer.WriteNumber("renderGeneration", renderGeneration.Value);
+        }
+
+        if (!string.IsNullOrEmpty(sessionId))
+        {
+            writer.WriteString("sessionId", sessionId);
+        }
+
+        if (replayComplete)
+        {
+            writer.WriteBoolean("replayComplete", true);
+        }
+
+        if (!string.IsNullOrEmpty(revision))
+        {
+            writer.WriteString("revision", revision);
+        }
     }
 }

@@ -31,7 +31,8 @@ public sealed class ChatReplayCacheTests
     public void TryGet_returns_shards_for_matching_revision()
     {
         var cache = new ChatReplaySnapshotCache();
-        var batches = new IReadOnlyList<string>[] { new[] { "a" }, new[] { "b" } };
+        // Each shard is an already serialized events array, not a list of event strings.
+        var batches = new[] { "[\"a\"]", "[\"b\"]" };
 
         cache.Set("s1", "rev-1", batches);
 
@@ -43,7 +44,7 @@ public sealed class ChatReplayCacheTests
     public void TryGet_misses_when_revision_changes()
     {
         var cache = new ChatReplaySnapshotCache();
-        cache.Set("s1", "rev-1", [new[] { "a" }]);
+        cache.Set("s1", "rev-1", ["[\"a\"]"]);
 
         Assert.False(cache.TryGet("s1", "rev-2", out var miss));
         Assert.Empty(miss);
@@ -53,12 +54,12 @@ public sealed class ChatReplayCacheTests
     public void Set_evicts_least_recently_used_beyond_capacity()
     {
         var cache = new ChatReplaySnapshotCache(capacity: 2);
-        cache.Set("s1", "r", [new[] { "1" }]);
-        cache.Set("s2", "r", [new[] { "2" }]);
+        cache.Set("s1", "r", ["[\"1\"]"]);
+        cache.Set("s2", "r", ["[\"2\"]"]);
 
         // Touch s1 so s2 becomes the coldest, then overflow.
         Assert.True(cache.TryGet("s1", "r", out _));
-        cache.Set("s3", "r", [new[] { "3" }]);
+        cache.Set("s3", "r", ["[\"3\"]"]);
 
         Assert.Equal(2, cache.Count);
         Assert.True(cache.TryGet("s1", "r", out _));
@@ -70,7 +71,7 @@ public sealed class ChatReplayCacheTests
     public void Remove_drops_the_session()
     {
         var cache = new ChatReplaySnapshotCache();
-        cache.Set("s1", "r", [new[] { "1" }]);
+        cache.Set("s1", "r", ["[\"1\"]"]);
 
         cache.Remove("s1");
 
@@ -83,7 +84,7 @@ public sealed class ChatReplayCacheTests
     {
         var cache = new ChatReplaySnapshotCache { Enabled = false };
 
-        cache.Set("s1", "r", [new[] { "1" }]);
+        cache.Set("s1", "r", ["[\"1\"]"]);
 
         Assert.Equal(0, cache.Count);
         Assert.False(cache.TryGet("s1", "r", out _));
@@ -187,27 +188,31 @@ public sealed class ChatReplayCacheTests
     }
 
     /// <summary>
-    /// Acceptance for the replay cache: once the shards are cached, a second switch with the same
-    /// revision resolves from the cache and never calls <c>BuildReplayEvents</c>, so the markdown
-    /// pipeline does not run again.
+    /// Acceptance for the replay cache: a shard is stored already serialized, so a second switch
+    /// with the same revision posts the cached array verbatim and never calls
+    /// <c>BuildReplayEvents</c>. (The markdown pipeline is no longer a usable probe — replay
+    /// serializes markdown only, so it never renders HTML for the page to read.)
     /// </summary>
     [Fact]
-    public void Cache_hit_skips_the_replay_build()
+    public void Cache_hit_returns_the_preserialized_replay_array()
     {
-        MarkdownHtmlRenderer.ResetRenderCacheForTests();
         var messages = new[] { Assistant("# Title\n\nSome **bold** text.") };
         var cache = new ChatReplaySnapshotCache();
 
         var revision = ChatReplayRevision.Compute(messages, showToolCalls: true, activitySource: null, planRun: null);
         var events = ChatEventSerializer.BuildReplayEvents(messages, showToolCalls: true, includeReset: true);
-        var rendersAfterBuild = MarkdownHtmlRenderer.RenderInvocationCount;
-        Assert.True(rendersAfterBuild > 0, "building the replay must render markdown at least once");
-        cache.Set("s1", revision, new IReadOnlyList<string>[] { events });
+        var batch = ChatEventSerializer.SerializeEventsToJsonArray(events);
+        cache.Set("s1", revision, [batch]);
 
         var secondRevision = ChatReplayRevision.Compute(messages, showToolCalls: true, activitySource: null, planRun: null);
         Assert.Equal(revision, secondRevision);
         Assert.True(cache.TryGet("s1", secondRevision, out var batches));
-        Assert.Single(batches);
-        Assert.Equal(rendersAfterBuild, MarkdownHtmlRenderer.RenderInvocationCount);
+        var cached = Assert.Single(batches);
+        // Reference-equal: a hit hands back the very string that was stored, so the switch path
+        // neither rebuilds the events nor re-serializes them.
+        Assert.Same(batch, cached);
+        // The cached shard is a ready-to-post events array, so a hit never re-parses the events.
+        Assert.StartsWith("[", cached, StringComparison.Ordinal);
+        Assert.Contains("STATIC_ASSISTANT_HTML", cached, StringComparison.Ordinal);
     }
 }

@@ -104,6 +104,66 @@ describe("TimelineStore", () => {
     expect(posted.some((p) => p.type === "replayComplete" && p.renderGeneration === 1)).toBe(true);
   });
 
+  it("inserts a prepended history page above the rows already on screen", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    const TURN_BAND = 1_000_000;
+
+    // What the page already rendered: one turn projected from band 0.
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s-prepend",
+        revision: "rev-live",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u2", text: "newest", seq: 0 },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a2", markdown: "newest reply", seq: 2_000 },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+
+    // The older page is also projected from band 0 and reports the bands it occupies, so the rows
+    // on screen have to be lifted by that much before the page is merged.
+    store.handleCommand(
+      {
+        command: "prepend",
+        hasOlderMessages: false,
+        turnShift: 2,
+        events: [
+          { type: "USER_MESSAGE", messageId: "u0", text: "oldest", seq: 0 },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a0", markdown: "oldest reply", seq: 2_000 },
+          { type: "USER_MESSAGE", messageId: "u1", text: "older", seq: TURN_BAND },
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a1",
+            markdown: "older reply",
+            seq: TURN_BAND + 2_000,
+          },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+
+    const snap = store.getSnapshot();
+    expect(snap.entries.map((entry) => entry.key)).toEqual([
+      "msg:u0",
+      "msg:a0",
+      "msg:u1",
+      "msg:a1",
+      "msg:u2",
+      "msg:a2",
+    ]);
+    // Nothing collided, so the sequence stays strictly rising for the next live turn.
+    const seqs = snap.entries.map((entry) => entry.seq);
+    expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(snap.hasOlderMessages).toBe(false);
+  });
+
   it("places a live second turn after a policy-banded first-turn replay", () => {
     const store = new TimelineStore();
     store.handleCommand(
@@ -563,7 +623,6 @@ describe("ToolCallCard & PlanReadyCard", () => {
       args: "rm -rf tmp",
       output: "",
       resultMarkdown: "",
-      resultHtml: "",
       images: [],
       status: "running",
       awaitingApproval: true,
@@ -588,7 +647,6 @@ describe("ToolCallCard & PlanReadyCard", () => {
       args: "rm -rf tmp",
       output: "",
       resultMarkdown: "",
-      resultHtml: "",
       images: [],
       status: "running",
       awaitingApproval: true,
@@ -610,7 +668,6 @@ describe("ToolCallCard & PlanReadyCard", () => {
       args: "rm -rf tmp",
       output: "",
       resultMarkdown: "",
-      resultHtml: "",
       images: [],
       status: "failed",
       awaitingApproval: false,

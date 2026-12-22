@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly MainWindowShutdownCoordinator _shutdownCoordinator;
     private readonly Services.ComputerUse.ComputerUseCaptureGate _captureGate;
     private readonly Services.ComputerUse.ComputerUseMonitorFeed _monitorFeed;
+    private readonly Services.ComputerUse.ComputerUseMirror _mirror;
     private readonly Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate _pointerGate;
     private readonly IRuntimeDiagnosticEventSink _runtimeDiagnosticEventSink;
     private readonly IAgentRunContextAccessor _runContextAccessor;
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
         MainWindowShutdownCoordinator shutdownCoordinator,
         Services.ComputerUse.ComputerUseCaptureGate captureGate,
         Services.ComputerUse.ComputerUseMonitorFeed monitorFeed,
+        Services.ComputerUse.ComputerUseMirror mirror,
         Athlon.Agent.Core.ComputerUse.ComputerUsePointerGate pointerGate,
         IAgentRunContextAccessor runContextAccessor,
         IRuntimeDiagnosticEventSink runtimeDiagnosticEventSink,
@@ -67,6 +69,7 @@ public partial class MainWindow : Window
         _shutdownCoordinator = shutdownCoordinator;
         _captureGate = captureGate;
         _monitorFeed = monitorFeed;
+        _mirror = mirror;
         _pointerGate = pointerGate;
         _runContextAccessor = runContextAccessor;
         _runtimeDiagnosticEventSink = runtimeDiagnosticEventSink;
@@ -523,7 +526,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var monitor = new Windows.ComputerUseMonitorWindow(_viewModel, _monitorFeed, _pointerGate);
+        var monitor = new Windows.ComputerUseMonitorWindow(_viewModel, _monitorFeed, _mirror, _pointerGate);
         _captureGate.Register(monitor);
         monitor.Closed += (_, _) =>
         {
