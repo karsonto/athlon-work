@@ -292,6 +292,10 @@ describe("TurnActivityCard", () => {
 
     render(<TurnActivityCard entry={entry} />);
 
+    // Running writes stay folded by default (Ui.AutoExpandRunningTools defaults off);
+    // open the fold and the item to reach the streamed body.
+    fireEvent.click(screen.getByRole("button", { name: /Expand all/i }));
+
     expect(screen.getByText("Wrote")).toBeInTheDocument();
     expect(screen.getByText("src/render.sh")).toBeInTheDocument();
     expect(screen.getByText("+2")).toBeInTheDocument();
@@ -381,6 +385,9 @@ describe("TurnActivityCard", () => {
     };
 
     const { rerender } = render(<TurnActivityCard entry={base} />);
+    // Running commands stay folded by default; open once to see the live body.
+    expect(screen.queryByText("line 1")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Expand all/i }));
     expect(screen.getByText("line 1")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Collapse all/i }));

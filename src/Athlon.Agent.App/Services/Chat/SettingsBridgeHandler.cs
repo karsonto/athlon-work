@@ -268,6 +268,11 @@ public sealed class SettingsBridgeHandler : IDisposable
             s.Ui.FontSize = UiSettings.ClampFontSize(parsedFontSize);
         }
 
+        if (TryGetBool(p, "autoExpandRunningTools", out var autoExpandRunningTools))
+        {
+            s.Ui.AutoExpandRunningTools = autoExpandRunningTools;
+        }
+
         if (TryGetString(p, "modelProvider", out var provider))
         {
             s.Model.Provider = provider;
@@ -600,6 +605,7 @@ public sealed class SettingsBridgeHandler : IDisposable
             fontSize = UiSettings.ClampFontSize(s.Ui.FontSize),
             fontSizeMin = UiSettings.FontSizeMin,
             fontSizeMax = UiSettings.FontSizeMax,
+            autoExpandRunningTools = s.Ui.AutoExpandRunningTools,
             languageOptions = Vm.LanguageOptions.Select(o => new { value = o.Value, label = o.DisplayName }),
             terminalShellOptions = Vm.TerminalShellOptions.Select(o => new { value = o.Value, label = o.DisplayName }),
             profileBackendOptions = Vm.ProfileBackendOptions.Select(o => new

@@ -3,7 +3,9 @@
 .composer-dock {
   flex: 0 0 auto;
   width: 100%;
-  padding: 6px 20px 18px 24px;
+  /* Match #chat-scroll's 24px side insets so the tasks panel / composer card
+     share the exact left and right edge of the message column. */
+  padding: 6px 24px 18px;
   background: var(--chat-bg, #141414);
 }
 
