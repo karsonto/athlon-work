@@ -384,7 +384,7 @@ internal static class PatchApplier
         var firstDifference = -1;
         for (var j = 0; j < expected.Count && at + j < fileLines.Count; j++)
         {
-            if (!PatchLineMatcher.LineEqualsNormalized(fileLines[at + j], expected[j]))
+            if (!string.Equals(fileLines[at + j], expected[j], StringComparison.Ordinal))
             {
                 firstDifference = j;
                 break;
@@ -396,9 +396,7 @@ internal static class PatchApplier
             report.Append($"\nFirst difference at expected line {firstDifference + 1}:");
             report.Append("\n  patch expects: ").Append(Describe(expected[firstDifference]));
             report.Append("\n  file has:      ").Append(
-                at + firstDifference < fileLines.Count
-                    ? Describe(fileLines[at + firstDifference])
-                    : "<end of file>");
+                Describe(ResolveReportedFileLine(fileLines, expected[firstDifference], at, firstDifference)));
         }
 
         report.Append("\n\nFile at that place:");
@@ -424,29 +422,75 @@ internal static class PatchApplier
     {
         var bestIndex = -1;
         var bestScore = 0;
+        var bestExact = 0;
+        var bestFirstLineExact = false;
         for (var i = 0; i < fileLines.Count; i++)
         {
             var score = 0;
+            var exact = 0;
             for (var j = 0; j < expected.Count && i + j < fileLines.Count; j++)
             {
-                if (PatchLineMatcher.LineEqualsNormalized(fileLines[i + j], expected[j]))
+                if (string.Equals(fileLines[i + j], expected[j], StringComparison.Ordinal))
+                {
+                    exact++;
+                    score += 2;
+                }
+                else if (PatchLineMatcher.LineEqualsNormalized(fileLines[i + j], expected[j]))
                 {
                     score++;
                 }
             }
 
-            // Ties prefer the block nearest the region the chunk was searching, so a repeated block
-            // (a common closing brace, say) does not drag the report to the top of the file.
+            var firstLineExact = expected.Count > 0
+                && i < fileLines.Count
+                && string.Equals(fileLines[i], expected[0], StringComparison.Ordinal);
+            // Exact context matches beat a same-length window at the top of the file, so a
+            // one-line case mismatch is reported against the neighbouring file line.
             if (score > bestScore
-                || (score == bestScore && score > 0 && bestIndex >= 0
+                || (score == bestScore && exact > bestExact)
+                || (score == bestScore && exact == bestExact && firstLineExact && !bestFirstLineExact)
+                || (score == bestScore && exact == bestExact && firstLineExact == bestFirstLineExact
+                    && score > 0 && bestIndex >= 0
                     && Math.Abs(i - start) < Math.Abs(bestIndex - start)))
             {
                 bestScore = score;
+                bestExact = exact;
+                bestFirstLineExact = firstLineExact;
                 bestIndex = i;
             }
         }
 
         return bestIndex < 0 ? null : (bestIndex, bestScore);
+    }
+
+    private static string ResolveReportedFileLine(
+        IReadOnlyList<string> fileLines,
+        string expectedLine,
+        int at,
+        int firstDifference)
+    {
+        if (at + firstDifference < fileLines.Count)
+        {
+            var aligned = fileLines[at + firstDifference];
+            if (string.Equals(aligned, expectedLine, StringComparison.OrdinalIgnoreCase))
+            {
+                return aligned;
+            }
+        }
+
+        var from = Math.Max(0, at - 2);
+        var to = Math.Min(fileLines.Count, at + firstDifference + 3);
+        for (var i = from; i < to; i++)
+        {
+            if (string.Equals(fileLines[i], expectedLine, StringComparison.OrdinalIgnoreCase))
+            {
+                return fileLines[i];
+            }
+        }
+
+        return at + firstDifference < fileLines.Count
+            ? fileLines[at + firstDifference]
+            : "<end of file>";
     }
 
     /// <summary>

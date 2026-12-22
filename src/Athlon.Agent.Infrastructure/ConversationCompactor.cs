@@ -220,6 +220,26 @@ public sealed partial class ConversationCompactor(
 
         var prefix = split.PrefixToSummarize;
         var retainedTail = split.RetainedUsers.Concat(split.PairingTail).ToList();
+        // PrefixToSummarize includes retained users so the summary covers the turns between
+        // them. The model surface still keeps those users verbatim: shadow only the messages
+        // the checkpoint actually replaces.
+        var retainedIds = split.RetainedUsers
+            .Select(message => message.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var shadowed = prefix.Where(message => !retainedIds.Contains(message.Id)).ToList();
+        if (shadowed.Count == 0)
+        {
+            CompactionDecisionLog.Write(
+                _logger,
+                _runtimeDiagnosticEventSink,
+                session.Id,
+                outcome: "skipped",
+                reason: "cutoff_zero",
+                pressure: pressure,
+                tokensBefore: estimatedTokens,
+                keepBudget: retainBudget);
+            return new ConversationCompactResult(session, false);
+        }
         var originalCount = conversation.Count;
         var tokensBefore = estimatedTokens;
 
@@ -339,7 +359,7 @@ public sealed partial class ConversationCompactor(
                 session.Id,
                 session.Messages,
                 summaryMessage,
-                prefix,
+                shadowed,
                 cancellationToken)
             .ConfigureAwait(false);
         if (auditMessage is not null)

@@ -83,7 +83,7 @@ public sealed class AgentRuntimeOverflowTests
             }));
 
         // One forced checkpoint that does not shrink the payload ends the turn with the original error.
-        Assert.Equal(2, compactor.ForceCallCount);
+        Assert.Equal(1, compactor.ForceCallCount);
         Assert.Equal(1, modelClient.CallCount);
         Assert.Contains("context_length", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(skipped, item => item is AgentStreamEvent.OverflowRetrySkipped);
@@ -177,21 +177,21 @@ public sealed class AgentRuntimeOverflowTests
     {
         public int ForceCallCount { get; private set; }
 
-        public Task<ConversationCompactResult> CompactIfNeededAsync(
+        public async Task<ConversationCompactResult> CompactIfNeededAsync(
             AgentSession session,
             CompactionExecutionRequest request,
             CancellationToken cancellationToken = default)
         {
             if (!request.Force)
             {
-                return Task.FromResult(new ConversationCompactResult(session, false));
+                return new ConversationCompactResult(session, false);
             }
 
             ForceCallCount++;
             var messages = session.Messages;
             if (messages.Count == 0)
             {
-                return Task.FromResult(new ConversationCompactResult(session, false));
+                return new ConversationCompactResult(session, false);
             }
 
             var keepStart = messages.Count - 1;
@@ -210,7 +210,9 @@ public sealed class AgentRuntimeOverflowTests
             var summary = SummaryMessageBuilder.CreateSummaryPlaceholder("forced summary", null);
             var kept = new List<ChatMessage> { summary };
             kept.AddRange(messages.Skip(keepStart));
-            return Task.FromResult(new ConversationCompactResult(session.WithMessages(kept), true));
+            await CompactionTestEventLog.CommitModelSurfaceAsync(session.Id, session.Messages, kept)
+                .ConfigureAwait(false);
+            return new ConversationCompactResult(session.WithMessages(kept), true);
         }
     }
 

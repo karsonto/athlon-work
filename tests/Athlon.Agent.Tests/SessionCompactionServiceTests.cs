@@ -15,13 +15,15 @@ public sealed class SessionCompactionServiceTests
         var service = CreateService();
         var session = AgentSession.Create("short").WithMessages(
         [
-            ChatMessage.Create(MessageRole.User, "only one message")
+            ChatMessage.Create(MessageRole.User, "only one message\n" + new string('x', 3_000))
         ]);
 
         var result = await service.CompactAsync(session);
 
         Assert.True(result.Compacted);
-        Assert.Contains(result.Session.Messages, message => message.Role == MessageRole.Compaction);
+        Assert.Contains(result.Session.Messages, SummaryMessageBuilder.IsSummaryMessage);
+        var human = await CompactionTestEventLog.LoadHumanTrackAsync(session.Id);
+        Assert.Contains(human, message => message.Role == MessageRole.Compaction);
     }
 
     [Fact]
@@ -30,18 +32,19 @@ public sealed class SessionCompactionServiceTests
         var service = CreateService();
         var session = AgentSession.Create("manual").WithMessages(
         [
-            ChatMessage.Create(MessageRole.User, "one"),
+            ChatMessage.Create(MessageRole.User, "one\n" + new string('x', 3_000)),
             ChatMessage.Create(MessageRole.Assistant, "two"),
-            ChatMessage.Create(MessageRole.User, "three"),
+            ChatMessage.Create(MessageRole.User, "three\n" + new string('x', 3_000)),
             ChatMessage.Create(MessageRole.Assistant, "four"),
-            ChatMessage.Create(MessageRole.User, "five")
+            ChatMessage.Create(MessageRole.User, "five\n" + new string('x', 3_000))
         ]);
 
         var result = await service.CompactAsync(session);
 
         Assert.True(result.Compacted);
-        Assert.Contains(result.Session.Messages, message => message.Role == MessageRole.Compaction);
-        var audit = result.Session.Messages.First(message => message.Role == MessageRole.Compaction);
+        Assert.Contains(result.Session.Messages, SummaryMessageBuilder.IsSummaryMessage);
+        var human = await CompactionTestEventLog.LoadHumanTrackAsync(session.Id);
+        var audit = Assert.Single(human, message => message.Role == MessageRole.Compaction);
         Assert.Contains("manual_compact", audit.Content, StringComparison.OrdinalIgnoreCase);
         Assert.True(result.Session.Messages.Count < session.Messages.Count);
     }

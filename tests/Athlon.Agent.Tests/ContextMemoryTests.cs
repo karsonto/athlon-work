@@ -108,9 +108,9 @@ public sealed class ContextMemoryTests
         var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
         var session = AgentSession.Create("handoff-session").WithMessages(
         [
-            ChatMessage.Create(MessageRole.User, "old"),
+            ChatMessage.Create(MessageRole.User, "old\n" + new string('x', 3_000)),
             ChatMessage.Create(MessageRole.Assistant, "earlier"),
-            ChatMessage.Create(MessageRole.User, "current question")
+            ChatMessage.Create(MessageRole.User, "current question\n" + new string('x', 3_000))
         ]);
         var appended = await storage.TryAppendHandoffNoteAsync(session.Id, "Goal: finish the migration.\nNext: run tests.");
         Assert.True(appended.Written);
@@ -132,7 +132,7 @@ public sealed class ContextMemoryTests
             new SessionUsageAccumulator(),
             new NoOpLogger()).CompactIfNeededAsync(
             session,
-            new CompactionExecutionRequest(CompactionKind.ConversationCompact, Force: false, EmitAudit: true));
+            new CompactionExecutionRequest(CompactionKind.ConversationCompact, Force: true, EmitAudit: true));
 
         Assert.True(result.Compacted);
         var summaryIndex = result.Session.Messages.ToList().FindIndex(SummaryMessageBuilder.IsSummaryMessage);
@@ -246,10 +246,10 @@ public sealed class ContextMemoryTests
         var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
         var session = AgentSession.Create("dedupe-session").WithMessages(
         [
-            ChatMessage.Create(MessageRole.User, "old"),
+            ChatMessage.Create(MessageRole.User, "old\n" + new string('x', 3_000)),
             ChatMessage.Create(MessageRole.Assistant, "earlier"),
             SessionHandoffNote.CreateMessage("OLD-NOTE should disappear"),
-            ChatMessage.Create(MessageRole.User, "current question")
+            ChatMessage.Create(MessageRole.User, "current question\n" + new string('x', 3_000))
         ]);
         Assert.True((await storage.TryAppendHandoffNoteAsync(session.Id, "DISK-NOTE is authoritative")).Written);
 
@@ -270,7 +270,7 @@ public sealed class ContextMemoryTests
             new SessionUsageAccumulator(),
             new NoOpLogger()).CompactIfNeededAsync(
             session,
-            new CompactionExecutionRequest(CompactionKind.ConversationCompact, Force: false, EmitAudit: true));
+            new CompactionExecutionRequest(CompactionKind.ConversationCompact, Force: true, EmitAudit: true));
 
         Assert.True(result.Compacted);
         var handoffs = result.Session.Messages.Where(SessionHandoffNote.IsHandoffMessage).ToList();

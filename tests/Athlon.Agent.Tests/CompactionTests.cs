@@ -7,6 +7,23 @@ namespace Athlon.Agent.Tests;
 
 public sealed class CompactionTests
 {
+    private static string Bulky(string text) => text + "\n" + new string('x', 3_000);
+
+    private static CompactionRuntimeContext HighUtilizationRuntime() =>
+        new(
+            new ContextBudgetSnapshot(100_000, 1_000, 10_000, 80_000, 90_000, 1.0),
+            "system",
+            Array.Empty<ToolDefinition>());
+
+    private static async Task AssertHumanCompactionAuditAsync(string sessionId, string needle)
+    {
+        var human = await CompactionTestEventLog.LoadHumanTrackAsync(sessionId);
+        Assert.Contains(
+            human,
+            message => message.Role == MessageRole.Compaction
+                && message.Content.Contains(needle, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static ContextCompactionSettings CreateDynamicCompactionSettings(Action<ContextCompactionSettings>? configure = null)
     {
         var settings = new ContextCompactionSettings
@@ -398,7 +415,7 @@ public sealed class CompactionTests
             settings,
             new NoOpLogger());
 
-        await pipeline.RunAsync(session, PreCompletionOptions.AgentLoop);
+        await pipeline.RunAsync(session, PreCompletionOptions.AgentLoop, HighUtilizationRuntime());
 
         Assert.Equal(1, compactor.CallCount);
     }
@@ -457,9 +474,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("compact-session")
                 .WithMessages(new[]
                 {
-                    ChatMessage.Create(MessageRole.User, "old"),
+                    ChatMessage.Create(MessageRole.User, Bulky("old")),
                     ChatMessage.Create(MessageRole.Assistant, "earlier"),
-                    ChatMessage.Create(MessageRole.User, "hello"),
+                    ChatMessage.Create(MessageRole.User, Bulky("hello")),
                     ChatMessage.Create(
                         MessageRole.Assistant,
                         "hi",
@@ -478,17 +495,17 @@ public sealed class CompactionTests
                 session,
                 new CompactionExecutionRequest(
                     CompactionKind.ConversationCompact,
-                    Force: false,
+                    Force: true,
                     EmitAudit: true));
 
             Assert.True(result.Compacted);
             Assert.Equal(4, result.Session.Messages.Count);
-            Assert.Equal(MessageRole.Compaction, result.Session.Messages[0].Role);
-            Assert.Contains("conversationcompact", result.Session.Messages[0].Content, StringComparison.OrdinalIgnoreCase);
-            Assert.True(SummaryMessageBuilder.IsSummaryMessage(result.Session.Messages[1]));
+            Assert.True(SummaryMessageBuilder.IsSummaryMessage(result.Session.Messages[0]));
+            Assert.StartsWith("hello", result.Session.Messages[1].Content, StringComparison.Ordinal);
             Assert.Equal(MessageRole.Assistant, result.Session.Messages[2].Role);
             Assert.Equal(MessageRole.Tool, result.Session.Messages[^1].Role);
             Assert.Contains("tool output", result.Session.Messages[^1].Content, StringComparison.Ordinal);
+            await AssertHumanCompactionAuditAsync(session.Id, "conversationcompact");
 
             var transcriptDir = Path.Combine(paths.SessionsPath, session.Id, "transcripts");
             Assert.True(Directory.Exists(transcriptDir));
@@ -526,9 +543,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("manual-compact-session")
                 .WithMessages(new[]
                 {
-                    ChatMessage.Create(MessageRole.User, "old"),
+                    ChatMessage.Create(MessageRole.User, Bulky("old")),
                     ChatMessage.Create(MessageRole.Assistant, "earlier"),
-                    ChatMessage.Create(MessageRole.User, "hello"),
+                    ChatMessage.Create(MessageRole.User, Bulky("hello")),
                     ChatMessage.Create(MessageRole.Assistant, "hi")
                 });
 
@@ -548,7 +565,7 @@ public sealed class CompactionTests
                     Strategy: CompactionStrategy.ManualCompact));
 
             Assert.True(result.Compacted);
-            Assert.Contains("manual_compact", result.Session.Messages[0].Content, StringComparison.OrdinalIgnoreCase);
+            await AssertHumanCompactionAuditAsync(session.Id, "manual_compact");
         }
         finally
         {
@@ -643,9 +660,9 @@ public sealed class CompactionTests
             var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
             var session = AgentSession.Create("short-manual").WithMessages(new[]
             {
-                ChatMessage.Create(MessageRole.User, "one"),
+                ChatMessage.Create(MessageRole.User, Bulky("one")),
                 ChatMessage.Create(MessageRole.Assistant, "two"),
-                ChatMessage.Create(MessageRole.User, "three"),
+                ChatMessage.Create(MessageRole.User, Bulky("three")),
             });
 
             var compactor = new ConversationCompactor(
@@ -664,7 +681,7 @@ public sealed class CompactionTests
                     Strategy: CompactionStrategy.ManualCompact));
 
             Assert.True(result.Compacted);
-            Assert.Contains(result.Session.Messages, message => message.Role == MessageRole.Compaction);
+            await AssertHumanCompactionAuditAsync(session.Id, "manual_compact");
         }
         finally
         {
@@ -697,7 +714,7 @@ public sealed class CompactionTests
             var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
             var session = AgentSession.Create("single-manual").WithMessages(new[]
             {
-                ChatMessage.Create(MessageRole.User, "only message"),
+                ChatMessage.Create(MessageRole.User, Bulky("only message")),
             });
 
             var compactor = new ConversationCompactor(
@@ -716,7 +733,7 @@ public sealed class CompactionTests
                     Strategy: CompactionStrategy.ManualCompact));
 
             Assert.True(result.Compacted);
-            Assert.Contains(result.Session.Messages, message => message.Role == MessageRole.Compaction);
+            await AssertHumanCompactionAuditAsync(session.Id, "manual_compact");
         }
         finally
         {
@@ -972,9 +989,9 @@ public sealed class CompactionTests
             settings,
             new NoOpLogger());
 
-        await pipeline.RunAsync(session, PreCompletionOptions.AgentLoop);
+        await pipeline.RunAsync(session, PreCompletionOptions.AgentLoop, HighUtilizationRuntime());
 
-        Assert.Equal(1, compactor.CallCount);
+        Assert.Equal(0, compactor.CallCount);
     }
 
 
@@ -1161,9 +1178,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("second-compact")
                 .WithMessages(
                 [
-                    ChatMessage.Create(MessageRole.User, "implement Foo.cs"),
+                    ChatMessage.Create(MessageRole.User, Bulky("implement Foo.cs")),
                     ChatMessage.Create(MessageRole.Assistant, "done"),
-                    ChatMessage.Create(MessageRole.User, "continue"),
+                    ChatMessage.Create(MessageRole.User, Bulky("continue")),
                     ChatMessage.Create(MessageRole.Assistant, "ok")
                 ]);
 
@@ -1188,9 +1205,9 @@ public sealed class CompactionTests
                 first.Session.Messages
                     .Concat(
                     [
-                        ChatMessage.Create(MessageRole.User, "more work"),
+                        ChatMessage.Create(MessageRole.User, Bulky("more work")),
                         ChatMessage.Create(MessageRole.Assistant, "working"),
-                        ChatMessage.Create(MessageRole.User, "even more"),
+                        ChatMessage.Create(MessageRole.User, Bulky("even more")),
                         ChatMessage.Create(MessageRole.Assistant, "still working")
                     ])
                     .ToList());
@@ -1269,10 +1286,15 @@ public sealed class CompactionTests
         var result = await pipeline.RunAsync(session, PreCompletionOptions.AgentLoop, runtime);
 
         Assert.Equal(0, compactor.CallCount);
+        Assert.Equal(
+            session.Messages.Select(message => message.ToolCallsJson),
+            result.Messages.Select(message => message.ToolCallsJson));
+        var truncated = TruncateArgsService.Apply(result.Messages, settings.ContextCompaction);
+        Assert.True(truncated.Changed);
         Assert.Contains(
-            result.Messages,
+            truncated.Messages,
             message => message.ToolCallsJson?.Contains("truncated", StringComparison.OrdinalIgnoreCase) == true);
-        var after = ContextBudgetCalculator.RecomputeHistory(runtime.Budget, result.Messages, settings.ContextCompaction);
+        var after = ContextBudgetCalculator.RecomputeHistory(runtime.Budget, truncated.Messages, settings.ContextCompaction);
         Assert.True(after.TotalUtilization < settings.ContextCompaction.DynamicCompaction.TargetUtilization);
     }
 
@@ -1289,8 +1311,13 @@ public sealed class CompactionTests
         var result = await pipeline.RunAsync(session, PreCompletionOptions.ForceCompact, runtime);
 
         Assert.Equal(0, compactor.CallCount);
+        Assert.Equal(
+            session.Messages.Select(message => message.ToolCallsJson),
+            result.Messages.Select(message => message.ToolCallsJson));
+        var truncated = TruncateArgsService.Apply(result.Messages, settings.ContextCompaction);
+        Assert.True(truncated.Changed);
         Assert.Contains(
-            result.Messages,
+            truncated.Messages,
             message => message.ToolCallsJson?.Contains("truncated", StringComparison.OrdinalIgnoreCase) == true);
     }
 
@@ -1407,9 +1434,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("prefix-replay")
                 .WithMessages(
                 [
-                    ChatMessage.Create(MessageRole.User, "implement Foo.cs"),
+                    ChatMessage.Create(MessageRole.User, Bulky("implement Foo.cs")),
                     ChatMessage.Create(MessageRole.Assistant, "done"),
-                    ChatMessage.Create(MessageRole.User, "continue"),
+                    ChatMessage.Create(MessageRole.User, Bulky("continue")),
                     ChatMessage.Create(MessageRole.Assistant, "ok")
                 ]);
             const string environmentPrompt = "You are Lingshu.";
@@ -1480,9 +1507,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("structured-no-runtime")
                 .WithMessages(
                 [
-                    ChatMessage.Create(MessageRole.User, "implement Foo.cs"),
+                    ChatMessage.Create(MessageRole.User, Bulky("implement Foo.cs")),
                     ChatMessage.Create(MessageRole.Assistant, "done"),
-                    ChatMessage.Create(MessageRole.User, "continue"),
+                    ChatMessage.Create(MessageRole.User, Bulky("continue")),
                     ChatMessage.Create(MessageRole.Assistant, "ok")
                 ]);
 
@@ -1545,9 +1572,9 @@ public sealed class CompactionTests
             var session = AgentSession.Create("second-compact-replay")
                 .WithMessages(
                 [
-                    ChatMessage.Create(MessageRole.User, "implement Foo.cs"),
+                    ChatMessage.Create(MessageRole.User, Bulky("implement Foo.cs")),
                     ChatMessage.Create(MessageRole.Assistant, "done"),
-                    ChatMessage.Create(MessageRole.User, "continue"),
+                    ChatMessage.Create(MessageRole.User, Bulky("continue")),
                     ChatMessage.Create(MessageRole.Assistant, "ok")
                 ]);
             var runtime = new CompactionRuntimeContext(
@@ -1574,9 +1601,9 @@ public sealed class CompactionTests
                 first.Session.Messages
                     .Concat(
                     [
-                        ChatMessage.Create(MessageRole.User, "more work"),
+                        ChatMessage.Create(MessageRole.User, Bulky("more work")),
                         ChatMessage.Create(MessageRole.Assistant, "working"),
-                        ChatMessage.Create(MessageRole.User, "even more"),
+                        ChatMessage.Create(MessageRole.User, Bulky("even more")),
                         ChatMessage.Create(MessageRole.Assistant, "still working")
                     ])
                     .ToList());
@@ -1959,12 +1986,12 @@ public sealed class CompactionTests
             var conversation = session.Messages.Where(message => message.Role != MessageRole.Compaction).ToList();
             _ = conversation;
 
+            CallCount++;
             if (!request.Force)
             {
                 return Task.FromResult(new ConversationCompactResult(session, false));
             }
 
-            CallCount++;
             var audit = CompactionMessageContent.CreateCompactionMessage(
                 CompactionMessageContent.CreateConversationCompact(1, 1, conversation.Count, "fake.jsonl", "summary"));
             return Task.FromResult(new ConversationCompactResult(

@@ -1,5 +1,6 @@
 using Athlon.Agent.Core;
 using Athlon.Agent.Core.Compaction;
+using Athlon.Agent.Core.SessionEvents;
 using Athlon.Agent.Core.Streaming;
 
 
@@ -113,7 +114,7 @@ public sealed class AgentRuntimeCompactionTests
 
     {
 
-        public Task<AgentSession> RunAsync(
+        public async Task<AgentSession> RunAsync(
 
             AgentSession session,
 
@@ -121,9 +122,21 @@ public sealed class AgentRuntimeCompactionTests
 
             CompactionRuntimeContext? runtimeContext = null,
 
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
 
-            Task.FromResult(session.WithMessage(compactionAudit));
+        {
+
+            var store = NullSessionEventStore.Instance;
+
+            await store.LoadOrSynthesizeAsync(session.Id, session.Messages, cancellationToken);
+
+            var nextSeq = await store.PeekNextSeqAsync(session.Id, cancellationToken);
+
+            await store.AppendAsync(session.Id, SessionEvent.MessageAppend(nextSeq, compactionAudit), cancellationToken);
+
+            return session.WithMessage(compactionAudit);
+
+        }
 
     }
 

@@ -34,6 +34,45 @@ public sealed partial class ConversationCompactor
                 existing = synthesized;
             }
         }
+        else
+        {
+            // Tests and legacy caches can grow AgentSession.Messages without committing the
+            // new nodes. Append only ids the log has never seen so a later replace can shadow them.
+            var knownIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var evt in existing)
+            {
+                if (evt.Message is { } logged)
+                {
+                    knownIds.Add(logged.Id);
+                }
+
+                if (evt.ShadowedMessageIds is { Count: > 0 } previouslyShadowedIds)
+                {
+                    foreach (var id in previouslyShadowedIds)
+                    {
+                        knownIds.Add(id);
+                    }
+                }
+            }
+
+            var missing = preCompactMessages
+                .Where(message => message.Role != MessageRole.Compaction && knownIds.Add(message.Id))
+                .ToList();
+            if (missing.Count > 0)
+            {
+                var appendSeq = await _eventStore.PeekNextSeqAsync(sessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                var appended = new List<SessionEvent>(missing.Count);
+                foreach (var message in missing)
+                {
+                    appended.Add(SessionEvent.MessageAppend(appendSeq++, message));
+                }
+
+                await _eventStore.AppendManyAsync(sessionId, appended, cancellationToken)
+                    .ConfigureAwait(false);
+                existing = await _eventStore.LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         var sourceSeqs = new List<long>(shadowed.Count);
         var shadowedIds = new List<string>(shadowed.Count);

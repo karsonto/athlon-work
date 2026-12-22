@@ -59,11 +59,13 @@ public sealed class PreCompletionPipeline(
             // than on a before/after crossing test: the budget in hand is the one the request will
             // actually be built from, so it is what the decision must use.
             var measuredBelowTarget = dynamicBudget.TotalUtilization < targetUtilization;
-            // A stale Overflow override must not force a summary after truncation already
-            // brought utilization back under target. Provider overflow still compacts when
-            // the local estimate was already under the target.
-            var honorForcedCompact = executionForce
-                && !(measuredBelowTarget && budgetBeforePrune is not null);
+            // Skip a forced checkpoint only when truncation itself crossed back under the
+            // trigger. Provider overflow still compact when the local estimate was already
+            // under the target: the API already rejected the payload.
+            var pruneDroppedBelowTarget = budgetBeforePrune is { } beforePrune
+                && beforePrune.TotalUtilization >= targetUtilization
+                && measuredBelowTarget;
+            var honorForcedCompact = executionForce && !pruneDroppedBelowTarget;
             pressure = ContextPressureEvaluator.Evaluate(
                 dynamicBudget,
                 cfg.DynamicCompaction,
