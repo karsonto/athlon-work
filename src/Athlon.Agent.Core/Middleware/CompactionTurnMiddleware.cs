@@ -157,7 +157,16 @@ public sealed class CompactionTurnMiddleware(
             return false;
         }
 
-        var beforeById = before.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        // Compaction can leave the same message Id twice in the list (a rewritten row kept
+        // beside its pre-compaction copy). ToDictionary would throw
+        // "An item with the same key has already been added" and fail the whole model call,
+        // so build the index by hand and keep the first occurrence per Id.
+        var beforeById = new Dictionary<string, ChatMessage>(before.Count, StringComparer.Ordinal);
+        foreach (var message in before)
+        {
+            beforeById.TryAdd(message.Id, message);
+        }
+
         var afterIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var message in after)
         {
