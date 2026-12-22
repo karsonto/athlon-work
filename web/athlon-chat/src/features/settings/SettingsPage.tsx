@@ -435,6 +435,15 @@ export function SettingsPage() {
                 {t("uiFontSizeHint", "左右滑动即可调整；松手后写入配置，立刻作用于聊天与设置页。")}
               </p>
             </div>
+            <Check
+              label={t("autoExpandRunningTools", "运行中的工具自动展开")}
+              checked={Boolean(s.autoExpandRunningTools)}
+              field="autoExpandRunningTools"
+              hint={t(
+                "autoExpandRunningToolsHint",
+                "开启后，正在运行的命令与文件写入会实时展开显示输出；关闭时默认折叠，需要时手动点开。切换会话或重新打开聊天后生效。"
+              )}
+            />
           </>
         );
       }

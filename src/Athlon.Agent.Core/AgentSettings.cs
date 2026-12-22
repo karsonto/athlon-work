@@ -377,6 +377,13 @@ public sealed class UiSettings
     public bool ShowToolCalls { get; set; } = true;
 
     /// <summary>
+    /// When true, a command / file-write activity item that is still running auto-expands to
+    /// show live output. Default false: running items stay folded and the user opens them.
+    /// Read per timeline mount, so a change applies on the next session switch or chat reload.
+    /// </summary>
+    public bool AutoExpandRunningTools { get; set; }
+
+    /// <summary>
     /// Master rollback switch for the session-switch fast path (C# replay cache + per-session chat
     /// snapshot). False restores the pre-optimization switch path end to end.
     /// </summary>

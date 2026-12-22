@@ -5,6 +5,8 @@ export interface SettingsStateSnapshot {
   fontSize?: number;
   fontSizeMin?: number;
   fontSizeMax?: number;
+  /** When true, running commands / file writes auto-expand with live output. */
+  autoExpandRunningTools?: boolean;
   languageOptions?: Array<{ value: string; label: string }>;
   terminalShellOptions?: Array<{ value: string; label: string }>;
   profileBackendOptions?: Array<{ value: string; label: string; disabled?: boolean }>;

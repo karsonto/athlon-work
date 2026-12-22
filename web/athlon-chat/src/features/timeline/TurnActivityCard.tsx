@@ -7,6 +7,7 @@ import { ThinkingOrbIcon } from "./icons/ThinkingOrbIcon";
 import { DiffLinesView } from "./DiffLinesView";
 import { FileWriteStreamView, countContentLines } from "./FileWriteStreamView";
 import { SubagentCard } from "./SubagentCard";
+import { useAutoExpandRunningTools } from "./useAutoExpandRunningTools";
 
 function getItemKey(item: TurnActivityItem, idx: number): string {
   return item.toolCallId || item.messageId || `${item.kind}-${idx}`;
@@ -286,6 +287,10 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   turnExpand?: { generation: number; expand: boolean };
   onToggleTurnExpand?: (expand: boolean) => void;
 }) {
+  // Settings-driven default for live output (composer Settings → 界面).
+  // Read once per mount: a change applies on the next session switch / chat reload.
+  const expandRunning = useAutoExpandRunningTools();
+
   const hasLiveStreamOutput = entry.items.some(
     (item) =>
       (isCommandRunning(item) && Boolean(item.body)) ||
@@ -295,15 +300,16 @@ export const TurnActivityCard = memo(function TurnActivityCard({
 
   const initialOpenKeys = useMemo(() => {
     const keys: Record<string, boolean> = {};
+    if (!expandRunning) return keys;
     entry.items.forEach((item, idx) => {
       if ((isCommandRunning(item) && item.body) || isFileWriteStreaming(item)) {
         keys[getItemKey(item, idx)] = true;
       }
     });
     return keys;
-  }, [entry.items]);
+  }, [entry.items, expandRunning]);
 
-  const [foldOpen, setFoldOpen] = useState(hasLiveStreamOutput);
+  const [foldOpen, setFoldOpen] = useState(hasLiveStreamOutput && expandRunning);
   const [openKeys, setOpenKeys] = useState<Record<string, boolean>>(initialOpenKeys);
   const requestedDetailRef = useRef<Set<string>>(new Set());
   // Live stream patches rewrite entry.items often; without this flag the auto-open effect
@@ -346,7 +352,7 @@ export const TurnActivityCard = memo(function TurnActivityCard({
   }, [turnExpand?.generation, turnExpand?.expand]);
 
   useEffect(() => {
-    if (!hasLiveStreamOutput || userCollapsedRef.current) {
+    if (!hasLiveStreamOutput || userCollapsedRef.current || !expandRunning) {
       return;
     }
 
@@ -365,7 +371,7 @@ export const TurnActivityCard = memo(function TurnActivityCard({
       });
       return changed ? next : prev;
     });
-  }, [hasLiveStreamOutput, entry.items]);
+  }, [hasLiveStreamOutput, entry.items, expandRunning]);
 
   const expandableKeys = useMemo(() => {
     const keys: string[] = [];

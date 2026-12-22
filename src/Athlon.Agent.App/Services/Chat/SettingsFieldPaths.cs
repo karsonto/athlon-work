@@ -13,6 +13,8 @@ internal static class SettingsFieldPaths
         ["fontSize"] = "fontSize",
         ["ui.fontSize"] = "fontSize",
         ["uiFontSize"] = "fontSize",
+        ["ui.autoExpandRunningTools"] = "autoExpandRunningTools",
+        ["autoExpandRunningTools"] = "autoExpandRunningTools",
         ["model.provider"] = "modelProvider",
         ["modelProvider"] = "modelProvider",
         ["model.endpoint"] = "modelEndpoint",
