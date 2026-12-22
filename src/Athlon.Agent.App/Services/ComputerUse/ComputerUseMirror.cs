@@ -26,8 +26,14 @@ public enum ComputerUseMirrorMode
     /// <summary>Live Windows Graphics Capture of one display.</summary>
     Monitor = 2,
 
-    /// <summary>Low-rate desktop polling: Graphics Capture was unavailable or refused this target.</summary>
-    DesktopPolling = 3
+    /// <summary>Low-rate desktop polling of a display target, when Graphics Capture is unavailable.</summary>
+    DesktopPolling = 3,
+
+    /// <summary>
+    /// The target cannot be captured as itself. Nothing is published, so the monitor keeps its last
+    /// correct picture instead of showing a desktop rectangle labelled as the target window.
+    /// </summary>
+    Unavailable = 4
 }
 
 /// <summary>
@@ -93,6 +99,12 @@ public sealed class ComputerUseMirror : IDisposable
     private volatile bool _stopRequested;
     private int _mode;
 
+    /// <summary>
+    /// Why the current target cannot be mirrored, when it cannot. Null while the mirror is healthy or
+    /// idle, so the monitor can distinguish "nothing to mirror yet" from "this window refuses".
+    /// </summary>
+    private volatile string? _unavailableReason;
+
     public ComputerUseMirror(ComputerUseMirrorTargetStore targets, ComputerUseMirrorFeed feed)
     {
         _targets = targets ?? throw new ArgumentNullException(nameof(targets));
@@ -120,6 +132,9 @@ public sealed class ComputerUseMirror : IDisposable
 
     /// <summary>The mode the capture thread last entered.</summary>
     public ComputerUseMirrorMode Mode => (ComputerUseMirrorMode)Volatile.Read(ref _mode);
+
+    /// <summary>Why the current target is not mirrorable, or null when it is (or nothing is).</summary>
+    public string? UnavailableReason => Volatile.Read(ref _unavailableReason);
 
     /// <summary>
     /// True while the mirror has a picture of its own to show. The monitor uses this to decide
@@ -224,6 +239,17 @@ public sealed class ComputerUseMirror : IDisposable
                 continue;
             }
 
+            // A nameable target that could not be captured as itself. Mirroring the desktop instead
+            // would show whichever window is on top — normally Athlon's own shell — and present it as
+            // the application the agent is operating. Freezing on the last correct picture and
+            // saying why is the only honest option.
+            if (!target.IsMirrorable)
+            {
+                SetUnavailable(target.UnavailableReason);
+                Wait(token, PollInterval);
+                continue;
+            }
+
             var generation = Volatile.Read(ref _generation);
             SetMode(target.TargetsWindow ? ComputerUseMirrorMode.Window : ComputerUseMirrorMode.Monitor);
 
@@ -233,9 +259,15 @@ public sealed class ComputerUseMirror : IDisposable
                 {
                     RunGraphicsCapture(target, generation, token);
                 }
+                else if (!target.TargetsWindow)
+                {
+                    // No Graphics Capture at all, but the target really is a display, so a slow BitBlt
+                    // of that display is still the right picture.
+                    RunDesktopPolling(target, generation, token);
+                }
                 else
                 {
-                    RunDesktopPolling(target, generation, token);
+                    SetUnavailable("Windows Graphics Capture is not available on this system.");
                 }
             }
             catch (OperationCanceledException)
@@ -251,10 +283,19 @@ public sealed class ComputerUseMirror : IDisposable
                     break;
                 }
 
-                // Graphics Capture refused this target — a closed handle, a driver reset, a window
-                // that cannot be composed. Poll the desktop rectangle so the monitor degrades to a
-                // slow picture instead of freezing on the last one with no explanation.
-                Debug.WriteLine($"[ComputerUseMirror] falling back to desktop polling: {ex.Message}");
+                // Graphics Capture refused this target — a closed handle, a driver reset, or a
+                // DirectComposition-hosted client (Chromium/CEF office suites) that never produces a
+                // composited frame. That is precisely the case the old desktop fallback corrupted: it
+                // returned a live picture of whatever window sat on top and the monitor showed it as
+                // the target. For a window target, stop and say so; only a display target may degrade
+                // to polling, because there the rectangle is the target.
+                Debug.WriteLine($"[ComputerUseMirror] capture refused target: {ex.Message}");
+                if (target.TargetsWindow)
+                {
+                    SetUnavailable(ex.Message);
+                    continue;
+                }
+
                 try
                 {
                     RunDesktopPolling(target, generation, token);
@@ -281,9 +322,10 @@ public sealed class ComputerUseMirror : IDisposable
     /// </summary>
     private void RunGraphicsCapture(ComputerUseMirrorTarget target, int generation, CancellationToken token)
     {
+        // Only a real window target can be "gone or minimized"; a display target carries no handle and
+        // must not be rejected by a check meant for windows.
         if (target.TargetsWindow
-            && (target.WindowHandle == 0
-                || !IsWindow(new IntPtr(target.WindowHandle))
+            && (!IsWindow(new IntPtr(target.WindowHandle))
                 || IsIconic(new IntPtr(target.WindowHandle))))
         {
             throw new InvalidOperationException("The mirrored window is gone or minimized.");
@@ -399,11 +441,21 @@ public sealed class ComputerUseMirror : IDisposable
     }
 
     /// <summary>
-    /// Low-rate desktop polling used when Graphics Capture is unavailable or keeps refusing the
-    /// target. Slow on purpose: this is the degraded path, and the point is that the preview moves.
+    /// Low-rate desktop polling of a display target when Graphics Capture is unavailable. Slow on
+    /// purpose: this is the degraded path, and the point is that the preview moves.
+    ///
+    /// Only display targets reach here. A window target must never be polled this way: BitBlt of the
+    /// window's rectangle returns whatever window is on top of it, which is how the monitor ended up
+    /// showing Athlon's own shell as if it were the operated application.
     /// </summary>
     private void RunDesktopPolling(ComputerUseMirrorTarget target, int generation, CancellationToken token)
     {
+        if (target.TargetsWindow)
+        {
+            SetMode(ComputerUseMirrorMode.Unavailable);
+            return;
+        }
+
         SetMode(ComputerUseMirrorMode.DesktopPolling);
         Interlocked.Exchange(ref _sessionHasFrame, 0);
 
@@ -523,20 +575,11 @@ public sealed class ComputerUseMirror : IDisposable
     }
 
     /// <summary>
-    /// Region to poll. A still-living window wins, so the fallback keeps covering the application
-    /// rather than jumping to whichever monitor the rectangle happens to touch.
+    /// Region to poll. Only reachable for display targets, so the monitor is resolved from the
+    /// rectangle's centre; a window target never gets polled (see <see cref="RunDesktopPolling"/>).
     /// </summary>
     private static (int Left, int Top, int Width, int Height) ResolveDesktopRect(ComputerUseMirrorTarget target)
     {
-        if (target.TargetsWindow
-            && ComputerUseCaptureService.TryGetWindowBoundsByHandle(
-                target.WindowHandle,
-                out var bounds,
-                out _))
-        {
-            return (bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-        }
-
         var centerX = target.Left + Math.Max(1, target.Width / 2);
         var centerY = target.Top + Math.Max(1, target.Height / 2);
         if (ComputerUseCaptureService.TryGetMonitorBoundsAt(centerX, centerY, out var monitor))
@@ -600,6 +643,24 @@ public sealed class ComputerUseMirror : IDisposable
         NotifyChanged();
     }
 
+    /// <summary>
+    /// Marks the target as not mirrorable and records why. Passing null clears the reason, so a
+    /// target that starts working again does not keep the monitor's error text.
+    /// </summary>
+    private void SetUnavailable(string? reason)
+    {
+        var previous = Volatile.Read(ref _unavailableReason);
+        if (string.Equals(previous, reason, StringComparison.Ordinal))
+        {
+            SetMode(ComputerUseMirrorMode.Unavailable);
+            return;
+        }
+
+        Volatile.Write(ref _unavailableReason, reason);
+        SetMode(ComputerUseMirrorMode.Unavailable);
+        NotifyChanged();
+    }
+
     private void NotifyChanged() => Changed?.Invoke(this, EventArgs.Empty);
 
     private static void Wait(CancellationToken token, TimeSpan interval)
@@ -620,6 +681,13 @@ public sealed class ComputerUseMirror : IDisposable
 
     private static Wgc.GraphicsCaptureItem CreateItem(ComputerUseMirrorTarget target)
     {
+        // Only a real window target may be captured by handle; a display target resolves a monitor
+        // instead. Guarding here keeps a zero handle from ever reaching CreateForWindow.
+        if (!target.TargetsWindow && target.Kind != ComputerUseMirrorTargetKind.Monitor)
+        {
+            throw new InvalidOperationException("The mirror target cannot be captured.");
+        }
+
         var initHr = RoInitialize(RoInitMultithreaded);
         if (initHr < 0 && initHr != RpcChangedMode)
         {

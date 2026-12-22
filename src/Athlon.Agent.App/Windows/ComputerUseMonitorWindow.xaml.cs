@@ -148,11 +148,21 @@ public partial class ComputerUseMonitorWindow : Window
             ? Strings.Get("ComputerUse_MonitorResume")
             : Strings.Get("ComputerUse_MonitorPause");
 
-        StatusText.Text = suspended
-            ? Strings.Get("ComputerUse_MonitorPaused")
-            : _shell.IsBusy
-                ? Strings.Get("ComputerUse_MonitorBusy")
-                : Strings.Get("ComputerUse_MonitorIdle");
+        // The status line is the only place that can explain a frozen picture. A paused run and an
+        // uncapturable window are both "not moving", but only one of them is the user's own doing,
+        // so the explanation wins over both while it is true.
+        if (_mirror.Mode == ComputerUseMirrorMode.Unavailable)
+        {
+            StatusText.Text = DescribeUnavailable();
+        }
+        else
+        {
+            StatusText.Text = suspended
+                ? Strings.Get("ComputerUse_MonitorPaused")
+                : _shell.IsBusy
+                    ? Strings.Get("ComputerUse_MonitorBusy")
+                    : Strings.Get("ComputerUse_MonitorIdle");
+        }
 
         // Rebuilding the list every 600 ms handed the ItemsControl a new collection that was
         // identical to the old one, so it re-templated the action lines on every tick.
@@ -243,17 +253,42 @@ public partial class ComputerUseMonitorWindow : Window
 
     private void UpdateLiveBadge()
     {
-        var live = _mirror.IsProducingFrames;
-        LiveBadge.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-        LiveBadge.ToolTip = _mirror.Mode switch
+        var mode = _mirror.Mode;
+        var live = _mirror.IsProducingFrames && mode != ComputerUseMirrorMode.Unavailable;
+
+        // Three states, not two. "Unavailable" has to be visible: the picture on screen is a frozen
+        // last-known-good frame, and a badge that silently disappeared would read as "the mirror is
+        // just not running" rather than "this window cannot be mirrored".
+        LiveBadge.Visibility = live || mode == ComputerUseMirrorMode.Unavailable
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        LiveBadge.ToolTip = mode switch
         {
             ComputerUseMirrorMode.Window => Strings.Get("ComputerUse_MonitorLiveWindow"),
             ComputerUseMirrorMode.Monitor => Strings.Get("ComputerUse_MonitorLiveMonitor"),
             // Worth surfacing: this is the degraded path, and a user who expects 30 fps should be
             // told why they are seeing four instead of being left to guess.
             ComputerUseMirrorMode.DesktopPolling => Strings.Get("ComputerUse_MonitorLivePolling"),
+            ComputerUseMirrorMode.Unavailable => DescribeUnavailable(),
             _ => Strings.Get("ComputerUse_MonitorLive")
         };
+    }
+
+    /// <summary>
+    /// Why the live mirror gave up on the current target, in the capture backend's own words.
+    ///
+    /// The picture stays on the last frame that was actually correct, so the only way the user can
+    /// tell "nothing has changed" from "this window cannot be captured" is this text. Chromium/CEF
+    /// clients such as the OA suite are the common cause: they host their UI in a DirectComposition
+    /// surface that neither Graphics Capture nor PrintWindow renders on every machine.
+    /// </summary>
+    private string DescribeUnavailable()
+    {
+        var reason = _mirror.UnavailableReason;
+        return string.IsNullOrWhiteSpace(reason)
+            ? Strings.Get("ComputerUse_MonitorUnavailable")
+            : Strings.Format("ComputerUse_MonitorUnavailableReason", reason);
     }
 
     private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -833,6 +833,12 @@ Hold to talk</value>
   <data name="ComputerUse_MonitorLivePolling" xml:space="preserve">
     <value>Slow polling: window capture unavailable, fell back to the desktop</value>
   </data>
+  <data name="ComputerUse_MonitorUnavailable" xml:space="preserve">
+    <value>No live mirror: this window cannot be captured. Showing the last correct screenshot.</value>
+  </data>
+  <data name="ComputerUse_MonitorUnavailableReason" xml:space="preserve">
+    <value>No live mirror: {0}</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>Approve</value>
   </data>

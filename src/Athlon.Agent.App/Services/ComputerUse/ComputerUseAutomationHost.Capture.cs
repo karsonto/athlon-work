@@ -80,12 +80,7 @@ public sealed partial class ComputerUseAutomationHost
         // that window instead of repainting once per observe. Published here rather than in the tool
         // handler: this is the one place that knows which window or rectangle the capture resolved
         // to, and it runs for every observe, including the ones the model never sees a picture from.
-        mirrorTargets?.Publish(
-            (long)rootHandle,
-            desktop.Left,
-            desktop.Top,
-            desktop.Width,
-            desktop.Height);
+        PublishMirrorTarget(target, desktop, rootHandle);
 
         if (!includeUiTree)
         {
@@ -460,6 +455,77 @@ public sealed partial class ComputerUseAutomationHost
         {
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Decides what the floating monitor may mirror for this capture.
+    ///
+    /// The rule that matters: a window was requested but the result carries no window handle, so the
+    /// pixels in hand describe a desktop rectangle rather than the target. Publishing that as a
+    /// display target is what made the monitor show Athlon's own shell — the cursor happened to be
+    /// over the agent window, and a desktop capture returns whatever is on top. A live mirror of the
+    /// wrong window is worse than a frozen picture of the right one, so this publishes "nothing" with
+    /// a reason instead.
+    ///
+    /// <para>
+    /// A cursor-monitor capture with no target at all is different: the model asked for "whatever the
+    /// pointer is on", so that rectangle genuinely is what it meant to look at.
+    /// </para>
+    /// </summary>
+    private void PublishMirrorTarget(
+        ComputerUseObserveTarget? target,
+        ComputerUseCapturedDesktop desktop,
+        nint rootHandle)
+    {
+        if (mirrorTargets is null)
+        {
+            return;
+        }
+
+        if (rootHandle != 0)
+        {
+            mirrorTargets.Publish(
+                (long)rootHandle,
+                desktop.Left,
+                desktop.Top,
+                desktop.Width,
+                desktop.Height,
+                ComputerUseMirrorTargetKind.Window);
+            return;
+        }
+
+        // A window was named but nothing window-shaped came back: a desktop rectangle or a monitor
+        // capture that cannot stand in for it.
+        if (target?.TargetsWindow == true)
+        {
+            mirrorTargets.Clear(DescribeMirrorUnavailable(target));
+            return;
+        }
+
+        mirrorTargets.Publish(
+            0,
+            desktop.Left,
+            desktop.Top,
+            desktop.Width,
+            desktop.Height,
+            ComputerUseMirrorTargetKind.Monitor);
+    }
+
+    /// <summary>
+    /// One-line explanation for the monitor when the requested window cannot be mirrored: the
+    /// backend's own words when it has them, otherwise the title that could not be resolved.
+    /// </summary>
+    private string DescribeMirrorUnavailable(ComputerUseObserveTarget target)
+    {
+        if (windowCapture?.LastFailureReason is { Length: > 0 } backendReason)
+        {
+            return backendReason;
+        }
+
+        var name = target.WindowTitle
+            ?? target.WindowProcessName
+            ?? (target.WindowHandle is { } hwnd ? $"hwnd {hwnd}" : "the target window");
+        return $"{name} returned no window pixels; the capture fell back to a desktop rectangle.";
     }
 
     /// <summary>
