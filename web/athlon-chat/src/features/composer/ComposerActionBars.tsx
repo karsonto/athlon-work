@@ -241,7 +241,9 @@ export function TaskPanelBar({
   tasks: SessionTaskItem[];
   visible: boolean;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  // Default folded: the header summary (done/total · active task) stays visible,
+  // so a restart or a new session does not push the timeline up with a full plan.
+  const [expanded, setExpanded] = useState(false);
 
   const { doneCount, activeTitle } = useMemo(() => {
     let done = 0;

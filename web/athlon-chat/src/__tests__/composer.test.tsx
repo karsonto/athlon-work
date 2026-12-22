@@ -232,6 +232,10 @@ describe("ComposerDock", () => {
     );
 
     expect(screen.getByText("Tasks")).toBeInTheDocument();
+    // Folded by default: the plan list stays hidden until the header is clicked.
+    expect(document.querySelector(".composer-task-list")).toBeNull();
+    expect(screen.queryByText("Ship design parity")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand tasks" }));
     expect(screen.getByText("Ship design parity")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear task plan" }));
     expect(postMock).toHaveBeenCalledWith(
@@ -252,13 +256,13 @@ describe("ComposerDock", () => {
       />
     );
 
-    expect(document.querySelector(".composer-task-list")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Collapse tasks" }));
     expect(document.querySelector(".composer-task-list")).toBeNull();
     expect(screen.getByText(/1\/2 · Wire collapse/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Expand tasks" }));
     expect(document.querySelector(".composer-task-list")).toBeTruthy();
     expect(screen.getByText("Wire collapse")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse tasks" }));
+    expect(document.querySelector(".composer-task-list")).toBeNull();
   });
 
   it("clears composer text immediately on send", () => {

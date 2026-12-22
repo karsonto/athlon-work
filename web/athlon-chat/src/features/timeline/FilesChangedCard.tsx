@@ -16,7 +16,8 @@ export const FilesChangedCard = memo(function FilesChangedCard({
   const [openPaths, setOpenPaths] = useState<Record<string, boolean>>({});
   // Collapsed by the same affordance the composer Tasks panel uses: a chevron header
   // that hides the list but keeps the card's actions reachable.
-  const [collapsed, setCollapsed] = useState(false);
+  // Folded by default; the title, +N/-N counts and Review stay reachable.
+  const [collapsed, setCollapsed] = useState(true);
 
   const files = entry.files;
   const totalAdded = files.reduce((s, f) => s + (Number(f.added) || 0), 0);
