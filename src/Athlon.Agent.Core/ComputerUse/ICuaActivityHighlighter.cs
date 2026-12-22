@@ -32,6 +32,9 @@ public sealed class ComputerUsePointerGate
 {
     private int _suspended;
 
+    /// <summary>Created by the first waiter; completing it releases everyone parked at the gate.</summary>
+    private TaskCompletionSource? _resume;
+
     /// <summary>True when pointer input must be refused.</summary>
     public bool IsSuspended => Volatile.Read(ref _suspended) != 0;
 
@@ -39,6 +42,50 @@ public sealed class ComputerUsePointerGate
     public bool SetSuspended(bool suspended)
     {
         var previous = Interlocked.Exchange(ref _suspended, suspended ? 1 : 0);
+        if (!suspended)
+        {
+            ReleaseWaiters();
+        }
+
         return previous != 0;
+    }
+
+    /// <summary>
+    /// Waits until pointer input is allowed again.
+    ///
+    /// Pause means the user has taken the desktop back; it does not mean the run failed. Refusing
+    /// the action made the model read a temporary handover as "this is not allowed" and re-plan the
+    /// step — often into something worse. Parking here instead keeps the plan intact: the action
+    /// simply happens after the user is done.
+    ///
+    /// The cancellation token is what turns "paused" into "stopped", so an Abort during a pause
+    /// still ends the run instead of hanging on it.
+    /// </summary>
+    public Task WaitWhileSuspendedAsync(CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
+
+        if (!IsSuspended)
+        {
+            return Task.CompletedTask;
+        }
+
+        var resume = Volatile.Read(ref _resume);
+        if (resume is null)
+        {
+            var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            resume = Interlocked.CompareExchange(ref _resume, created, null) ?? created;
+        }
+
+        return resume.Task.WaitAsync(cancellationToken);
+    }
+
+    private void ReleaseWaiters()
+    {
+        var waiting = Interlocked.Exchange(ref _resume, null);
+        waiting?.TrySetResult();
     }
 }

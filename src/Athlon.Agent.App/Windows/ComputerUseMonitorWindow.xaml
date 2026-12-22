@@ -45,19 +45,46 @@
                         ToolTip="{loc:Localize Key=Common_Close}" />
             </Grid>
 
+            <!-- The picture is the zoom surface. Clipping keeps a scaled frame inside the rounded
+                 card instead of spilling over the chrome; the transforms live on the Image so a
+                 live frame update never resets the user's zoom. -->
             <Border Margin="0,8,0,0"
                     Background="{DynamicResource Brush.AppBackground}"
                     CornerRadius="8"
+                    ClipToBounds="True"
                     MinHeight="80">
-                <Image x:Name="Thumbnail"
-                       MaxHeight="190"
-                       Stretch="Uniform" />
+                <Grid x:Name="PreviewHost"
+                      Background="Transparent"
+                      MouseLeftButtonDown="Preview_OnMouseLeftButtonDown"
+                      MouseLeftButtonUp="Preview_OnMouseLeftButtonUp"
+                      MouseMove="Preview_OnMouseMove"
+                      MouseWheel="Preview_OnMouseWheel">
+                    <Image x:Name="Thumbnail"
+                           MaxHeight="190"
+                           Stretch="Uniform"
+                           RenderTransformOrigin="0.5,0.5">
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="PreviewScale" />
+                                <TranslateTransform x:Name="PreviewOffset" />
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
+                </Grid>
             </Border>
 
             <TextBlock x:Name="StatusText"
                        Margin="0,8,0,0"
                        FontSize="11"
                        Foreground="{DynamicResource Brush.SubtleText}"
+                       TextTrimming="CharacterEllipsis"
+                       TextWrapping="NoWrap" />
+
+            <TextBlock x:Name="ZoomHint"
+                       Margin="0,4,0,0"
+                       FontSize="10"
+                       Foreground="{DynamicResource Brush.SubtleText}"
+                       Text="{loc:Localize Key=ComputerUse_MonitorZoomHint}"
                        TextTrimming="CharacterEllipsis"
                        TextWrapping="NoWrap" />
 
@@ -74,12 +101,19 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <Button x:Name="StopButton"
-                    Margin="0,10,0,0"
-                    Padding="10,5"
-                    HorizontalAlignment="Right"
-                    Content="{loc:Localize Key=Chat_PauseReplyTooltip}"
-                    Click="StopButton_OnClick" />
+            <StackPanel Margin="0,10,0,0"
+                        HorizontalAlignment="Right"
+                        Orientation="Horizontal">
+                <Button x:Name="PauseButton"
+                        Margin="0,0,8,0"
+                        Padding="10,5"
+                        Content="{loc:Localize Key=ComputerUse_MonitorPause}"
+                        Click="PauseButton_OnClick" />
+                <Button x:Name="StopButton"
+                        Padding="10,5"
+                        Content="{loc:Localize Key=Chat_PauseReplyTooltip}"
+                        Click="StopButton_OnClick" />
+            </StackPanel>
         </StackPanel>
     </Border>
 </Window>

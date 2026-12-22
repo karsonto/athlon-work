@@ -335,15 +335,17 @@ public sealed partial class ComputerUseAutomationHost
                     _latestFrame = null;
                 }
 
-                // Everything from here moves the real pointer or types into an application. Refusal
-                // happens before the indicator so a suspended pointer never looks like it may act.
-                if (pointerGate is { IsSuspended: true }
-                    && ComputerUseActionKinds.IsPointerAction(request.Action))
+                // Everything from here moves the real pointer, types into an application, or scrolls
+                // it. A user who paused has taken the desktop back; that is a handover, not a
+                // refusal, so park until they resume instead of failing the action. Throwing made
+                // the model read a temporary pause as "not allowed" and re-plan the step.
+                //
+                // Every action waits, not only pointer ones: pausing used to protect clicks while a
+                // paused run kept typing and scrolling into whatever the user was doing. The wait
+                // runs before the indicator so a paused run never looks like it is about to act.
+                if (pointerGate is not null)
                 {
-                    throw new ComputerUseException(
-                        "cua.pointer_suspended",
-                        "Computer Use pointer input is suspended.",
-                        "Resume pointer input in the Computer Use panel, then retry.");
+                    await pointerGate.WaitWhileSuspendedAsync(ct).ConfigureAwait(false);
                 }
 
                 await ShowActivityHintAsync(request, frame, hasElementId, x, y, ct).ConfigureAwait(false);

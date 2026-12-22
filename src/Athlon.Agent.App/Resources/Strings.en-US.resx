@@ -809,6 +809,18 @@ Hold to talk</value>
   <data name="ComputerUse_MonitorIdle" xml:space="preserve">
     <value>Idle: describe the task in the chat</value>
   </data>
+  <data name="ComputerUse_MonitorPause" xml:space="preserve">
+    <value>Pause and take over</value>
+  </data>
+  <data name="ComputerUse_MonitorResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="ComputerUse_MonitorPaused" xml:space="preserve">
+    <value>Paused: the desktop is yours. Press Resume to let the agent continue.</value>
+  </data>
+  <data name="ComputerUse_MonitorZoomHint" xml:space="preserve">
+    <value>Click to zoom · drag to pan · wheel to scale · Esc to restore</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>Approve</value>
   </data>

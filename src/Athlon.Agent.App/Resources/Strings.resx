@@ -809,6 +809,18 @@
   <data name="ComputerUse_MonitorIdle" xml:space="preserve">
     <value>待命：在对话里说明要做什么</value>
   </data>
+  <data name="ComputerUse_MonitorPause" xml:space="preserve">
+    <value>暂停并接管</value>
+  </data>
+  <data name="ComputerUse_MonitorResume" xml:space="preserve">
+    <value>继续</value>
+  </data>
+  <data name="ComputerUse_MonitorPaused" xml:space="preserve">
+    <value>已暂停：桌面已交给你，点“继续”让 agent 接着做</value>
+  </data>
+  <data name="ComputerUse_MonitorZoomHint" xml:space="preserve">
+    <value>单击放大 · 拖动平移 · 滚轮缩放 · Esc 还原</value>
+  </data>
   <data name="Common_Approve" xml:space="preserve">
     <value>允许</value>
   </data>
