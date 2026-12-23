@@ -463,31 +463,31 @@ public partial class MainShellViewModel
         }
 
         _sessionNavigation.InvalidateDisplayPage(sessionId);
-        var rebuiltPage = await _storage.LoadConversationDisplayPageAsync(
-                sessionId,
-                cursor: null,
-                pageSize: ConversationDisplayLimits.PageSize)
-            .ConfigureAwait(true);
+        // Reload through the same snapshot path as first paint so the tail page, older cursor and
+        // turn-start activity backfill stay on one source (human track when events.jsonl exists).
+        var rebuilt = await _sessionNavigation.LoadSnapshotAsync(sessionId).ConfigureAwait(true);
         if (!IsSessionLoadCurrent(loadGeneration))
         {
             return;
         }
 
-        _olderDisplayCursor = rebuiltPage.OlderCursor;
-        _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
-        var rebuiltMessages = rebuiltPage.Messages.Count > 0
-            ? rebuiltPage.Messages
+        var rebuiltMessages = rebuilt is { DisplayMessages.Count: > 0 }
+            ? rebuilt.DisplayMessages
             : humanTrack.TakeLast(ConversationDisplayLimits.PageSize).ToArray();
+        var rebuiltActivity = rebuilt is { ActivitySource.Count: > 0 }
+            ? rebuilt.ActivitySource
+            : rebuiltMessages;
+        _olderDisplayCursor = rebuilt?.OlderDisplayCursor;
+        _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
 
         // First paint already rendered this exact page: replaying it a second time would clear and
         // rebuild the whole timeline for identical pixels, which is both the largest remaining cost
-        // of a switch and the reason the content blinks and loses its scroll position. The check is
-        // strict (id/role/text/tool/reasoning/attachments per position) and also covers the activity
-        // source, because turn folds are derived from it: any difference in either falls through to
-        // the authoritative rebuild below.
+        // of a switch and the reason the content blinks and loses its scroll position. Compare the
+        // visible page only — the activity source is allowed to be longer when the page starts
+        // mid-turn, and requiring it to equal the page forced a second replay that dropped the
+        // turn's user row.
         if (!preserveActiveTurn
-            && SessionDisplayEquivalence.AreEquivalent(_activeUi.DisplayMessagesSnapshot, rebuiltMessages)
-            && SessionDisplayEquivalence.AreEquivalent(_activeUi.ActivitySourceMessages, rebuiltMessages))
+            && SessionDisplayEquivalence.AreEquivalent(_activeUi.DisplayMessagesSnapshot, rebuiltMessages))
         {
             ChatRenderTrace.Record(
                 "adoptSkipped",
@@ -505,7 +505,7 @@ public partial class MainShellViewModel
             adopted,
             rebuiltMessages,
             synthesizeInterruptedToolResults: false,
-            activitySourceMessages: rebuiltMessages,
+            activitySourceMessages: rebuiltActivity,
             preserveActiveTurn: preserveActiveTurn).ConfigureAwait(true);
 
         if (_savedChatView is not null)

@@ -15,7 +15,9 @@ namespace Athlon.Agent.App.Services;
 /// <para>Comparison is deliberately strict so a skip can only ever preserve what was already
 /// correct: same count, and for each position the same id, role, text, tool-call payload, reasoning
 /// and attachment set. Anything else — an appended message, a streamed rewrite, a tool turning
-/// from running to done — fails the check and the caller falls back to the normal rebuild.</para>
+/// from running to done — fails the check and the caller falls back to the normal rebuild.
+/// Activity-source backfill is not part of this check: a tail page may start mid-turn, and the
+/// extra prefix exists only so replay can keep that turn's user row.</para>
 /// </summary>
 internal static class SessionDisplayEquivalence
 {

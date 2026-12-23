@@ -186,7 +186,9 @@ public sealed class SessionNavigationStore
              && cursor is not null;
              page++)
         {
-            var older = await _storage.LoadConversationDisplayPageAsync(
+            // Same pager as scroll-up: event-backed cursors are human-track indexes, not jsonl
+            // byte offsets. Reading jsonl here left mid-turn tail pages without their user row.
+            var older = await LoadOlderDisplayPageAsync(
                     sessionId,
                     cursor,
                     ConversationDisplayLimits.PageSize,

@@ -1,6 +1,7 @@
 using System.Linq;
 using Athlon.Agent.App.Services;
 using Athlon.Agent.Core;
+using Athlon.Agent.Core.SessionEvents;
 
 namespace Athlon.Agent.Tests;
 
@@ -328,6 +329,45 @@ public sealed class SessionNavigationStoreTests
 
         Assert.Equal(45, ExploredCount(complete));
         Assert.True(ExploredCount(truncated) < ExploredCount(complete));
+    }
+
+    [Fact]
+    public async Task LoadSnapshotAsync_EventBackedMidTurnPage_BackfillsUserFromHumanTrack()
+    {
+        var user = ChatMessage.Create(MessageRole.User, "分析项目代码");
+        var reads = Enumerable.Range(1, 45)
+            .Select(i => ChatMessage.Create(MessageRole.Tool, $"ToolCallId: call-{i}\nTool `file_read` succeeded."))
+            .ToArray();
+        var assistant = ChatMessage.Create(MessageRole.Assistant, "报告");
+        var all = new List<ChatMessage> { user };
+        all.AddRange(reads);
+        all.Add(assistant);
+
+        var session = AgentSession.Create("event-mid-turn").WithMessages(all);
+        var events = new NullSessionEventStore();
+        await events.LoadOrSynthesizeAsync(session.Id, all);
+        var storage = new CapturingStorage
+        {
+            SessionToLoad = session,
+            MetadataEntry = new SessionIndexEntry(
+                session.Id,
+                session.Title,
+                "/tmp/" + session.Id,
+                session.UpdatedAt,
+                all.Count,
+                null,
+                null),
+            DisplayMessagesToLoad = Array.Empty<ChatMessage>()
+        };
+        var store = new SessionNavigationStore(storage, eventStore: events);
+
+        var snapshot = await store.LoadSnapshotAsync(session.Id);
+
+        Assert.Equal(ConversationDisplayLimits.PageSize, snapshot!.DisplayMessages.Count);
+        Assert.True(ConversationActivitySource.NeedsTurnStartBackfill(snapshot.DisplayMessages));
+        Assert.False(ConversationActivitySource.NeedsTurnStartBackfill(snapshot.ActivitySource));
+        Assert.Equal(user.Id, snapshot.ActivitySource[0].Id);
+        Assert.Equal(0, storage.LoadDisplayCount);
     }
 
     [Fact]
