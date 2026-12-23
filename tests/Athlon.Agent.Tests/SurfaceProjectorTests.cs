@@ -179,4 +179,38 @@ public sealed class SurfaceProjectorTests
             messages.Select(m => m.Id),
             SurfaceProjector.ProjectHumanTrack(events).Select(m => m.Id));
     }
+
+    [Fact]
+    public void ProjectModelSurface_DuplicateAppendSameId_KeepsOneRow()
+    {
+        var first = ChatMessage.CreateWithId("9be543c2eee44810a896782e5fef5298", MessageRole.User, "first");
+        var second = ChatMessage.CreateWithId("9be543c2eee44810a896782e5fef5298", MessageRole.User, "second");
+        var reply = ChatMessage.CreateWithId("a1", MessageRole.Assistant, "yo");
+
+        var events = new List<SessionEvent>
+        {
+            SessionEvent.MessageAppend(1, first),
+            SessionEvent.MessageAppend(2, reply),
+            SessionEvent.MessageAppend(3, second)
+        };
+
+        var model = SurfaceProjector.ProjectModelSurface(events);
+        Assert.Equal(["9be543c2eee44810a896782e5fef5298", "a1"], model.Select(m => m.Id).ToArray());
+        Assert.Equal("second", model[0].Content);
+        Assert.Equal(1, SurfaceProjector.FindModelSurfaceSeq(events, first.Id));
+
+        var human = SurfaceProjector.ProjectHumanTrack(events);
+        Assert.Equal(["9be543c2eee44810a896782e5fef5298", "a1"], human.Select(m => m.Id).ToArray());
+        Assert.Equal("second", human[0].Content);
+    }
+
+    [Fact]
+    public void Synthesize_SkipsDuplicateMessageIds()
+    {
+        var first = ChatMessage.CreateWithId("u1", MessageRole.User, "first");
+        var dup = ChatMessage.CreateWithId("u1", MessageRole.User, "later");
+        var events = SessionEventSynthesizer.FromMessages([first, dup]);
+        Assert.Single(events);
+        Assert.Equal("later", events[0].Message!.Content);
+    }
 }

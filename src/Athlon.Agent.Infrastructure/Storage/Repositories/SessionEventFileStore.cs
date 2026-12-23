@@ -28,12 +28,9 @@ public sealed class SessionEventFileStore(SessionDirectoryService sessionDirecto
 
         using (await SessionWriteLock.AcquireAsync(sessionId, cancellationToken).ConfigureAwait(false))
         {
-            var path = GetPath(sessionId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var line = JsonSerializer.Serialize(sessionEvent, JsonFileStore.JsonLineOptions) + Environment.NewLine;
-            await FileIoRetry.RunAsync(
-                () => File.AppendAllTextAsync(path, line, SessionDirectoryService.Utf8Bom, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
+            var existing = await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            var prepared = SessionEventLog.PrepareAppend(existing, sessionEvent);
+            await AppendPreparedAsync(sessionId, [prepared], cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -49,17 +46,7 @@ public sealed class SessionEventFileStore(SessionDirectoryService sessionDirecto
 
         using (await SessionWriteLock.AcquireAsync(sessionId, cancellationToken).ConfigureAwait(false))
         {
-            var path = GetPath(sessionId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var builder = new System.Text.StringBuilder();
-            foreach (var sessionEvent in sessionEvents)
-            {
-                builder.AppendLine(JsonSerializer.Serialize(sessionEvent, JsonFileStore.JsonLineOptions));
-            }
-
-            await FileIoRetry.RunAsync(
-                () => File.AppendAllTextAsync(path, builder.ToString(), SessionDirectoryService.Utf8Bom, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
+            await AppendManyUnlockedAsync(sessionId, sessionEvents, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -104,19 +91,63 @@ public sealed class SessionEventFileStore(SessionDirectoryService sessionDirecto
         IReadOnlyList<ChatMessage> fallbackMessages,
         CancellationToken cancellationToken = default)
     {
-        var existing = await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        if (existing.Count > 0)
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
-            return existing;
+            return Array.Empty<SessionEvent>();
         }
 
-        var synthesized = SessionEventSynthesizer.FromMessages(fallbackMessages);
-        if (synthesized.Count > 0)
+        using (await SessionWriteLock.AcquireAsync(sessionId, cancellationToken).ConfigureAwait(false))
         {
-            await AppendManyAsync(sessionId, synthesized, cancellationToken).ConfigureAwait(false);
+            var existing = await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            if (existing.Count > 0)
+            {
+                return existing;
+            }
+
+            var synthesized = SessionEventSynthesizer.FromMessages(fallbackMessages);
+            if (synthesized.Count > 0)
+            {
+                await AppendManyUnlockedAsync(sessionId, synthesized, cancellationToken).ConfigureAwait(false);
+                return await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            }
+
+            return synthesized;
+        }
+    }
+
+    private async Task AppendManyUnlockedAsync(
+        string sessionId,
+        IReadOnlyList<SessionEvent> sessionEvents,
+        CancellationToken cancellationToken)
+    {
+        var existing = (await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false)).ToList();
+        var prepared = new List<SessionEvent>(sessionEvents.Count);
+        foreach (var sessionEvent in sessionEvents)
+        {
+            var next = SessionEventLog.PrepareAppend(existing, sessionEvent);
+            prepared.Add(next);
+            existing.Add(next);
         }
 
-        return synthesized;
+        await AppendPreparedAsync(sessionId, prepared, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AppendPreparedAsync(
+        string sessionId,
+        IReadOnlyList<SessionEvent> sessionEvents,
+        CancellationToken cancellationToken)
+    {
+        var path = GetPath(sessionId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var builder = new System.Text.StringBuilder();
+        foreach (var sessionEvent in sessionEvents)
+        {
+            builder.AppendLine(JsonSerializer.Serialize(sessionEvent, JsonFileStore.JsonLineOptions));
+        }
+
+        await FileIoRetry.RunAsync(
+            () => File.AppendAllTextAsync(path, builder.ToString(), SessionDirectoryService.Utf8Bom, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private string GetPath(string sessionId) =>

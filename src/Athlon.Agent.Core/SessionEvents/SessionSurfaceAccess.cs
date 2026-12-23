@@ -134,7 +134,7 @@ public sealed class SessionSurfaceAccess(ISessionEventStore? eventStore = null)
         if (events.Count == 0)
         {
             // Legacy sessions until the first Commit synthesizes a log.
-            return session.Messages;
+            return ChatMessageSurface.DistinctById(session.Messages);
         }
 
         return human

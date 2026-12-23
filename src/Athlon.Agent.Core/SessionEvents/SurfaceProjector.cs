@@ -13,50 +13,8 @@ public static class SurfaceProjector
     public static IReadOnlyList<ChatMessage> ProjectModelSurface(IReadOnlyList<SessionEvent> events)
     {
         ArgumentNullException.ThrowIfNull(events);
-        // seq -> message for nodes currently on the surface, order = insertion order among active seqs
-        var order = new List<long>();
-        var bySeq = new Dictionary<long, ChatMessage>();
-
-        foreach (var evt in events.OrderBy(e => e.Seq))
-        {
-            switch (evt.Kind)
-            {
-                case SessionEventKind.MessageAppend when evt.Message is not null:
-                    // Compaction audit rows are log/display-only — keep them off the model surface
-                    // (DSH: non-surface event types must not enter the fold).
-                    if (evt.Message.Role == MessageRole.Compaction)
-                    {
-                        break;
-                    }
-
-                    if (bySeq.ContainsKey(evt.Seq))
-                    {
-                        bySeq[evt.Seq] = evt.Message;
-                    }
-                    else
-                    {
-                        order.Add(evt.Seq);
-                        bySeq[evt.Seq] = evt.Message;
-                    }
-
-                    break;
-
-                case SessionEventKind.SurfaceReplace when evt.Message is not null:
-                    ApplyReplace(order, bySeq, evt);
-                    break;
-
-                case SessionEventKind.SurfaceClear:
-                    order.Clear();
-                    bySeq.Clear();
-                    break;
-
-                case SessionEventKind.SurfaceDeleteTurn when !string.IsNullOrWhiteSpace(evt.DeletedUserMessageId):
-                    ApplyDeleteTurn(order, bySeq, evt.DeletedUserMessageId!);
-                    break;
-            }
-        }
-
-        return order.Select(seq => bySeq[seq]).ToArray();
+        FoldModelSurface(events, out var order, out var bySeq);
+        return ChatMessageSurface.DistinctById(order.Select(seq => bySeq[seq]).ToArray());
     }
 
     /// <summary>
@@ -96,13 +54,13 @@ public static class SurfaceProjector
 
             if (evt.Kind == SessionEventKind.MessageAppend && evt.Message is not null)
             {
-                messages.Add(evt.Message);
+                UpsertHumanMessage(messages, evt.Message);
                 continue;
             }
 
             if (IsSummaryReplace(evt))
             {
-                messages.Add(evt.Message!);
+                UpsertHumanMessage(messages, evt.Message!);
                 continue;
             }
 
@@ -129,13 +87,50 @@ public static class SurfaceProjector
             }
         }
 
+        var updated = false;
         for (var i = 0; i < messages.Count; i++)
         {
-            if (targets.Contains(messages[i].Id))
+            if (!targets.Contains(messages[i].Id))
+            {
+                continue;
+            }
+
+            if (!updated)
             {
                 messages[i] = replacement;
-                return;
+                updated = true;
+                continue;
             }
+
+            messages.RemoveAt(i);
+            i--;
+        }
+    }
+
+    private static void UpsertHumanMessage(List<ChatMessage> messages, ChatMessage message)
+    {
+        var index = -1;
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (!string.Equals(messages[i].Id, message.Id, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (index < 0)
+            {
+                messages[i] = message;
+                index = i;
+                continue;
+            }
+
+            messages.RemoveAt(i);
+            i--;
+        }
+
+        if (index < 0)
+        {
+            messages.Add(message);
         }
     }
 
@@ -212,33 +207,43 @@ public static class SurfaceProjector
             return null;
         }
 
-        var order = new List<long>();
-        var bySeq = new Dictionary<long, ChatMessage>();
+        FoldModelSurface(events, out var order, out var bySeq);
+        foreach (var seq in order)
+        {
+            if (string.Equals(bySeq[seq].Id, messageId, StringComparison.Ordinal))
+            {
+                return seq;
+            }
+        }
+
+        return null;
+    }
+
+    private static void FoldModelSurface(
+        IReadOnlyList<SessionEvent> events,
+        out List<long> order,
+        out Dictionary<long, ChatMessage> bySeq)
+    {
+        // seq -> message for nodes currently on the surface, order = insertion order among active seqs
+        order = new List<long>();
+        bySeq = new Dictionary<long, ChatMessage>();
+
         foreach (var evt in events.OrderBy(e => e.Seq))
         {
             switch (evt.Kind)
             {
                 case SessionEventKind.MessageAppend when evt.Message is not null:
-                    // Keep FindModelSurfaceSeq aligned with ProjectModelSurface (skip audits).
+                    // Compaction audit rows are log/display-only — keep them off the model surface
+                    // (DSH: non-surface event types must not enter the fold).
                     if (evt.Message.Role == MessageRole.Compaction)
                     {
                         break;
                     }
 
-                    if (!bySeq.ContainsKey(evt.Seq))
-                    {
-                        order.Add(evt.Seq);
-                    }
-
-                    bySeq[evt.Seq] = evt.Message;
+                    ApplyAppend(order, bySeq, evt);
                     break;
 
                 case SessionEventKind.SurfaceReplace when evt.Message is not null:
-                    if (evt.Message.Role == MessageRole.Compaction)
-                    {
-                        break;
-                    }
-
                     ApplyReplace(order, bySeq, evt);
                     break;
 
@@ -252,16 +257,32 @@ public static class SurfaceProjector
                     break;
             }
         }
+    }
 
-        foreach (var seq in order)
+    private static void ApplyAppend(
+        List<long> order,
+        Dictionary<long, ChatMessage> bySeq,
+        SessionEvent evt)
+    {
+        var message = evt.Message!;
+        if (bySeq.ContainsKey(evt.Seq))
         {
-            if (string.Equals(bySeq[seq].Id, messageId, StringComparison.Ordinal))
+            bySeq[evt.Seq] = message;
+            return;
+        }
+
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (string.Equals(bySeq[order[i]].Id, message.Id, StringComparison.Ordinal))
             {
-                return seq;
+                // Same id appended again (retry / concurrent commit): keep the original slot.
+                bySeq[order[i]] = message;
+                return;
             }
         }
 
-        return null;
+        order.Add(evt.Seq);
+        bySeq[evt.Seq] = message;
     }
 
     private static void ApplyReplace(

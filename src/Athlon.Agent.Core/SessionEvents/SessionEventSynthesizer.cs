@@ -12,9 +12,10 @@ public static class SessionEventSynthesizer
     public static IReadOnlyList<SessionEvent> FromMessages(IReadOnlyList<ChatMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        var events = new List<SessionEvent>(messages.Count);
+        var unique = ChatMessageSurface.DistinctById(messages);
+        var events = new List<SessionEvent>(unique.Count);
         long seq = 1;
-        foreach (var message in messages)
+        foreach (var message in unique)
         {
             events.Add(SessionEvent.MessageAppend(seq++, message));
         }

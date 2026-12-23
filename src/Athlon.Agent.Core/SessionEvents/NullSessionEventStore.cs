@@ -18,7 +18,7 @@ public sealed class NullSessionEventStore : ISessionEventStore
         var events = GetOrEmpty(sessionId);
         lock (events)
         {
-            return Task.FromResult(events.Count == 0 ? 1L : events[^1].Seq + 1);
+            return Task.FromResult(events.Count == 0 ? 1L : events.Max(static evt => evt.Seq) + 1);
         }
     }
 
@@ -35,7 +35,7 @@ public sealed class NullSessionEventStore : ISessionEventStore
         var events = _logs.GetOrAdd(sessionId, static _ => new List<SessionEvent>());
         lock (events)
         {
-            events.Add(sessionEvent);
+            events.Add(SessionEventLog.PrepareAppend(events, sessionEvent));
         }
 
         return Task.CompletedTask;
@@ -54,7 +54,7 @@ public sealed class NullSessionEventStore : ISessionEventStore
         var events = _logs.GetOrAdd(sessionId, static _ => new List<SessionEvent>());
         lock (events)
         {
-            events.AddRange(sessionEvents);
+            AppendManyUnlocked(events, sessionEvents);
         }
 
         return Task.CompletedTask;
@@ -71,24 +71,36 @@ public sealed class NullSessionEventStore : ISessionEventStore
         }
     }
 
-    public async Task<IReadOnlyList<SessionEvent>> LoadOrSynthesizeAsync(
+    public Task<IReadOnlyList<SessionEvent>> LoadOrSynthesizeAsync(
         string sessionId,
         IReadOnlyList<ChatMessage> fallbackMessages,
         CancellationToken cancellationToken = default)
     {
-        var existing = await LoadAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        if (existing.Count > 0)
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
-            return existing;
+            return Task.FromResult<IReadOnlyList<SessionEvent>>(Array.Empty<SessionEvent>());
         }
 
-        var synthesized = SessionEventSynthesizer.FromMessages(fallbackMessages);
-        if (synthesized.Count > 0)
+        var events = _logs.GetOrAdd(sessionId, static _ => new List<SessionEvent>());
+        lock (events)
         {
-            await AppendManyAsync(sessionId, synthesized, cancellationToken).ConfigureAwait(false);
-        }
+            if (events.Count > 0)
+            {
+                return Task.FromResult<IReadOnlyList<SessionEvent>>(events.ToArray());
+            }
 
-        return synthesized;
+            var synthesized = SessionEventSynthesizer.FromMessages(fallbackMessages);
+            AppendManyUnlocked(events, synthesized);
+            return Task.FromResult<IReadOnlyList<SessionEvent>>(events.ToArray());
+        }
+    }
+
+    private static void AppendManyUnlocked(List<SessionEvent> events, IReadOnlyList<SessionEvent> sessionEvents)
+    {
+        foreach (var sessionEvent in sessionEvents)
+        {
+            events.Add(SessionEventLog.PrepareAppend(events, sessionEvent));
+        }
     }
 
     private List<SessionEvent> GetOrEmpty(string sessionId) =>

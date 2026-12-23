@@ -40,6 +40,44 @@ public sealed class SessionSurfaceAccessTests
     }
 
     [Fact]
+    public async Task DuplicateAppend_DoesNotBreakModelResolve()
+    {
+        var store = new NullSessionEventStore();
+        var surface = new SessionSurfaceAccess(store);
+        var session = AgentSession.Create("t");
+        var first = ChatMessage.CreateWithId("9be543c2eee44810a896782e5fef5298", MessageRole.User, "first");
+        var dup = ChatMessage.CreateWithId("9be543c2eee44810a896782e5fef5298", MessageRole.User, "dup");
+
+        await store.AppendAsync(session.Id, SessionEvent.MessageAppend(1, first));
+        await store.AppendAsync(session.Id, SessionEvent.MessageAppend(2, dup));
+
+        session = await surface.SyncModelCacheAsync(session);
+        var model = await surface.ResolveModelAsync(session);
+        Assert.Single(model);
+        Assert.Equal(first.Id, model[0].Id);
+        Assert.Equal("dup", model[0].Content);
+        _ = model.ToDictionary(message => message.Id, StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConcurrentCommit_SameNewId_WritesSingleSurfaceNode()
+    {
+        var store = new NullSessionEventStore();
+        var surface = new SessionSurfaceAccess(store);
+        var session = AgentSession.Create("t");
+        var message = ChatMessage.CreateWithId("m1", MessageRole.Assistant, "hello");
+
+        await Task.WhenAll(
+            surface.CommitMessageAsync(session, message),
+            surface.CommitMessageAsync(session, message));
+
+        var events = await store.LoadAsync(session.Id);
+        var model = SurfaceProjector.ProjectModelSurface(events);
+        Assert.Single(model);
+        Assert.Equal("m1", model[0].Id);
+    }
+
+    [Fact]
     public async Task CommitClear_EmptiesProjectionCache()
     {
         var store = new NullSessionEventStore();

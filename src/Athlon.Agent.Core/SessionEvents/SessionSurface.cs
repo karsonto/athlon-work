@@ -17,7 +17,7 @@ public static class SessionSurface
             return SurfaceProjector.ProjectModelSurface(events);
         }
 
-        return session.Messages;
+        return ChatMessageSurface.DistinctById(session.Messages);
     }
 
     public static IReadOnlyList<ChatMessage> GetHumanTrack(
@@ -30,6 +30,6 @@ public static class SessionSurface
             return SurfaceProjector.ProjectHumanTrack(events);
         }
 
-        return session.Messages;
+        return ChatMessageSurface.DistinctById(session.Messages);
     }
 }

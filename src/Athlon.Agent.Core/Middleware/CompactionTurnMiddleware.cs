@@ -157,7 +157,11 @@ public sealed class CompactionTurnMiddleware(
             return false;
         }
 
-        var beforeById = before.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        var beforeById = new Dictionary<string, ChatMessage>(before.Count, StringComparer.Ordinal);
+        foreach (var message in before)
+        {
+            beforeById[message.Id] = message;
+        }
         var afterIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var message in after)
         {
