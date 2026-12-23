@@ -235,6 +235,35 @@ export function consolidateTurnActivities(entries: TimelineEntry[]): TimelineEnt
   return out;
 }
 
+/**
+ * Per-turn-key callback cache for the `onToggleTurnExpand` prop.
+ *
+ * The rows are `memo` components, but `renderEntry` runs on every timeline state change
+ * (streaming token, tool output delta, scroll request…). Creating a fresh arrow function for
+ * each row on every render defeats the memo and re-renders the whole transcript. Caching one
+ * function per (turnKey, dispatcher) keeps the prop identity stable for as long as the
+ * dispatcher itself is stable.
+ */
+type TurnExpandDispatcher = (turnKey: string, expand: boolean) => void;
+let expandDispatcher: TurnExpandDispatcher | null = null;
+const expandCallbacks = new Map<string, (expand: boolean) => void>();
+
+function stableExpandCallback(
+  turnKey: string,
+  dispatcher: TurnExpandDispatcher
+): (expand: boolean) => void {
+  if (dispatcher !== expandDispatcher) {
+    expandDispatcher = dispatcher;
+    expandCallbacks.clear();
+  }
+  let cb = expandCallbacks.get(turnKey);
+  if (!cb) {
+    cb = (expand: boolean) => dispatcher(turnKey, expand);
+    expandCallbacks.set(turnKey, cb);
+  }
+  return cb;
+}
+
 function renderEntry(
   entry: TimelineEntry,
   ttsEnabled: boolean,
@@ -253,7 +282,7 @@ function renderEntry(
           turnExpand={entry.turnKey ? turnExpand[entry.turnKey] : undefined}
           onToggleTurnExpand={
             entry.turnKey && entry.showExpandAll
-              ? (expand) => onToggleTurnExpand(entry.turnKey!, expand)
+              ? stableExpandCallback(entry.turnKey, onToggleTurnExpand)
               : undefined
           }
         />
@@ -276,9 +305,7 @@ function renderEntry(
           entry={entry}
           turnExpand={entry.turnKey ? turnExpand[entry.turnKey] : undefined}
           onToggleTurnExpand={
-            entry.turnKey
-              ? (expand) => onToggleTurnExpand(entry.turnKey!, expand)
-              : undefined
+            entry.turnKey ? stableExpandCallback(entry.turnKey, onToggleTurnExpand) : undefined
           }
         />
       );

@@ -856,7 +856,20 @@ class TimelineStore {
     // `seq` is unique by construction; the key tie-break exists so a regression can never turn a
     // tie into a silent dependency on Map insertion order (Array.sort is stable, which is how the
     // prepend bug rendered older rows below the newer ones that already owned the same seq).
-    return Array.from(this.entriesMap.values()).sort(
+    const entries = Array.from(this.entriesMap.values());
+    // Fast path for the streaming hot path: `"event"` commands commit a single event per batch,
+    // and a live token only appends/fixes an entry at the tail. Walking in insertion order and
+    // confirming each seq is strictly greater than the previous one is O(n) and avoids rebuilding
+    // the ordering with O(n log n) Array.sort on every token.
+    let ascending = true;
+    for (let i = 1; i < entries.length; i++) {
+      if (entries[i].seq <= entries[i - 1].seq) {
+        ascending = false;
+        break;
+      }
+    }
+    if (ascending) return entries;
+    return entries.sort(
       (a, b) => a.seq - b.seq || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
     );
   }

@@ -39,7 +39,11 @@ internal sealed class BridgeStatePusher
         }
 
         _pushScheduled = true;
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        // Normal, not Background: this publisher is how a button click becomes visible state in
+        // the React shell. Background runs only after every pending input/render/bind item, so a
+        // busy UI thread starved the statePatch and the click looked like it was ignored for
+        // seconds. Normal keeps the coalescing (still one push per burst) without the starvation.
+        _ = _dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
         {
             _pushScheduled = false;
             if (_disposed || !_isReady())

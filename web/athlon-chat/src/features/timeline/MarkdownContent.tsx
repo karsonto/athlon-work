@@ -127,6 +127,33 @@ function highlightCode(code: string, language: string): string {
   return escapeHtml(code);
 }
 
+/**
+ * Highlight results are pure in (code, language). A streaming assistant message re-runs
+ * MarkdownContent on every token, and without this memo each delta would re-highlight every
+ * fence in the document (hljs on a large block is tens of milliseconds). Bounded LRU keeps the
+ * map from growing across sessions while still covering the hot "one block being streamed" case.
+ */
+const HIGHLIGHT_CACHE_LIMIT = 128;
+const highlightCache = new Map<string, string>();
+
+function highlightCodeCached(code: string, language: string): string {
+  const key = `${language}\u0000${code}`;
+  const hit = highlightCache.get(key);
+  if (hit !== undefined) {
+    // Re-insert so the LRU order reflects the most recent use.
+    highlightCache.delete(key);
+    highlightCache.set(key, hit);
+    return hit;
+  }
+  const value = highlightCode(code, language);
+  highlightCache.set(key, value);
+  if (highlightCache.size > HIGHLIGHT_CACHE_LIMIT) {
+    const oldest = highlightCache.keys().next().value;
+    if (oldest !== undefined) highlightCache.delete(oldest);
+  }
+  return value;
+}
+
 const MermaidBlock = memo(function MermaidBlock({
   source,
   themeVersion,
@@ -187,7 +214,7 @@ const CodeBlock = memo(function CodeBlock({
   language: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const highlighted = useMemo(() => highlightCode(code, language), [code, language]);
+  const highlighted = useMemo(() => highlightCodeCached(code, language), [code, language]);
   const langKey = language.toLowerCase();
   const canPreview = langKey === "html";
 
@@ -327,6 +354,8 @@ export const MarkdownContent = memo(function MarkdownContent({
         );
       },
     }),
+    // Only the `pre` renderer reads `themeVersion` / `streaming` (to pick MermaidBlock props).
+    // Keying the whole components map on them rebuilt every renderer on each streamed token.
     [themeVersion, streaming]
   );
 

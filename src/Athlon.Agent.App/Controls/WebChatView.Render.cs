@@ -380,7 +380,12 @@ public partial class WebChatView
 
             if (!isLast)
             {
-                await Dispatcher.Yield(DispatcherPriority.Background);
+                // Yield at Normal, not Background: the yield exists so WPF can paint and input
+                // between shards, but Background queues behind every pending render/bind/data
+                // item. With many shards that turned the replay into N round-trips through the
+                // lowest-priority band, which is what made a long session switch feel seconds
+                // late. Normal still lets higher-priority UI work run first.
+                await Dispatcher.Yield(DispatcherPriority.Normal);
             }
         }
 
