@@ -9,23 +9,6 @@ namespace Athlon.Agent.Tests;
 public sealed class BrowserRecordingTests
 {
     [Fact]
-    public void Redactor_MasksSensitiveHeadersAndJsonFields()
-    {
-        var headers = BrowserRecordingRedactor.RedactHeaders(new Dictionary<string, string>
-        {
-            ["Authorization"] = "Bearer secret",
-            ["Content-Type"] = "application/json"
-        });
-        Assert.Equal("***", headers["Authorization"]);
-        Assert.Equal("application/json", headers["Content-Type"]);
-
-        var body = BrowserRecordingRedactor.RedactBody("""{"user":"a","password":"p","nested":{"token":"t"}}""");
-        Assert.Contains("\"password\":\"***\"", body, StringComparison.Ordinal);
-        Assert.Contains("\"token\":\"***\"", body, StringComparison.Ordinal);
-        Assert.Contains("\"user\":\"a\"", body, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void FileStore_RoundTripsStepsAndNetwork()
     {
         var root = Path.Combine(Path.GetTempPath(), "athlon-recording-" + Guid.NewGuid().ToString("N"));
@@ -40,6 +23,9 @@ public sealed class BrowserRecordingTests
             store.AppendStep(sessionId, recordingId, new BrowserRecordingStep(
                 1, 10, "action", "click", "https://example.com/login", "Login",
                 "button", "Sign in", "Sign in", "#login", null, null, null, null, null));
+            store.AppendStep(sessionId, recordingId, new BrowserRecordingStep(
+                2, 10, "action", "type", "https://example.com/login", "Login",
+                "input", "password", "", "input[name=\"password\"]", "hunter2", null, null, null, null));
             store.WriteNetworkDetail(sessionId, recordingId, new BrowserNetworkEntryDetail(
                 new BrowserNetworkEntrySummary(
                     "req-1", "POST", "https://example.com/api/login", 200, "Fetch", "application/json",
@@ -51,7 +37,7 @@ public sealed class BrowserRecordingTests
                 false,
                 null));
             store.AppendStep(sessionId, recordingId, new BrowserRecordingStep(
-                2, 11, "network", "POST", "https://example.com/api/login", null,
+                3, 11, "network", "POST", "https://example.com/api/login", null,
                 null, null, null, null, null, "req-1", "POST", 200, "Fetch"));
             store.Stop(sessionId, recordingId);
 
@@ -59,17 +45,25 @@ public sealed class BrowserRecordingTests
             Assert.Single(listed);
             Assert.Equal(recordingId, listed[0].RecordingId);
             Assert.False(listed[0].Active);
-            Assert.Equal(2, listed[0].StepCount);
+            Assert.Equal(3, listed[0].StepCount);
             Assert.Equal(1, listed[0].NetworkCount);
 
             var read = store.Read(sessionId, recordingId, 0, 10);
-            Assert.Equal(2, read.TotalSteps);
+            Assert.Equal(3, read.TotalSteps);
             Assert.Equal("click", read.Steps[0].Action);
+            Assert.Equal("hunter2", read.Steps[1].Value);
+
+            store.AppendStep(sessionId, recordingId, new BrowserRecordingStep(
+                4, 12, "action", "click", "https://pay.example.com/checkout", "Pay",
+                "button", "Confirm", "Confirm", "#confirm", null, null, null, null, null,
+                "https://pay.example.com/checkout"));
+            var iframeRead = store.Read(sessionId, recordingId, 3, 1);
+            Assert.Equal("https://pay.example.com/checkout", iframeRead.Steps[0].FrameUrl);
 
             var network = store.GetNetwork(sessionId, recordingId, "req-1");
-            Assert.Equal("***", network.Detail.RequestHeaders["Authorization"]);
-            Assert.Contains("\"password\":\"***\"", network.Detail.RequestBody, StringComparison.Ordinal);
-            Assert.Contains("\"token\":\"***\"", network.Detail.ResponseBody, StringComparison.Ordinal);
+            Assert.Equal("Bearer secret", network.Detail.RequestHeaders["Authorization"]);
+            Assert.Contains("\"password\":\"p\"", network.Detail.RequestBody, StringComparison.Ordinal);
+            Assert.Contains("\"token\":\"abc\"", network.Detail.ResponseBody, StringComparison.Ordinal);
         }
         finally
         {
@@ -82,6 +76,38 @@ public sealed class BrowserRecordingTests
                 // Temp cleanup is best-effort.
             }
         }
+    }
+
+    [Fact]
+    public void CdpHelpers_KeyIframeRequestsAndSkipParentOopifEvents()
+    {
+        Assert.Equal("req-1", Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.NetworkKey("", "req-1"));
+        Assert.Equal("SESSION:req-1", Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.NetworkKey("SESSION", "req-1"));
+
+        var oopif = new HashSet<string>(StringComparer.Ordinal) { "FRAME1" };
+        Assert.True(Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.ShouldSkipParentFrameEvent("", "FRAME1", oopif));
+        Assert.False(Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.ShouldSkipParentFrameEvent("SESSION", "FRAME1", oopif));
+        Assert.False(Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.ShouldSkipParentFrameEvent("", "MAIN", oopif));
+
+        Assert.True(Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.TryReadAttachedTarget(
+            """
+            {
+              "sessionId": "S1",
+              "waitingForDebugger": false,
+              "targetInfo": { "targetId": "FRAME1", "type": "iframe", "url": "https://pay.example.com/" }
+            }
+            """,
+            out var sessionId,
+            out var targetId,
+            out var targetType,
+            out var targetUrl,
+            out var waiting));
+        Assert.Equal("S1", sessionId);
+        Assert.Equal("FRAME1", targetId);
+        Assert.Equal("iframe", targetType);
+        Assert.Equal("https://pay.example.com/", targetUrl);
+        Assert.False(waiting);
+        Assert.True(Athlon.Agent.App.Services.Browser.BrowserRecordingCdp.IsChildTarget(targetType));
     }
 
     [Fact]

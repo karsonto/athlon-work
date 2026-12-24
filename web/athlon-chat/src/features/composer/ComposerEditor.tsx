@@ -131,6 +131,7 @@ export function ComposerEditor({
   onFilesDrop,
 }: ComposerEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const completionPopupRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
   const syncingDomRef = useRef(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,6 +147,14 @@ export function ComposerEditor({
   const [completionItems, setCompletionItems] = useState<AtCompletionItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [completionMode, setCompletionMode] = useState<"at" | "slash" | null>(null);
+
+  const closeCompletion = () => {
+    completionGenerationRef.current += 1;
+    setCompletionOpen(false);
+    setCompletionItems([]);
+    setCompletionMode(null);
+    void ipcClient.invoke("composer.closeCompletion").catch(() => {});
+  };
 
   const cancelPendingSync = useCallback(() => {
     if (syncTimerRef.current) {
@@ -476,6 +485,30 @@ export function ComposerEditor({
     [completionItems, completionMode]
   );
 
+  useEffect(() => {
+    if (!completionOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (completionPopupRef.current?.contains(target) || editorRef.current?.contains(target)) {
+        return;
+      }
+      closeCompletion();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeCompletion();
+    };
+    const onOverlayDismiss = () => closeCompletion();
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("athlon:dismiss-overlays", onOverlayDismiss);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("athlon:dismiss-overlays", onOverlayDismiss);
+    };
+  }, [completionOpen]);
+
   const popupTitle =
     completionMode === "slash"
       ? "Skills"
@@ -488,7 +521,12 @@ export function ComposerEditor({
   return (
     <div className="composer-editor-wrap">
       {completionOpen && completionItems.length > 0 ? (
-        <div className="composer-completion-popup" role="listbox" aria-label={popupTitle}>
+        <div
+          ref={completionPopupRef}
+          className="composer-completion-popup"
+          role="listbox"
+          aria-label={popupTitle}
+        >
           <div className="composer-completion-title">{popupTitle}</div>
           {sections.map((section) => (
             <div key={section.id} className="composer-completion-section">

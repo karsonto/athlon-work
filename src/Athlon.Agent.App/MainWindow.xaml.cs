@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using System.Threading;
 using Athlon.Agent.App.Controls;
@@ -82,6 +84,7 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged += _viewModelPropertyChangedHandler;
         Loaded += _loadedHandler;
         Closing += _closingHandler;
+        PreviewMouseDown += OnMainWindowPreviewMouseDown;
         Closed += OnMainWindowClosed;
         App.StartupTrace("MainWindow DataContext assigned");
     }
@@ -130,7 +133,8 @@ public partial class MainWindow : Window
             () => UnifiedShellWebView.IsShellInitialized,
             _viewModel,
             Dispatcher,
-            notifyComposerPush: () => _composerBridge?.SchedulePushState());
+            notifyComposerPush: () => _composerBridge?.SchedulePushState(),
+            dismissNativeMenus: DismissNativeMenus);
         _recordWindowHost = new RecordWindowHost(
             this,
             (eventName, payload) => UnifiedShellWebView.PostHostEventAsync(eventName, payload));
@@ -461,6 +465,7 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged -= _viewModelPropertyChangedHandler;
         Loaded -= _loadedHandler;
         Closing -= _closingHandler;
+        PreviewMouseDown -= OnMainWindowPreviewMouseDown;
     }
 
     internal void ShowShutdownOverlay() =>
@@ -480,6 +485,41 @@ public partial class MainWindow : Window
 
         _shutdownInProgress = true;
         Application.Current.Shutdown();
+    }
+
+    private void OnMainWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideOpenNativeMenu(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        DismissNativeMenus();
+        _ = UnifiedShellWebView.PostHostEventAsync(WebBridgeMethods.HostEvents.DismissOverlays);
+    }
+
+    private void DismissNativeMenus()
+    {
+        _composerBridge?.CloseNativeMenus();
+        if (_viewModel.WorkspacePane.IsAddMenuOpen)
+        {
+            _viewModel.WorkspacePane.IsAddMenuOpen = false;
+        }
+    }
+
+    private static bool IsInsideOpenNativeMenu(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is System.Windows.Controls.ContextMenu or Popup)
+            {
+                return true;
+            }
+
+            source = VisualTreeHelper.GetParent(source) ?? LogicalTreeHelper.GetParent(source);
+        }
+
+        return false;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

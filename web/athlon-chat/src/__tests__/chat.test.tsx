@@ -262,6 +262,99 @@ describe("TimelineStore", () => {
     expect(posted[posted.length - 1].type).toBe("snapshotRestored");
     expect(store.getSnapshot().entries).toHaveLength(1);
   });
+
+  it("does not restore a prepend-shifted snapshot against the original page revision", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    const TURN_BAND = 1_000_000;
+
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s-prepend",
+        revision: "rev-page",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u2", text: "newest", seq: 0 },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a2", markdown: "newest reply", seq: 2_000 },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleCommand(
+      {
+        command: "prepend",
+        hasOlderMessages: false,
+        turnShift: 2,
+        events: [
+          { type: "USER_MESSAGE", messageId: "u0", text: "oldest", seq: 0 },
+          { type: "STATIC_ASSISTANT_HTML", messageId: "a0", markdown: "oldest reply", seq: 2_000 },
+          { type: "USER_MESSAGE", messageId: "u1", text: "older", seq: TURN_BAND },
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a1",
+            markdown: "older reply",
+            seq: TURN_BAND + 2_000,
+          },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s-other", revision: "rev-other", renderGeneration: 2 },
+      (p) => posted.push(p)
+    );
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s-prepend", revision: "rev-page", renderGeneration: 3 },
+      (p) => posted.push(p)
+    );
+    expect(posted[posted.length - 1].type).toBe("snapshotMiss");
+  });
+
+  it("keeps a live follow-up user bubble after the restored timeline", () => {
+    const store = new TimelineStore();
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u1", text: "first", seq: 0 },
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a1",
+            markdown: "done",
+            seq: 1_002_000,
+          },
+        ],
+      },
+      () => {}
+    );
+
+    // Host seq numbered on a shorter window than the rows on screen.
+    store.handleCommand(
+      {
+        command: "event",
+        events: [{ type: "USER_MESSAGE", messageId: "u2", text: "continue", seq: 0 }],
+      },
+      () => {}
+    );
+
+    expect(store.getSnapshot().entries.map((entry) => entry.key)).toEqual([
+      "msg:u1",
+      "msg:a1",
+      "msg:u2",
+    ]);
+    const seqs = store.getSnapshot().entries.map((entry) => entry.seq);
+    expect(seqs[2]).toBeGreaterThan(seqs[1]);
+  });
 });
 
 describe("MarkdownContent", () => {

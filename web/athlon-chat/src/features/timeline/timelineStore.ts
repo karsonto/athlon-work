@@ -59,6 +59,12 @@ class TimelineStore {
    * `liveTurn` by one per historical user message and skew every later fallback band).
    */
   private applyingHistory = false;
+  /**
+   * Live `"event"` commands may carry a host seq numbered on a shorter window than the rows
+   * currently on screen (session snapshot restore after prepend, or a mid-turn tail page).
+   * New keys must not sort into that older seq space.
+   */
+  private applyingLiveEvent = false;
 
   private state: TimelineState = {
     entries: [],
@@ -322,6 +328,13 @@ class TimelineStore {
         } finally {
           this.applyingHistory = false;
         }
+        // Prepend lifts seqs and adds rows the first-page replay revision does not describe.
+        // Drop the snapshot so a later session switch cannot restore this shifted tree against
+        // the original page revision, which would make the next live bubble sort into history.
+        if (this.currentSessionId) {
+          this.snapshots.delete(this.currentSessionId);
+        }
+        this.renderedRevision = null;
         if (typeof command.hasOlderMessages === "boolean") {
           this.state = {
             ...this.state,
@@ -334,8 +347,13 @@ class TimelineStore {
       }
       case "event": {
         this.beginBatch();
-        for (const ev of command.events || []) {
-          this.handleEvent(ev);
+        this.applyingLiveEvent = true;
+        try {
+          for (const ev of command.events || []) {
+            this.handleEvent(ev);
+          }
+        } finally {
+          this.applyingLiveEvent = false;
         }
         this.endBatch(true);
         break;
@@ -409,7 +427,7 @@ class TimelineStore {
         const band = userTurnIndex * TURN_BAND;
         // After a policy-banded replay, never insert the next user before prior-turn content/files.
         const fallback = this.maxSeq > 0 ? Math.max(band, this.maxSeq + 1) : band;
-        const seq = this.resolveSeq(event.seq, fallback);
+        const seq = this.resolveEntrySeq(key, event.seq, fallback);
         const entry: UserEntry = {
           kind: "user",
           key,
@@ -432,7 +450,7 @@ class TimelineStore {
           // Ignore late stream text after finalize
           break;
         }
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: AssistantEntry = {
           kind: "assistant",
           key,
@@ -450,7 +468,7 @@ class TimelineStore {
         const messageId = event.messageId || `assistant-${this.liveTurn}-${this.liveContentOrdinal}`;
         const key = `msg:${messageId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const markdown = resolveEventMarkdown(event) || (existing?.kind === "assistant" ? existing.markdown : "");
         const entry: AssistantEntry = {
           kind: "assistant",
@@ -491,7 +509,7 @@ class TimelineStore {
         }
         const key = event.entryId || `activity:${this.liveTurn}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         // Preserve hydrated bodies on upsert if new item omits body
         const mergedItems =
           existing && existing.kind === "turnActivity"
@@ -554,7 +572,7 @@ class TimelineStore {
         if (!files.length) break;
         const key = event.entryId || `files:${this.liveTurn}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: FilesChangedEntry = {
           kind: "filesChanged",
           key,
@@ -572,7 +590,7 @@ class TimelineStore {
         const toolCallId = event.toolCallId || `tool-${Date.now()}`;
         const key = `tool:${toolCallId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: ToolCallEntry = {
           kind: "toolCall",
           key,
@@ -644,7 +662,7 @@ class TimelineStore {
         if (!toolCallId) break;
         const key = `tool:${toolCallId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const base: ToolCallEntry =
           existing && existing.kind === "toolCall"
             ? existing
@@ -692,7 +710,7 @@ class TimelineStore {
         const id = event.id || "compaction";
         const key = `compaction:${id}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: CompactionEntry = {
           kind: "compaction",
           key,
@@ -716,7 +734,7 @@ class TimelineStore {
         if (!event.requestId || !event.questions?.length) break;
         const key = `plan-clarify:${event.requestId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: PlanClarifyEntry = {
           kind: "planClarify",
           key,
@@ -751,7 +769,7 @@ class TimelineStore {
         if (!toolCallId) break;
         const key = event.entryId || `subagent:${toolCallId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const previous = existing?.kind === "subagent" ? existing : undefined;
         const entry: SubagentEntry = {
           kind: "subagent",
@@ -774,7 +792,7 @@ class TimelineStore {
         const runId = event.runId || "plan";
         const key = `plan:${runId}`;
         const existing = this.entriesMap.get(key);
-        const seq = this.resolveSeq(event.seq, existing ? existing.seq : this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, existing ? existing.seq : this.nextLiveSeq());
         const entry: PlanReadyEntry = {
           kind: "planReady",
           key,
@@ -809,7 +827,7 @@ class TimelineStore {
 
       case "OVERFLOW_RETRY_SKIPPED": {
         const key = `overflow:${this.liveTurn}:${this.liveContentOrdinal}`;
-        const seq = this.resolveSeq(event.seq, this.nextLiveSeq());
+        const seq = this.resolveEntrySeq(key, event.seq, this.nextLiveSeq());
         this.entriesMap.set(key, {
           kind: "overflowNotice",
           key,
@@ -839,6 +857,24 @@ class TimelineStore {
   private resolveSeq(seq: number | null | undefined, fallback: number): number {
     const resolved = typeof seq === "number" && Number.isFinite(seq) ? seq : fallback;
     if (resolved >= this.maxSeq) {
+      this.maxSeq = resolved;
+    }
+    return resolved;
+  }
+
+  /**
+   * Live upserts keep an existing row's slot. A brand-new live key whose host seq landed in
+   * already-rendered history is lifted to the tail so the bubble stays on the timeline.
+   */
+  private resolveEntrySeq(key: string, seq: number | null | undefined, fallback: number): number {
+    const existing = this.entriesMap.get(key);
+    if (this.applyingLiveEvent && existing) {
+      return existing.seq;
+    }
+
+    let resolved = this.resolveSeq(seq, fallback);
+    if (this.applyingLiveEvent && !existing && this.maxSeq > 0 && resolved < this.maxSeq) {
+      resolved = this.maxSeq + 1;
       this.maxSeq = resolved;
     }
     return resolved;

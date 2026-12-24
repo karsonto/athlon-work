@@ -36,6 +36,7 @@ public sealed class ComposerBridgeHandler : IDisposable
 
     private ContextMenu? _cachedRunOnMenu;
     private ContextMenu? _cachedToolAccessMenu;
+    private ContextMenu? _openNativeMenu;
 
     public ComposerBridgeHandler(IReactShellHost view, IChatTimelineSurface timeline, IComposerBridgeHost shell)
     {
@@ -877,6 +878,7 @@ public sealed class ComposerBridgeHandler : IDisposable
 
     private void OpenNativeContextMenu(ContextMenu menu, JsonElement? parameters)
     {
+        CloseNativeMenus();
         var x = GetDouble(parameters, "x") ?? 0;
         var y = GetDouble(parameters, "y") ?? 0;
         var target = _view.PlacementTarget;
@@ -888,7 +890,40 @@ public sealed class ComposerBridgeHandler : IDisposable
         menu.PlacementTarget = target;
         menu.HorizontalOffset = dip.X;
         menu.VerticalOffset = dip.Y;
+        menu.StaysOpen = false;
+        _openNativeMenu = menu;
+        menu.Closed += OnNativeMenuClosed;
         menu.IsOpen = true;
+    }
+
+    /// <summary>Closes composer Run-on / tool-access menus opened from the React shell.</summary>
+    public void CloseNativeMenus()
+    {
+        var menu = _openNativeMenu;
+        if (menu is null)
+        {
+            return;
+        }
+
+        menu.Closed -= OnNativeMenuClosed;
+        _openNativeMenu = null;
+        if (menu.IsOpen)
+        {
+            menu.IsOpen = false;
+        }
+    }
+
+    private void OnNativeMenuClosed(object? sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu menu)
+        {
+            menu.Closed -= OnNativeMenuClosed;
+        }
+
+        if (ReferenceEquals(sender, _openNativeMenu))
+        {
+            _openNativeMenu = null;
+        }
     }
 
     private static object[] SerializeContextMenu(ContextMenu menu)

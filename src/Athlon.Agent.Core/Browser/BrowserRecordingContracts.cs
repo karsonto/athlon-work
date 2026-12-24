@@ -24,7 +24,8 @@ public sealed record BrowserRecordingStep(
     string? RequestId,
     string? Method,
     int? Status,
-    string? ResourceType);
+    string? ResourceType,
+    string? FrameUrl = null);
 
 public sealed record BrowserRecordingReadResult(
     BrowserRecordingSummary Recording,

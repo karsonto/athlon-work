@@ -296,8 +296,13 @@ export function SettingsPage() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeSettings();
     };
+    const onDismiss = () => closeSettings();
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener("athlon:dismiss-overlays", onDismiss);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("athlon:dismiss-overlays", onDismiss);
+    };
   }, []);
 
   const s = state as Record<string, unknown>;

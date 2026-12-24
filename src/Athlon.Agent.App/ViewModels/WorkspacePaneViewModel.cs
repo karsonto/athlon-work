@@ -106,6 +106,9 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
     public bool TryGetBag(string sessionId, out SessionWorkspacePaneBag? bag) =>
         _cache.TryGet(sessionId, out bag);
 
+    /// <summary>Cached per-session tab bags, including sessions that are not currently displayed.</summary>
+    public IReadOnlyList<SessionWorkspacePaneBag> SnapshotBags() => _cache.SnapshotBags();
+
     public bool IsDisplayedSession(string sessionId) =>
         !string.IsNullOrWhiteSpace(sessionId)
         && string.Equals(sessionId, DisplayedSessionId, StringComparison.Ordinal);
@@ -236,6 +239,8 @@ public sealed partial class WorkspacePaneViewModel : ObservableObject, IWorkspac
         _cache.Remove(sessionId);
         if (!wasDisplayed)
         {
+            // Cached bag dropped: BrowserViewsHost must tear down the kept WebView2.
+            DisplayedBagChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 

@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useDraggableDialog } from "./useDraggableDialog";
 import { ipcClient } from "../../protocol/ipc";
 import { sidebarStore } from "./sidebarStore";
 import { t } from "../../utils/i18n";
+import { OVERLAY_DISMISS_EVENT } from "./overlayDismiss";
 
 function call(method: string, params?: Record<string, unknown>) {
   void ipcClient.invoke(method, params).catch(() => {});
@@ -17,17 +18,45 @@ export function SoftwareUpdateModal() {
   const update = sidebar.update;
   const open = Boolean(update?.dialogVisible && update?.visible !== false && (update?.targetVersion || update?.dialogVisible));
   const { dialogStyle, dragHandleProps } = useDraggableDialog(open);
+  const busy = Boolean(update?.isInstalling) || update?.status === "applying";
+
+  useEffect(() => {
+    if (!update?.dialogVisible) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) call("sidebar.updateLater");
+    };
+    const onDismiss = () => {
+      if (!busy) call("sidebar.updateLater");
+    };
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    };
+  }, [update?.dialogVisible, busy]);
 
   if (!update?.dialogVisible) {
     return null;
   }
 
-  const busy = Boolean(update.isInstalling) || update.status === "applying";
   const progress = Math.max(0, Math.min(100, Number(update.progress) || 0));
   const showBar = update.status === "downloading" || update.status === "ready" || update.status === "applying" || progress > 0;
 
+  const dismissLater = () => {
+    if (!busy) call("sidebar.updateLater");
+  };
+
   return (
-    <div className="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+    <div
+      className="update-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) dismissLater();
+      }}
+    >
       <div className="update-dialog" style={dialogStyle}>
         <header className="update-dialog-header dialog-drag-handle" {...dragHandleProps}>
           <h2 id="update-modal-title" className="update-dialog-title">

@@ -24,6 +24,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly BridgeStatePusher _pusher;
     private readonly Action? _notifyComposerPush;
+    private readonly Action? _dismissNativeMenus;
 
     private bool _disposed;
 
@@ -33,7 +34,8 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         Func<bool> isReady,
         IShellLayoutBridgeHost shell,
         Dispatcher dispatcher,
-        Action? notifyComposerPush = null)
+        Action? notifyComposerPush = null,
+        Action? dismissNativeMenus = null)
     {
         _bridge = bridge;
         _postJson = postJson;
@@ -41,6 +43,7 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         _shell = shell;
         _dispatcher = dispatcher;
         _notifyComposerPush = notifyComposerPush;
+        _dismissNativeMenus = dismissNativeMenus;
 
         _pusher = new BridgeStatePusher(
             "layout",
@@ -109,6 +112,12 @@ public sealed class ShellLayoutBridgeHandler : IDisposable
         });
 
         bridge.RegisterSync(WebBridgeMethods.Shell.GetLayout, _ => BuildStateSnapshot());
+
+        bridge.RegisterSync(WebBridgeMethods.Shell.DismissNativeMenus, _ =>
+        {
+            _dismissNativeMenus?.Invoke();
+            return new { ok = true };
+        });
 
         bridge.RegisterSync(WebBridgeMethods.Shell.NavigateChat, _ =>
         {

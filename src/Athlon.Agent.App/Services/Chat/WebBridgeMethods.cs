@@ -76,6 +76,7 @@ public static class WebBridgeMethods
         public const string ErrorDismiss = "shell.errorDismiss";
         public const string ErrorResume = "shell.errorResume";
         public const string GetLayout = "shell.getLayout";
+        public const string DismissNativeMenus = "shell.dismissNativeMenus";
         public const string NavigateChat = "shell.navigateChat";
         public const string OpenRecordWindow = "shell.openRecordWindow";
         public const string ReportNativeSlot = "shell.reportNativeSlot";
@@ -197,5 +198,6 @@ public static class WebBridgeMethods
     public static class HostEvents
     {
         public const string ComposerFocus = "composer.focus";
+        public const string DismissOverlays = "shell.dismissOverlays";
     }
 }

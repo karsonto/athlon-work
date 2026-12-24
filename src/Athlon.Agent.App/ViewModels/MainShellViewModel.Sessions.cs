@@ -336,8 +336,16 @@ public partial class MainShellViewModel
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task LoadSessionAsync(SessionHistoryItemViewModel? item)
     {
-        if (item is null || string.Equals(item.Id, _displayedSessionId, StringComparison.Ordinal))
+        if (item is null)
         {
+            return;
+        }
+
+        // Skill Hub / Knowledge / Teams / Settings keep the current session selected.
+        // Clicking that same row should still return to the chat timeline.
+        if (string.Equals(item.Id, _displayedSessionId, StringComparison.Ordinal))
+        {
+            CurrentPage = AppPage.Chat;
             return;
         }
 

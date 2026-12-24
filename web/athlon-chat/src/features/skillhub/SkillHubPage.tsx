@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ipcClient } from "../../protocol/ipc";
 import {
   skillHubStore,
@@ -7,8 +7,11 @@ import {
   type SkillHubStateSnapshot,
 } from "./skillHubStore";
 import { t } from "../../utils/i18n";
-
-const PAGE_SIZE = 12;
+import { OVERLAY_DISMISS_EVENT } from "../shell/overlayDismiss";
+import {
+  SKILLHUB_FALLBACK_CARD_HEIGHT,
+  computeSkillHubPageSize,
+} from "./skillHubPageSize";
 
 type HubView = "catalog" | "installed";
 
@@ -25,7 +28,9 @@ export function SkillHubPage() {
   const [position, setPosition] = useState("");
   const [sort, setSort] = useState<"" | "name" | "category">("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const gridHostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void ipcClient
@@ -82,9 +87,59 @@ export function SkillHubPage() {
     });
   }, [state.installedItems, installedQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
   const detail = detailId ? state.items.find((i) => String(i.id) === detailId) ?? null : null;
+
+  useLayoutEffect(() => {
+    if (view !== "catalog") return;
+    const host = gridHostRef.current;
+    if (!host) return;
+
+    const measure = () => {
+      const card = host.querySelector<HTMLElement>(".skillhub-card");
+      const cardHeight = card?.getBoundingClientRect().height || SKILLHUB_FALLBACK_CARD_HEIGHT;
+      const style = getComputedStyle(host);
+      const width =
+        host.clientWidth - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
+      const height =
+        host.clientHeight - parseFloat(style.paddingTop || "0") - parseFloat(style.paddingBottom || "0");
+      const next = computeSkillHubPageSize({
+        width,
+        height,
+        cardHeight,
+      });
+      setPageSize((prev) => (prev === next ? prev : next));
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [view, pageItems.length, filtered.length]);
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, totalPages));
+  }, [totalPages]);
+
+  useEffect(() => {
+    if (!detailId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetailId(null);
+    };
+    const onDismiss = () => setDetailId(null);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    };
+  }, [detailId]);
 
   const install = async (item: SkillHubItem, mode: "use" | "update") => {
     skillHubStore.setInstalling(String(item.id), mode);
@@ -198,7 +253,7 @@ export function SkillHubPage() {
           onUninstall={uninstall}
         />
       ) : (
-        <>
+        <div className="skillhub-catalog">
           <div className="skillhub-toolbar">
             <label className="skillhub-search">
               <span className="sr-only">{t("search", "搜索")}</span>
@@ -257,10 +312,11 @@ export function SkillHubPage() {
           {state.error ? (
             <div className="native-page-empty skillhub-error">{state.error}</div>
           ) : pageItems.length === 0 ? (
-            <div className="native-page-empty">
+            <div className="native-page-empty" ref={gridHostRef}>
               {state.emptyMessage || t("noSkills", "暂无技能")}
             </div>
           ) : (
+            <div className="skillhub-grid-host" ref={gridHostRef}>
             <div className="skillhub-grid">
               {pageItems.map((item) => {
                 const action = actionOf(item);
@@ -309,6 +365,7 @@ export function SkillHubPage() {
                 );
               })}
             </div>
+            </div>
           )}
 
           {totalPages > 1 ? (
@@ -355,7 +412,7 @@ export function SkillHubPage() {
               </aside>
             </div>
           ) : null}
-        </>
+        </div>
       )}
     </div>
   );

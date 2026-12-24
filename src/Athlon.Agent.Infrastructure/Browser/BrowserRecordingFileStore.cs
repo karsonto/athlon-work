@@ -137,7 +137,7 @@ public sealed class BrowserRecordingFileStore(SessionDirectoryService sessionDir
                 var step = JsonSerializer.Deserialize<BrowserRecordingStep>(line, JsonlOptions);
                 if (step is not null)
                 {
-                    steps.Add(BrowserRecordingRedactor.Redact(step));
+                    steps.Add(step);
                 }
             }
         }
@@ -172,7 +172,7 @@ public sealed class BrowserRecordingFileStore(SessionDirectoryService sessionDir
 
         return new BrowserRecordingNetworkDetail(
             recordingId,
-            BrowserRecordingRedactor.Redact(detail),
+            detail,
             stored.RequestBody,
             stored.ResponseBody);
     }

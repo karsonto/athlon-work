@@ -9,10 +9,7 @@
              Background="{DynamicResource Brush.AppBackground}">
     <UserControl.Resources>
         <!-- Files / Skills / Changes render in WorkspaceReactView (React). -->
-        <DataTemplate DataType="{x:Type vm:BrowserWorkspaceTabViewModel}">
-            <controls:BrowserWorkspaceView />
-        </DataTemplate>
-        <!-- Terminal tabs are hosted by TerminalViewsHost (persistent per tabId); no DataTemplate. -->
+        <!-- Browser / Terminal tabs are hosted persistently per tabId; no DataTemplate. -->
 
         <Style x:Key="WorkspaceShortcutPillStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource Brush.PanelAlt}" />
@@ -537,20 +534,9 @@
             </controls:ReactShellHost.Style>
         </controls:ReactShellHost>
 
-        <!-- Browser tab content only (Files/Skills/Changes use React above). -->
-        <ContentControl Grid.Row="1"
-                        Content="{Binding WorkspacePane.ActiveTab}">
-            <ContentControl.Style>
-                <Style TargetType="ContentControl">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding WorkspacePane.IsBrowserActive}" Value="True">
-                            <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </ContentControl.Style>
-        </ContentControl>
+        <!-- Browser views stay mounted (sized to zero when inactive) so WebView2 survives tab/session switches. -->
+        <controls:BrowserViewsHost Grid.Row="1"
+                                   DataContext="{Binding}" />
 
         <!-- Terminal views stay mounted (sized to zero when inactive) so ConPTY/xterm survive tab switches. -->
         <controls:TerminalViewsHost Grid.Row="1"

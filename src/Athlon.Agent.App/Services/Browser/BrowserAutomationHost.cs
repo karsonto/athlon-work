@@ -168,7 +168,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
                 throw new ArgumentException("ARIA operation is required.", nameof(operation));
             }
 
-            // Activate the Browser tab so ContentControl mounts WebView2 and registers it.
+            // Activate the Browser tab so BrowserViewsHost shows the live WebView2.
             var tab = EnsureBrowserTabCore();
             var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
             // A file navigation can still be committing. Reading before NavigationCompleted
@@ -456,8 +456,8 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         bool tabJustActivated,
         CancellationToken cancellationToken)
     {
-        // After ContentControl remounts the Browser tab, give layout/render a chance
-        // before CapturePreview / CDP would otherwise snapshot an old surface.
+        // After BrowserViewsHost shows the tab, give layout/render a chance
+        // before CapturePreview / CDP would otherwise snapshot a size-zero surface.
         var layoutPasses = tabJustActivated ? 5 : 2;
         for (var i = 0; i < layoutPasses; i++)
         {

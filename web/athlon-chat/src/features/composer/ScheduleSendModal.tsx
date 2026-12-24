@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Calendar } from "lucide-react";
 import { useDraggableDialog } from "../shell/useDraggableDialog";
 import {
@@ -42,6 +42,20 @@ export function ScheduleSendModal() {
   const canConfirm = scheduledSendStore.canConfirm();
 
   const { dialogStyle, dragHandleProps } = useDraggableDialog(state.modalOpen);
+
+  useEffect(() => {
+    if (!state.modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") scheduledSendStore.closeModal();
+    };
+    const onDismiss = () => scheduledSendStore.closeModal();
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("athlon:dismiss-overlays", onDismiss);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("athlon:dismiss-overlays", onDismiss);
+    };
+  }, [state.modalOpen]);
 
   if (!state.modalOpen) return null;
 

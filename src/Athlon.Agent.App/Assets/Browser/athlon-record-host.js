@@ -1,6 +1,9 @@
 (function () {
   "use strict";
-  if (window.__athlonRecord && window.__athlonRecord.__version === "1") return;
+  if (window.__athlonRecord && window.__athlonRecord.__version === "3") return;
+  if (window.__athlonRecord && typeof window.__athlonRecord.teardown === "function") {
+    window.__athlonRecord.teardown();
+  }
 
   function cssEscape(value) {
     if (window.CSS && typeof CSS.escape === "function") return CSS.escape(value);
@@ -42,8 +45,6 @@
 
   function fieldValue(el) {
     if (!el) return "";
-    var type = (el.getAttribute("type") || "").toLowerCase();
-    if (type === "password" || type === "hidden") return "***";
     if (el.isContentEditable) return visibleText(el);
     if (typeof el.value === "string") return el.value;
     return "";
@@ -68,7 +69,18 @@
       payload.url = location.href;
       payload.title = document.title || "";
       payload.t = Date.now();
-      chrome.webview.postMessage(JSON.stringify(payload));
+      payload.frame = window !== window.top;
+      var json = JSON.stringify(payload);
+      var sent = false;
+      try {
+        if (window.chrome && chrome.webview && typeof chrome.webview.postMessage === "function") {
+          chrome.webview.postMessage(json);
+          sent = true;
+        }
+      } catch (e) {}
+      if ((!sent || payload.frame) && typeof window.athlonRecord === "function") {
+        window.athlonRecord(json);
+      }
     } catch (e) {}
   }
 
@@ -102,14 +114,30 @@
     post({ kind: "action", action: "submit", role: info.role, name: info.name, text: info.text, selector: info.selector });
   }
 
+  function setEnabled(value) {
+    window.__athlonRecord.enabled = !!value;
+    for (var i = 0; i < window.frames.length; i++) {
+      try {
+        var child = window.frames[i].__athlonRecord;
+        if (child && typeof child.setEnabled === "function") child.setEnabled(value);
+      } catch (e) {}
+    }
+  }
+
   document.addEventListener("click", onClick, true);
   document.addEventListener("change", onChange, true);
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("submit", onSubmit, true);
 
   window.__athlonRecord = {
-    __version: "1",
+    __version: "3",
     enabled: false,
-    setEnabled: function (value) { window.__athlonRecord.enabled = !!value; }
+    setEnabled: setEnabled,
+    teardown: function () {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("change", onChange, true);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("submit", onSubmit, true);
+    }
   };
 })();

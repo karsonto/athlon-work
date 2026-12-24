@@ -10,6 +10,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useDraggableDialog } from "../shell/useDraggableDialog";
+import { OVERLAY_DISMISS_EVENT } from "../shell/overlayDismiss";
 import { ipcClient } from "../../protocol/ipc";
 import {
   CAPTURE_BACKGROUNDS,
@@ -287,10 +288,32 @@ export function CaptureWindowModal() {
     }
   }, [exportBlob, state.pngBase64]);
 
+  useEffect(() => {
+    if (!state.open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") captureWindowStore.close();
+    };
+    const onDismiss = () => captureWindowStore.close();
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OVERLAY_DISMISS_EVENT, onDismiss);
+    };
+  }, [state.open]);
+
   if (!state.open) return null;
 
   return (
-    <div className="capture-window-modal" role="dialog" aria-modal="true" aria-label="Capture Window">
+    <div
+      className="capture-window-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Capture Window"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) captureWindowStore.close();
+      }}
+    >
       <div className="capture-window-dialog" style={dialogStyle}>
         <header className="capture-window-header dialog-drag-handle" {...dragHandleProps}>
           <div className="capture-window-title">

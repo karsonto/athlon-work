@@ -4,6 +4,7 @@ import { postToHost } from "../../protocol/bridge";
 import { ipcClient } from "../../protocol/ipc";
 import { editorStore } from "../editor/editorStore";
 import { layoutStore, type LayoutStateSnapshot } from "./layoutStore";
+import { requestOverlayDismiss } from "./overlayDismiss";
 import { sidebarStore } from "./sidebarStore";
 import { CaptureWindowModal } from "../capture/CaptureWindowModal";
 import { EditorPane } from "../editor/EditorPane";
@@ -41,6 +42,22 @@ export function ShellApp() {
         }
       })
       .catch(() => {});
+  }, []);
+
+  // WPF ContextMenus / workspace popups live outside the WebView HWND, so a click
+  // inside the React shell would otherwise leave them open.
+  useEffect(() => {
+    const onPointerDown = () => {
+      void ipcClient.invoke("shell.dismissNativeMenus").catch(() => {});
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
+  useEffect(() => {
+    return ipcClient.subscribeEvent("shell.dismissOverlays", () => {
+      requestOverlayDismiss();
+    });
   }, []);
 
   // Tell the host the React shell has committed a frame so it can maximize safely.

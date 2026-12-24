@@ -18,6 +18,7 @@ public partial class BrowserWorkspaceView : UserControl
     private BrowserWebViewRegistry? _registry;
     private BrowserDevToolsRegistry? _devToolsRegistry;
     private BrowserRecordingRegistry? _recordingRegistry;
+    private bool _tornDown;
 
     public BrowserWorkspaceView()
     {
@@ -27,8 +28,33 @@ public partial class BrowserWorkspaceView : UserControl
         Unloaded += OnUnloaded;
     }
 
+    public void BindTab(BrowserWorkspaceTabViewModel tab) => DataContext = tab;
+
+    public void TearDown()
+    {
+        if (_tornDown)
+        {
+            return;
+        }
+
+        _tornDown = true;
+        AppThemeManager.ThemeChanged -= OnAppThemeChanged;
+        DetachTab(_tab);
+        if (_tab is not null)
+        {
+            _registry?.Unregister(_tab.Id);
+            _devToolsRegistry?.Detach(_tab.Id);
+            _ = StopRecordingAsync(_tab);
+        }
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_tornDown)
+        {
+            return;
+        }
+
         AppThemeManager.ThemeChanged -= OnAppThemeChanged;
         AppThemeManager.ThemeChanged += OnAppThemeChanged;
         ApplyThemeBackground();
@@ -40,14 +66,14 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        AppThemeManager.ThemeChanged -= OnAppThemeChanged;
-        DetachTab(_tab);
-        if (_tab is not null)
+        // Persistent BrowserViewsHost keeps the control loaded across tab/session switches.
+        // TearDown runs when the tab is closed or its session bag is dropped.
+        if (!_tornDown && Parent is BrowserViewsHost)
         {
-            _registry?.Unregister(_tab.Id);
-            _devToolsRegistry?.Detach(_tab.Id);
-            _ = StopRecordingAsync(_tab);
+            return;
         }
+
+        TearDown();
     }
 
     private void OnAppThemeChanged(object? sender, EventArgs e) => ApplyThemeBackground();
@@ -351,8 +377,17 @@ public partial class BrowserWorkspaceView : UserControl
             return;
         }
 
-        // Prefer the last committed navigation URL so remounting after a session switch restores
-        // the page the tab was on, not a stale address-bar draft.
+        // Keep the live document when this view is already showing a page. Session/tab
+        // switches must not Navigate again, or the user sees a refresh.
+        var source = BrowserWebView.CoreWebView2?.Source;
+        if (!string.IsNullOrWhiteSpace(source)
+            && !string.Equals(source, "about:blank", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // Prefer the last committed navigation URL so a first mount restores the page
+        // the tab was on, not a stale address-bar draft.
         var url = BrowserWorkspaceTabViewModel.NormalizeUrl(
             !string.IsNullOrWhiteSpace(_tab.CurrentUrl) ? _tab.CurrentUrl : _tab.AddressText);
         if (!string.IsNullOrWhiteSpace(url))

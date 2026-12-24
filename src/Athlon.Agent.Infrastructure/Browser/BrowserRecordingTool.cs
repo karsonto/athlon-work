@@ -7,11 +7,11 @@ public sealed class BrowserRecordingTool(IBrowserAutomationHost host) : IAgentTo
 {
     public ToolDefinition Definition { get; } = new(
         "browser_recording",
-        "Read a Browser tab recording of the user's actions and every network request captured while recording. "
+        "Read a Browser tab recording of the user's actions and every network request captured while recording, including iframes. "
         + "The user starts and stops recording from the Browser toolbar. "
         + "action=list: list recordings in this session; "
         + "action=read: read recorded steps (requires recordingId; optional offset, limit); "
-        + "action=network_get: get one recorded request with redacted headers and bodies (requires recordingId and requestId). "
+        + "action=network_get: get one recorded request with full headers and bodies (requires recordingId and requestId). "
         + "Use the steps and API shapes to write UI or HTTP automation.",
         ToolSchema.Object()
             .String("action", "Recording query action.", required: true, enumValues: ["list", "read", "network_get"])

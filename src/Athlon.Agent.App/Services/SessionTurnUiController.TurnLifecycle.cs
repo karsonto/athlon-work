@@ -241,27 +241,8 @@ public sealed partial class SessionTurnUiController
     /// Live user-message seq matching replay's <see cref="TimelineOrderPolicy.User"/> slot for that
     /// segment, so a second turn cannot fall back to a small frontend band and sort above turn 1.
     /// </summary>
-    private long? ResolveLiveUserSeq(string messageId)
-    {
-        if (string.IsNullOrWhiteSpace(messageId))
-        {
-            return null;
-        }
-
-        var segments = ChatTimelineProjector.BuildSegments(Messages.ToList(), _showToolCalls());
-        long turnIndex = -1;
-        foreach (var segment in segments)
-        {
-            turnIndex++;
-            if (segment.UserMessages.Any(user =>
-                    string.Equals(user.MessageId, messageId, StringComparison.Ordinal)))
-            {
-                return TimelineOrderPolicy.User(turnIndex);
-            }
-        }
-
-        return null;
-    }
+    private long? ResolveLiveUserSeq(string messageId) =>
+        TimelineLiveOrder.UserSeq(BuildLiveOrderTimeline(), messageId, _showToolCalls());
 
     /// <summary>
     /// Live block seq (activity fold / assistant bubble) for the current turn anchor.
@@ -278,41 +259,15 @@ public sealed partial class SessionTurnUiController
     /// </summary>
     private long? ResolveLiveContentTurnIndex(string? turnAnchorId)
     {
-        if (string.IsNullOrWhiteSpace(turnAnchorId))
-        {
-            return null;
-        }
-
-        var segments = ChatTimelineProjector.BuildSegments(Messages.ToList(), _showToolCalls());
-        long turnIndex = -1;
-        long? userTurn = null;
-        long? contentTurn = null;
-        foreach (var segment in segments)
-        {
-            turnIndex++;
-            if (!string.Equals(segment.TurnAnchorId, turnAnchorId, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (segment.UserMessages.Count > 0)
-            {
-                userTurn = turnIndex;
-            }
-
-            if (segment.FileEdits.Count > 0 || segment.Blocks.Count > 0 || segment.HasPlanPublish)
-            {
-                contentTurn = turnIndex;
-            }
-        }
-
-        if (contentTurn is { } content)
-        {
-            return content;
-        }
-
-        return userTurn is { } user ? user + 1 : null;
+        return TimelineLiveOrder.ContentTurnIndex(BuildLiveOrderTimeline(), turnAnchorId, _showToolCalls());
     }
+
+    /// <summary>
+    /// Timeline the live seq helpers number. Replay prefers the activity source (which backfills a
+    /// mid-turn display page to its owning user), so live user/assistant/activity seqs must too.
+    /// </summary>
+    private List<ChatMessageViewModel> BuildLiveOrderTimeline() =>
+        TimelineLiveOrder.BuildTimeline(Messages.ToList(), BuildReplayActivitySource());
 
     private void ProcessUiStreamEvents(AgentStreamEvent streamEvent, bool notifyTracker)
     {

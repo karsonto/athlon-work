@@ -32,6 +32,9 @@ public sealed class SessionWorkspacePaneCacheTests
         cache.SetDisplayed("a");
         Assert.Same(browserA, cache.GetOrCreate("a").ActiveTab);
         Assert.IsType<BrowserWorkspaceTabViewModel>(cache.GetOrCreate("a").Tabs.Single());
+        Assert.Equal(2, cache.SnapshotBags().Count);
+        Assert.Contains(cache.SnapshotBags(), bag => bag.Tabs.Contains(browserA));
+        Assert.Contains(cache.SnapshotBags(), bag => bag.Tabs.Contains(terminalB));
     }
 
     [Fact]

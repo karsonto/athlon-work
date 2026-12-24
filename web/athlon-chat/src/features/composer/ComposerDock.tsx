@@ -87,12 +87,30 @@ export function ComposerDock({
         }
         return;
       }
-      if (dockRef.current && !dockRef.current.contains(target)) {
-        setOpenMenu(null);
+      const popover = dockRef.current?.querySelector(".composer-popover");
+      if (popover?.contains(target)) {
+        return;
       }
+      const toggle = (target as HTMLElement | null)?.closest?.(
+        ".composer-tool-btn, .composer-meter-btn, .composer-selector-btn, .composer-reasoning-btn"
+      );
+      if (toggle && dockRef.current?.contains(toggle)) {
+        return;
+      }
+      setOpenMenu(null);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    const onOverlayDismiss = () => setOpenMenu(null);
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("athlon:dismiss-overlays", onOverlayDismiss);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("athlon:dismiss-overlays", onOverlayDismiss);
+    };
   }, [openMenu]);
 
   useEffect(() => {

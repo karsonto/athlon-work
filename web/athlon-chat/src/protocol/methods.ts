@@ -67,6 +67,7 @@ export const ShellMethods = {
   ErrorDismiss: "shell.errorDismiss",
   ErrorResume: "shell.errorResume",
   GetLayout: "shell.getLayout",
+  DismissNativeMenus: "shell.dismissNativeMenus",
   NavigateChat: "shell.navigateChat",
   OpenRecordWindow: "shell.openRecordWindow",
   ReportNativeSlot: "shell.reportNativeSlot",
@@ -180,6 +181,7 @@ export const EditorMethods = {
 
 export const HostEvents = {
   ComposerFocus: "composer.focus",
+  DismissOverlays: "shell.dismissOverlays",
 } as const;
 
 export const BridgeMethods = {

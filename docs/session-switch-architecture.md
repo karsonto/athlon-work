@@ -52,8 +52,11 @@ Right-side Workspace tabs are **session-scoped**, not a single app-global strip:
   `TerminalViewsHost` (inactive views sized to zero). Sessions remain in `TerminalSessionRegistry`
   so background turns can still `terminal_send_input` / read the ring buffer without the Terminal
   page being foreground.
-- **Browser**: WebView2 only mounts for the displayed session's active tab. Browser tools on a
-  non-displayed session fail fast with an explicit error (no silent cross-session writes).
+- **Browser**: WebView2 stays alive per tab via `BrowserViewsHost` (inactive views sized to zero),
+  including Browser tabs that belong to a cached but non-displayed session. Switching chat
+  sessions or workspace tabs therefore keeps the current page instead of remounting and
+  navigating again. Browser tools on a non-displayed session still fail fast with an explicit
+  error (no silent cross-session writes).
 - Files / Skills / Changes **content** is React (`WorkspacePane` in a second WebView,
   `contentOnly`). The tab strip and Browser/Terminal hosts remain WPF.
 

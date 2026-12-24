@@ -70,11 +70,31 @@
   color: var(--assistant-text, #f4f4f5);
 }
 
+.skillhub-page {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.skillhub-catalog {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.skillhub-grid-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 24px;
+}
+
 .skillhub-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 12px;
-  padding: 0 24px 16px;
+  padding: 0 0 16px;
+  align-content: start;
 }
 
 .skillhub-card {

@@ -68,6 +68,14 @@ public sealed class SessionWorkspacePaneCache
         return bag;
     }
 
+    public IReadOnlyList<SessionWorkspacePaneBag> SnapshotBags()
+    {
+        lock (_gate)
+        {
+            return _bags.Values.ToArray();
+        }
+    }
+
     public bool TryGet(string sessionId, out SessionWorkspacePaneBag? bag)
     {
         lock (_gate)
