@@ -85,6 +85,31 @@ public sealed class BrowserScreenshotTests
     }
 
     [Fact]
+    public async Task BrowserScreenshot_passes_tabId_to_the_host()
+    {
+        var image = new ImageAttachment(
+            "browser-frame-abc.png",
+            "image/png",
+            DataUrl: "data:image/png;base64,AQID");
+        var host = new FakeBrowserHost
+        {
+            Capture = new BrowserScreenshotCapture(
+                image,
+                "https://example.com/other",
+                "Other")
+        };
+        const string tabId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+        var result = await new BrowserScreenshotTool(host).InvokeAsync(
+            new ToolInvocation(
+                "browser_screenshot",
+                ToolCallArguments.Parse($$"""{"tabId":"{{tabId}}"}""")));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(tabId, host.LastTabId);
+    }
+
+    [Fact]
     public void SaveBrowserFrame_uses_browser_frame_file_name()
     {
         var root = NewTempRoot();
@@ -472,6 +497,8 @@ public sealed class BrowserScreenshotTests
 
         public bool? LastFullPage { get; private set; }
 
+        public string? LastTabId { get; private set; }
+
         public Task<BrowserScreenshotCapture?> CaptureScreenshotAsync(
             bool fullPage = false,
             CancellationToken cancellationToken = default)
@@ -481,8 +508,31 @@ public sealed class BrowserScreenshotTests
             return Task.FromResult(Capture);
         }
 
+        public IDisposable UseTab(string? tabId)
+        {
+            LastTabId = tabId;
+            return NullTabScope.Instance;
+        }
+
+        public Task<IReadOnlyList<BrowserTabSnapshot>> ListTabsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException<IReadOnlyList<BrowserTabSnapshot>>(new InvalidOperationException("not used"));
+
+        public Task<BrowserTabSnapshot> CreateTabAsync(string? url = null, CancellationToken cancellationToken = default) =>
+            Task.FromException<BrowserTabSnapshot>(new InvalidOperationException("not used"));
+
+        public Task<BrowserTabSnapshot> SelectTabAsync(string tabId, CancellationToken cancellationToken = default) =>
+            Task.FromException<BrowserTabSnapshot>(new InvalidOperationException("not used"));
+
         public Task EnsureBrowserTabAsync(CancellationToken cancellationToken = default) =>
             Task.FromException(new InvalidOperationException("not used"));
+
+        private sealed class NullTabScope : IDisposable
+        {
+            public static NullTabScope Instance { get; } = new();
+            public void Dispose()
+            {
+            }
+        }
 
         public Task NavigateAsync(BrowserNavigateAction action, string? url = null, CancellationToken cancellationToken = default) =>
             Task.FromException(new InvalidOperationException("not used"));

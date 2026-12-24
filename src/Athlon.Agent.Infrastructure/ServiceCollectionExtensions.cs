@@ -325,6 +325,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, SshExecuteCommandTool>();
         services.AddSingleton<IAgentTool, KnowledgeSearchTool>();
         services.AddSingleton<IAgentTool, LoadSkillThroughPathTool>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserTabsTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserNavigateTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserScreenshotTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserGetPageInfoTool>();

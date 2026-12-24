@@ -68,6 +68,7 @@ public static class ToolAdvertisementBudget
         }
 
         if (string.Equals(name, ToolNames.BrowserNavigate, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, ToolNames.BrowserTabs, StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, ToolNames.TerminalOpen, StringComparison.OrdinalIgnoreCase))
         {
             return 90;

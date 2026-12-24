@@ -54,6 +54,7 @@ public sealed class ToolAvailabilityPolicyTests
     {
         var ctx = AgentLocal with { HasWorkspace = false, BrowserTabOpen = false };
         Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("browser_navigate"), ctx));
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("browser_tabs"), ctx));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubBrowser("browser_read_aria_tree"), ctx));
     }
 
@@ -108,6 +109,7 @@ public sealed class ToolAvailabilityPolicyTests
     public void BrowserAndTerminal_RequireOpenTabs_ExceptBootstrap()
     {
         Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("browser_navigate"), AgentLocal));
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("browser_tabs"), AgentLocal));
         Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubNamed("terminal_open"), AgentLocal));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubBrowser("browser_get_page_info"), AgentLocal));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_send_input"), AgentLocal));
@@ -129,6 +131,7 @@ public sealed class ToolAvailabilityPolicyTests
     public void Classifier_TagsWriteAndBootstrapNames()
     {
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("browser_navigate")).HasFlag(ToolFacet.BrowserBootstrap));
+        Assert.True(ToolFacetClassifier.Classify(new StubNamed("browser_tabs")).HasFlag(ToolFacet.BrowserBootstrap));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("terminal_open")).HasFlag(ToolFacet.TerminalBootstrap));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("file_write")).HasFlag(ToolFacet.WriteFileOrShell));
         Assert.False(ToolFacetClassifier.Classify(new StubNamed("file_read")).HasFlag(ToolFacet.WriteFileOrShell));

@@ -7,6 +7,18 @@ namespace Athlon.Agent.Infrastructure.Browser;
 
 internal static class BrowserToolHelper
 {
+    public const string TabIdDescription =
+        "Optional Browser tab id from browser_tabs. Omit to use the active Browser tab.";
+
+    public static string? ReadTabId(ToolInvocation invocation)
+    {
+        var tabId = invocation.Arguments.GetString("tabId")?.Trim();
+        return string.IsNullOrWhiteSpace(tabId) ? null : tabId;
+    }
+
+    public static IDisposable UseTab(IBrowserAutomationHost host, ToolInvocation invocation) =>
+        host.UseTab(ReadTabId(invocation));
+
     public static async Task<ToolResult> InvokeHostAsync(
         Func<CancellationToken, Task<ToolResult>> action,
         CancellationToken cancellationToken)

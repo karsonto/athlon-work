@@ -18,7 +18,9 @@ public sealed class BrowserToolsPromptContributor(IBrowserWorkspaceState browser
         if (browserWorkspaceState.HasOpenBrowserTab)
         {
             // Aligned with edge-plugin browser-agent rules: read → find → inspect → act → verify.
-            builder.AppendLine("Browser workspace tools are available for the open Browser tab.");
+            builder.AppendLine("Browser workspace tools are available for the open Browser tabs.");
+            builder.AppendLine(
+                "Call browser_tabs(action=\"list\") to see every Browser tabId. Pass that tabId to page tools to operate a specific tab. Omit tabId to use the active Browser tab. Use browser_tabs(action=\"new\") to open another tab, or browser_navigate(..., newTab=true).");
             builder.AppendLine("Rules:");
             builder.AppendLine("1. Prefer find then act: browser_aria_query(action=\"find\") → browser_aria_query(action=\"inspect\") → browser_aria_interact → browser_wait_for_aria.");
             builder.AppendLine("2. browser_aria_query(action=\"find\") requires at least one of name, role, or text (limit alone is invalid).");
@@ -37,7 +39,7 @@ public sealed class BrowserToolsPromptContributor(IBrowserWorkspaceState browser
         }
 
         builder.AppendLine(
-            "No Browser tab is open yet. Call browser_navigate with an https:// or file:/// URL (or a local absolute path); after it succeeds, ARIA page tools unlock on the next model step in the same turn.");
+            "No Browser tab is open yet. Call browser_tabs(action=\"new\") or browser_navigate with an https:// or file:/// URL (or a local absolute path); after it succeeds, ARIA page tools unlock on the next model step in the same turn.");
         builder.AppendLine(
             "Existing Browser recordings can still be read with browser_recording(action=\"list\"|\"read\"|\"network_get\").");
     }

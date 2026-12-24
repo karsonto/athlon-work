@@ -27,6 +27,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     private readonly IImageAttachmentStore _images;
     private readonly IImageAttachmentPruner _pruner;
     private readonly BrowserRecordingFileStore _recordings;
+    private readonly AsyncLocal<string?> _tabScope = new();
 
     public BrowserAutomationHost(
         WorkspacePaneViewModel pane,
@@ -46,8 +47,69 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         _recordings = recordings;
     }
 
+    public IDisposable UseTab(string? tabId)
+    {
+        var previous = _tabScope.Value;
+        _tabScope.Value = string.IsNullOrWhiteSpace(tabId) ? null : tabId.Trim();
+        return new TabScope(this, previous);
+    }
+
+    public Task<IReadOnlyList<BrowserTabSnapshot>> ListTabsAsync(CancellationToken cancellationToken = default) =>
+        RunOnUiAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sessionId = ResolveRunSessionId();
+            EnsureBrowserSessionIsDisplayed(sessionId);
+            var bag = _pane.GetOrCreateBag(sessionId);
+            var activeId = bag.ActiveTab is BrowserWorkspaceTabViewModel active ? active.Id : Guid.Empty;
+            IReadOnlyList<BrowserTabSnapshot> tabs = bag.Tabs
+                .OfType<BrowserWorkspaceTabViewModel>()
+                .Select(tab => SnapshotTab(tab, tab.Id == activeId))
+                .ToArray();
+            return Task.FromResult(tabs);
+        }, cancellationToken);
+
+    public Task<BrowserTabSnapshot> CreateTabAsync(string? url = null, CancellationToken cancellationToken = default) =>
+        RunOnUiAsync(async () =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sessionId = ResolveRunSessionId();
+            EnsureBrowserSessionIsDisplayed(sessionId);
+            BrowserWorkspaceTabViewModel tab;
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                tab = _pane.AddBrowserTab(sessionId, activateInUi: true);
+            }
+            else
+            {
+                tab = _pane.OpenUrlInBrowserTab(url, sessionId, activateInUi: true);
+                var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+                var normalized = BrowserWorkspaceTabViewModel.NormalizeUrl(url);
+                if (!string.IsNullOrWhiteSpace(normalized))
+                {
+                    await BrowserDocumentLoad.NavigateAsync(webView, normalized, cancellationToken)
+                        .ConfigureAwait(true);
+                }
+            }
+
+            return SnapshotTab(tab, isActive: true);
+        }, cancellationToken);
+
+    public Task<BrowserTabSnapshot> SelectTabAsync(string tabId, CancellationToken cancellationToken = default) =>
+        RunOnUiAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var tab = ResolveRequiredTab(tabId);
+            if (!ReferenceEquals(_pane.ActiveTab, tab))
+            {
+                _pane.ActiveTab = tab;
+            }
+
+            return Task.FromResult(SnapshotTab(tab, isActive: true));
+        }, cancellationToken);
+
     public Task EnsureBrowserTabAsync(CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(() =>
+        RunOnUiAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             _ = EnsureBrowserTabCore();
@@ -58,7 +120,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         BrowserNavigateAction action,
         string? url = null,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
@@ -117,7 +179,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         }, cancellationToken);
 
     public Task<BrowserPageInfo> GetPageInfoAsync(CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
@@ -125,7 +187,8 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             return new BrowserPageInfo(
                 webView.Source ?? tab.CurrentUrl ?? string.Empty,
-                webView.DocumentTitle ?? tab.Title ?? string.Empty);
+                webView.DocumentTitle ?? tab.Title ?? string.Empty,
+                tab.Id.ToString("D"));
         }, cancellationToken);
 
     public async Task<BrowserScreenshotCapture?> CaptureScreenshotAsync(
@@ -138,7 +201,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             return null;
         }
 
-        var captured = await UiDispatcherHelper.RunAsync(
+        var captured = await RunOnUiAsync(
             () => ReadPngAsync(fullPage, cancellationToken),
             cancellationToken).ConfigureAwait(false);
         if (captured is null)
@@ -160,7 +223,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         string operation,
         string? argsJson = null,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(operation))
@@ -205,7 +268,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         int limit,
         string? urlContains,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
@@ -218,7 +281,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     public Task<BrowserNetworkEntryDetail> GetNetworkEntryAsync(
         string requestId,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(requestId))
@@ -236,7 +299,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     public Task<BrowserConsoleReadResult> ReadConsoleAsync(
         int limit,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
@@ -249,7 +312,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     public Task<IReadOnlyList<BrowserCookieEntry>> GetCookiesAsync(
         string? url,
         CancellationToken cancellationToken = default) =>
-        UiDispatcherHelper.RunAsync(async () =>
+        RunOnUiAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
@@ -584,6 +647,13 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
 
     private BrowserWorkspaceTabViewModel? ResolveTargetTab(string sessionId)
     {
+        var scoped = _tabScope.Value;
+        if (!string.IsNullOrWhiteSpace(scoped))
+        {
+            return FindTab(sessionId, scoped)
+                ?? throw new InvalidOperationException($"Browser tab not found: {scoped}");
+        }
+
         var bag = _pane.GetOrCreateBag(sessionId);
         if (_pane.IsDisplayedSession(sessionId)
             && _pane.ActiveTab is BrowserWorkspaceTabViewModel active
@@ -598,6 +668,74 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         }
 
         return bag.Tabs.OfType<BrowserWorkspaceTabViewModel>().LastOrDefault();
+    }
+
+    private BrowserWorkspaceTabViewModel ResolveRequiredTab(string tabId)
+    {
+        if (string.IsNullOrWhiteSpace(tabId))
+        {
+            throw new ArgumentException("tabId is required.", nameof(tabId));
+        }
+
+        var sessionId = ResolveRunSessionId();
+        EnsureBrowserSessionIsDisplayed(sessionId);
+        return FindTab(sessionId, tabId.Trim())
+            ?? throw new InvalidOperationException($"Browser tab not found: {tabId.Trim()}");
+    }
+
+    private BrowserWorkspaceTabViewModel? FindTab(string sessionId, string tabId)
+    {
+        if (!Guid.TryParse(tabId, out var id))
+        {
+            throw new InvalidOperationException($"Browser tab id is not a valid GUID: {tabId}");
+        }
+
+        var bag = _pane.GetOrCreateBag(sessionId);
+        return bag.Tabs.OfType<BrowserWorkspaceTabViewModel>().FirstOrDefault(tab => tab.Id == id);
+    }
+
+    private static BrowserTabSnapshot SnapshotTab(BrowserWorkspaceTabViewModel tab, bool isActive) =>
+        new(
+            tab.Id.ToString("D"),
+            tab.Title ?? string.Empty,
+            tab.CurrentUrl ?? tab.AddressText ?? string.Empty,
+            isActive);
+
+    private sealed class TabScope(BrowserAutomationHost host, string? previous) : IDisposable
+    {
+        public void Dispose() => host._tabScope.Value = previous;
+    }
+
+    /// <summary>
+    /// Dispatcher hops may drop <see cref="AsyncLocal{T}"/>. Capture the tab scope on the
+    /// calling flow and restore it for the UI-thread work.
+    /// </summary>
+    private Task RunOnUiAsync(Func<Task> action, CancellationToken cancellationToken)
+    {
+        var scopedTabId = _tabScope.Value;
+        return UiDispatcherHelper.RunAsync(() => RunWithCapturedTabScopeAsync(scopedTabId, action), cancellationToken);
+    }
+
+    private Task<T> RunOnUiAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        var scopedTabId = _tabScope.Value;
+        return UiDispatcherHelper.RunAsync(() => RunWithCapturedTabScopeAsync(scopedTabId, action), cancellationToken);
+    }
+
+    private async Task RunWithCapturedTabScopeAsync(string? scopedTabId, Func<Task> action)
+    {
+        using (UseTab(scopedTabId))
+        {
+            await action().ConfigureAwait(true);
+        }
+    }
+
+    private async Task<T> RunWithCapturedTabScopeAsync<T>(string? scopedTabId, Func<Task<T>> action)
+    {
+        using (UseTab(scopedTabId))
+        {
+            return await action().ConfigureAwait(true);
+        }
     }
 
     private async Task<CoreWebView2> WaitForWebViewAsync(Guid tabId, CancellationToken cancellationToken)

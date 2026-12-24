@@ -25,6 +25,7 @@ public sealed class ToolSurfaceConsistencyTests
         Assert.Contains(ToolNames.RoomShareFile, ToolSurfaceGroups.RoomCatalogTools);
         Assert.Contains(ToolNames.McpSearch, ToolSurfaceGroups.McpGatewayTools);
         Assert.Contains(ToolNames.TerminalOpen, ToolSurfaceGroups.TerminalTools);
+        Assert.Contains(ToolNames.BrowserTabs, ToolSurfaceGroups.BrowserTools);
         Assert.Contains(ToolNames.BrowserNavigate, ToolSurfaceGroups.BrowserTools);
     }
 

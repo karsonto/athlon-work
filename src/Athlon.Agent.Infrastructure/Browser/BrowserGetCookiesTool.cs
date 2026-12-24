@@ -11,17 +11,21 @@ public sealed class BrowserGetCookiesTool(IBrowserAutomationHost host) : IAgentT
             + "Omit url to use the currently open page; otherwise pass an http(s) URL or host name.",
         ToolSchema.Object()
             .String("url", "Optional http(s) URL or host name. Defaults to the current page URL.")
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build(),
         RequiresApproval: true);
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var url = invocation.Arguments.GetString("url");
-            var cookies = await host.GetCookiesAsync(
-                string.IsNullOrWhiteSpace(url) ? null : url.Trim(), ct).ConfigureAwait(false);
-            var content = JsonElementFormatter.SerializeForDisplay(cookies, indented: true);
-            return ToolResult.Success(
-                $"{cookies.Count} cookie(s)", content);
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var url = invocation.Arguments.GetString("url");
+                var cookies = await host.GetCookiesAsync(
+                    string.IsNullOrWhiteSpace(url) ? null : url.Trim(), ct).ConfigureAwait(false);
+                var content = JsonElementFormatter.SerializeForDisplay(cookies, indented: true);
+                return ToolResult.Success(
+                    $"{cookies.Count} cookie(s)", content);
+            }
         }, cancellationToken);
 }

@@ -13,6 +13,7 @@ public static class ToolNames
 
     public const string ExecuteCommand = "execute_command";
 
+    public const string BrowserTabs = "browser_tabs";
     public const string BrowserNavigate = "browser_navigate";
     public const string BrowserScreenshot = "browser_screenshot";
     public const string BrowserGetPageInfo = "browser_get_page_info";

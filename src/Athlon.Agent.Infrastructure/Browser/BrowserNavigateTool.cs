@@ -7,14 +7,17 @@ public sealed class BrowserNavigateTool(IBrowserAutomationHost host) : IAgentToo
 {
     public ToolDefinition Definition { get; } = new(
         "browser_navigate",
-        "Navigate the Browser workspace tab. Pass url to open a page (creates a Browser tab if none exists). "
-            + "Special url values: \"back\", \"forward\", \"reload\".",
+        "Navigate a Browser workspace tab. Pass url to open a page (creates a Browser tab if none exists). "
+            + "Special url values: \"back\", \"forward\", \"reload\". "
+            + "Pass tabId to navigate a specific tab, or newTab=true to open a fresh tab first.",
         ToolSchema.Object()
             .String(
                 "url",
                 "Absolute URL (https://… or file:///…), host name, or back/forward/reload.",
                 required: true,
                 minLength: 1)
+            .String("tabId", BrowserToolHelper.TabIdDescription)
+            .Boolean("newTab", "When true, create a new Browser tab before navigating.", defaultValue: false)
             .Build(),
         RequiresApproval: true);
 
@@ -48,13 +51,41 @@ public sealed class BrowserNavigateTool(IBrowserAutomationHost host) : IAgentToo
                 navigateUrl = url;
             }
 
-            await host.NavigateAsync(action, navigateUrl, ct).ConfigureAwait(false);
-            var info = await host.GetPageInfoAsync(ct).ConfigureAwait(false);
+            var newTab = invocation.Arguments.GetBoolean("newTab");
+            string? tabId = BrowserToolHelper.ReadTabId(invocation);
+            if (newTab)
+            {
+                var created = await host.CreateTabAsync(
+                    action == BrowserNavigateAction.Url ? navigateUrl : null,
+                    ct).ConfigureAwait(false);
+                tabId = created.TabId;
+                if (action != BrowserNavigateAction.Url)
+                {
+                    using (host.UseTab(tabId))
+                    {
+                        await host.NavigateAsync(action, navigateUrl, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+            else
+            {
+                using (host.UseTab(tabId))
+                {
+                    await host.NavigateAsync(action, navigateUrl, ct).ConfigureAwait(false);
+                }
+            }
+
+            BrowserPageInfo info;
+            using (host.UseTab(tabId))
+            {
+                info = await host.GetPageInfoAsync(ct).ConfigureAwait(false);
+            }
+
             var summary = action == BrowserNavigateAction.Url
                 ? $"Navigated to {info.Url}"
                 : $"Browser {action.ToString().ToLowerInvariant()}";
             var content =
-                $"url={info.Url}\ntitle={info.Title}\n" +
+                $"tabId={info.TabId}\nurl={info.Url}\ntitle={info.Title}\n" +
                 "ARIA page tools (browser_aria_query, browser_aria_interact, …) are now available for the next model step.";
             return ToolResult.Success(summary, content);
         }, cancellationToken);

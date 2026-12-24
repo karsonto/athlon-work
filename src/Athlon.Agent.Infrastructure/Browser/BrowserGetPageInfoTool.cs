@@ -7,15 +7,20 @@ public sealed class BrowserGetPageInfoTool(IBrowserAutomationHost host) : IAgent
 {
     public ToolDefinition Definition { get; } = new(
         "browser_get_page_info",
-        "Get the current Browser tab URL and document title.",
-        ToolSchema.Object().Build());
+        "Get a Browser tab URL, document title, and tabId.",
+        ToolSchema.Object()
+            .String("tabId", BrowserToolHelper.TabIdDescription)
+            .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var info = await host.GetPageInfoAsync(ct).ConfigureAwait(false);
-            return ToolResult.Success(
-                string.IsNullOrWhiteSpace(info.Title) ? info.Url : $"{info.Title} — {info.Url}",
-                $"url={info.Url}\ntitle={info.Title}");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var info = await host.GetPageInfoAsync(ct).ConfigureAwait(false);
+                return ToolResult.Success(
+                    string.IsNullOrWhiteSpace(info.Title) ? info.Url : $"{info.Title} — {info.Url}",
+                    $"tabId={info.TabId}\nurl={info.Url}\ntitle={info.Title}");
+            }
         }, cancellationToken);
 }

@@ -2,7 +2,10 @@ using Athlon.Agent.Core;
 
 namespace Athlon.Agent.Core.Browser;
 
-public sealed record BrowserPageInfo(string Url, string Title);
+public sealed record BrowserPageInfo(string Url, string Title, string TabId = "");
+
+/// <summary>One Browser workspace tab the model can address by <see cref="TabId"/>.</summary>
+public sealed record BrowserTabSnapshot(string TabId, string Title, string Url, bool IsActive);
 
 /// <summary>Capture of the active Browser tab, already stored as an attachment.</summary>
 public sealed record BrowserScreenshotCapture(
@@ -23,6 +26,18 @@ public enum BrowserNavigateAction
 /// <summary>UI-agnostic host for Browser Tab WebView automation.</summary>
 public interface IBrowserAutomationHost
 {
+    /// <summary>
+    /// Scopes later tab operations on this async flow to <paramref name="tabId"/>.
+    /// Null or empty keeps the default active-tab resolution.
+    /// </summary>
+    IDisposable UseTab(string? tabId);
+
+    Task<IReadOnlyList<BrowserTabSnapshot>> ListTabsAsync(CancellationToken cancellationToken = default);
+
+    Task<BrowserTabSnapshot> CreateTabAsync(string? url = null, CancellationToken cancellationToken = default);
+
+    Task<BrowserTabSnapshot> SelectTabAsync(string tabId, CancellationToken cancellationToken = default);
+
     Task EnsureBrowserTabAsync(CancellationToken cancellationToken = default);
 
     Task NavigateAsync(BrowserNavigateAction action, string? url = null, CancellationToken cancellationToken = default);

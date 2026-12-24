@@ -29,6 +29,7 @@ public static class ToolSurfaceGroups
 
     public static readonly IReadOnlyList<string> BrowserTools =
     [
+        ToolNames.BrowserTabs,
         ToolNames.BrowserNavigate,
         ToolNames.BrowserScreenshot,
         ToolNames.BrowserGetPageInfo,

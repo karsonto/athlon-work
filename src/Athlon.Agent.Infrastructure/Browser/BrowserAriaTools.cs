@@ -12,14 +12,18 @@ public sealed class BrowserReadAriaTreeTool(IBrowserAutomationHost host) : IAgen
             .Integer("depth", "Optional max tree depth.")
             .String("ref", "Optional root aria ref (e.g. aria_1).")
             .String("filter", "Optional: interactive to keep only actionable controls (recommended for clicking/typing).")
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var args = BrowserToolHelper.BuildArgsJson(invocation, "depth", "ref", "filter");
-            var json = await host.ExecuteAriaAsync("readAriaTree", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA tree");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(invocation, "depth", "ref", "filter");
+                var json = await host.ExecuteAriaAsync("readAriaTree", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA tree");
+            }
         }, cancellationToken);
 }
 
@@ -36,6 +40,7 @@ public sealed class BrowserFindAriaNodesTool(IBrowserAutomationHost host) : IAge
             .Integer("limit", "Max candidates (1-10). Invalid alone — also pass name, role, or text.")
             .Boolean("interactiveOnly", "Only interactive roles.")
             .String("intent", "Optional hint: click | type | select.")
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
@@ -48,10 +53,13 @@ public sealed class BrowserFindAriaNodesTool(IBrowserAutomationHost host) : IAge
                     "browser_find_aria_nodes requires at least one of: name, role, text. Example: {\"role\":\"button\",\"limit\":10}");
             }
 
-            var args = BrowserToolHelper.BuildArgsJson(
-                invocation, "name", "role", "text", "scopeRef", "limit", "interactiveOnly", "intent");
-            var json = await host.ExecuteAriaAsync("findAriaNodes", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA node candidates");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(
+                    invocation, "name", "role", "text", "scopeRef", "limit", "interactiveOnly", "intent");
+                var json = await host.ExecuteAriaAsync("findAriaNodes", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA node candidates");
+            }
         }, cancellationToken);
 }
 
@@ -62,14 +70,18 @@ public sealed class BrowserResolveAriaRefTool(IBrowserAutomationHost host) : IAg
         "Validate an aria ref and return a short node summary.",
         ToolSchema.Object()
             .String("ref", "Full aria ref such as aria_1.", required: true, minLength: 1)
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var args = BrowserToolHelper.BuildArgsJson(invocation, "ref");
-            var json = await host.ExecuteAriaAsync("resolveAriaRef", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA ref resolved");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(invocation, "ref");
+                var json = await host.ExecuteAriaAsync("resolveAriaRef", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA ref resolved");
+            }
         }, cancellationToken);
 }
 
@@ -80,14 +92,18 @@ public sealed class BrowserAriaInspectTool(IBrowserAutomationHost host) : IAgent
         "Inspect an aria ref: role, name, states, value, nearby text, and available actions.",
         ToolSchema.Object()
             .String("ref", "Full aria ref such as aria_1.", required: true, minLength: 1)
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var args = BrowserToolHelper.BuildArgsJson(invocation, "ref");
-            var json = await host.ExecuteAriaAsync("ariaInspect", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA node inspected");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(invocation, "ref");
+                var json = await host.ExecuteAriaAsync("ariaInspect", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA node inspected");
+            }
         }, cancellationToken);
 }
 
@@ -104,16 +120,20 @@ public sealed class BrowserAriaInteractTool(IBrowserAutomationHost host) : IAgen
             .String("value", "Option value for selectOption.")
             .String("label", "Option label for selectOption.")
             .String("mode", "type mode: replace (default) or append.")
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build(),
         RequiresApproval: true);
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var args = BrowserToolHelper.BuildArgsJson(
-                invocation, "ref", "action", "text", "key", "value", "label", "mode");
-            var json = await host.ExecuteAriaAsync("ariaInteract", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA interact completed");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(
+                    invocation, "ref", "action", "text", "key", "value", "label", "mode");
+                var json = await host.ExecuteAriaAsync("ariaInteract", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA interact completed");
+            }
         }, cancellationToken);
 }
 
@@ -128,15 +148,19 @@ public sealed class BrowserWaitForAriaTool(IBrowserAutomationHost host) : IAgent
             .String("role", "Optional role.")
             .String("state", "appear | disappear | stable | valueChanged | expandedChanged | selectedChanged")
             .Integer("timeoutMs", "Timeout in ms (200-30000).")
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
-            var args = BrowserToolHelper.BuildArgsJson(
-                invocation, "ref", "name", "role", "state", "timeoutMs");
-            var json = await host.ExecuteAriaAsync("waitForAria", args, ct).ConfigureAwait(false);
-            return BrowserToolHelper.FromAriaJson(json, "ARIA wait completed");
+            using (BrowserToolHelper.UseTab(host, invocation))
+            {
+                var args = BrowserToolHelper.BuildArgsJson(
+                    invocation, "ref", "name", "role", "state", "timeoutMs");
+                var json = await host.ExecuteAriaAsync("waitForAria", args, ct).ConfigureAwait(false);
+                return BrowserToolHelper.FromAriaJson(json, "ARIA wait completed");
+            }
         }, cancellationToken);
 }
 
@@ -149,7 +173,7 @@ public sealed class BrowserAriaQueryTool(IBrowserAutomationHost host) : IAgentTo
 
     public ToolDefinition Definition { get; } = new(
         "browser_aria_query",
-        "Read-only ARIA queries on the open Browser tab. "
+        "Read-only ARIA queries on a Browser tab. "
         + "action=tree: read the ARIA semantic tree (optional depth, ref, filter=interactive); "
         + "action=find: locate ARIA nodes (requires at least one of name, role, text; optional scopeRef, limit, interactiveOnly, intent); "
         + "action=resolve: validate an aria ref and return a short summary (requires ref); "
@@ -166,6 +190,7 @@ public sealed class BrowserAriaQueryTool(IBrowserAutomationHost host) : IAgentTo
             .Integer("limit", "Max candidates (1-10) for action=find.", minimum: 1, maximum: 10)
             .Boolean("interactiveOnly", "Only interactive roles for action=find.")
             .String("intent", "Optional action intent hint for action=find.", enumValues: ["click", "type", "select"])
+            .String("tabId", BrowserToolHelper.TabIdDescription)
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)

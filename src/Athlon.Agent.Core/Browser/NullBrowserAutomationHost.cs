@@ -11,8 +11,31 @@ public sealed class NullBrowserAutomationHost : IBrowserAutomationHost
 {
     public static NullBrowserAutomationHost Instance { get; } = new();
 
+    public IDisposable UseTab(string? tabId) => NullTabScope.Instance;
+
+    public Task<IReadOnlyList<BrowserTabSnapshot>> ListTabsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromException<IReadOnlyList<BrowserTabSnapshot>>(
+            new InvalidOperationException("Browser automation host is not available."));
+
+    public Task<BrowserTabSnapshot> CreateTabAsync(string? url = null, CancellationToken cancellationToken = default) =>
+        Task.FromException<BrowserTabSnapshot>(
+            new InvalidOperationException("Browser automation host is not available."));
+
+    public Task<BrowserTabSnapshot> SelectTabAsync(string tabId, CancellationToken cancellationToken = default) =>
+        Task.FromException<BrowserTabSnapshot>(
+            new InvalidOperationException("Browser automation host is not available."));
+
     public Task EnsureBrowserTabAsync(CancellationToken cancellationToken = default) =>
         Task.FromException(new InvalidOperationException("Browser automation host is not available."));
+
+    private sealed class NullTabScope : IDisposable
+    {
+        public static NullTabScope Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
+    }
 
     public Task NavigateAsync(BrowserNavigateAction action, string? url = null, CancellationToken cancellationToken = default) =>
         Task.FromException(new InvalidOperationException("Browser automation host is not available."));

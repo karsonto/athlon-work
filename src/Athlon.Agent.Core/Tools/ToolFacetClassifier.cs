@@ -82,6 +82,7 @@ public static class ToolFacetClassifier
         }
 
         if (string.Equals(name, ToolNames.BrowserNavigate, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, ToolNames.BrowserTabs, StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, ToolNames.BrowserRecording, StringComparison.OrdinalIgnoreCase))
         {
             facets |= ToolFacet.BrowserBootstrap;

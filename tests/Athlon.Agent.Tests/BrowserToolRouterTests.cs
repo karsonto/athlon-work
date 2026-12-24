@@ -13,6 +13,7 @@ public sealed class BrowserToolRouterTests
         var router = CreateRouter(hasBrowserTab: false);
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("browser_navigate", names);
+        Assert.Contains("browser_tabs", names);
         Assert.DoesNotContain("browser_get_page_info", names);
         Assert.DoesNotContain("browser_read_aria_tree", names);
         Assert.DoesNotContain("browser_find_aria_nodes", names);
@@ -28,6 +29,7 @@ public sealed class BrowserToolRouterTests
         var router = CreateRouter(hasBrowserTab: true);
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("browser_navigate", names);
+        Assert.Contains("browser_tabs", names);
         Assert.Contains("browser_get_page_info", names);
         Assert.Contains("browser_read_aria_tree", names);
         Assert.Contains("browser_find_aria_nodes", names);
@@ -46,6 +48,7 @@ public sealed class BrowserToolRouterTests
         var router = CreateRouter(hasBrowserTab: false, configuredWorkspace: false);
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("browser_navigate", names);
+        Assert.Contains("browser_tabs", names);
         Assert.DoesNotContain("browser_read_aria_tree", names);
     }
 
@@ -55,6 +58,7 @@ public sealed class BrowserToolRouterTests
         var router = CreateRouter(hasBrowserTab: true, configuredWorkspace: false);
         var names = router.ListTools().Select(t => t.Name).ToArray();
         Assert.Contains("browser_navigate", names);
+        Assert.Contains("browser_tabs", names);
         Assert.Contains("browser_read_aria_tree", names);
         Assert.Contains("browser_find_aria_nodes", names);
         Assert.Contains("browser_get_page_info", names);
@@ -70,6 +74,34 @@ public sealed class BrowserToolRouterTests
 
         browserState.HasOpenBrowserTab = true;
         Assert.Contains("browser_read_aria_tree", router.ListTools().Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task TabsTool_SelectWithoutTabId_FailsBeforeHost()
+    {
+        var tool = new BrowserTabsTool(NullBrowserAutomationHost.Instance);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation("browser_tabs", ToolCallArguments.FromStrings(new Dictionary<string, string>
+            {
+                ["action"] = "select"
+            })));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Missing tabId", result.Summary);
+    }
+
+    [Fact]
+    public async Task TabsTool_NullHost_ReturnsFailure()
+    {
+        var tool = new BrowserTabsTool(NullBrowserAutomationHost.Instance);
+        var result = await tool.InvokeAsync(
+            new ToolInvocation("browser_tabs", ToolCallArguments.FromStrings(new Dictionary<string, string>
+            {
+                ["action"] = "list"
+            })));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("not available", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -168,6 +200,7 @@ public sealed class BrowserToolRouterTests
     {
         IAgentTool[] tools =
         [
+            new BrowserTabsTool(NullBrowserAutomationHost.Instance),
             new BrowserNavigateTool(NullBrowserAutomationHost.Instance),
             new BrowserGetPageInfoTool(NullBrowserAutomationHost.Instance),
             new BrowserReadAriaTreeTool(NullBrowserAutomationHost.Instance),
