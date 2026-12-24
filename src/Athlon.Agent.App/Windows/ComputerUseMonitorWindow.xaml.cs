@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Athlon.Agent.App.Resources;
@@ -52,6 +54,11 @@ public partial class ComputerUseMonitorWindow : Window
     private Point _dragStartOffset;
     private bool _dragged;
     private int _livePaintPosted;
+    private bool _tearingDown;
+
+    private const int GwlexStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExNoActivate = 0x08000000;
 
     public ComputerUseMonitorWindow(
         MainShellViewModel shell,
@@ -73,9 +80,27 @@ public partial class ComputerUseMonitorWindow : Window
         _refresh.Tick += OnRefreshTick;
         _refresh.Start();
         Loaded += OnLoaded;
+        SourceInitialized += OnSourceInitialized;
         IsVisibleChanged += OnIsVisibleChanged;
+        Closing += OnClosing;
         Closed += OnClosed;
         KeyDown += OnKeyDown;
+    }
+
+    /// <summary>
+    /// The preview is a tool window over the chat shell. Clicks must reach Pause / Stop / close,
+    /// and the keyboard must stay in the composer the whole time the preview is open or closing.
+    /// </summary>
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var style = GetWindowLong(handle, GwlexStyle);
+        SetWindowLong(handle, GwlexStyle, style | new IntPtr(WsExToolWindow | WsExNoActivate));
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -85,6 +110,14 @@ public partial class ComputerUseMonitorWindow : Window
         ComputerUseCaptureExclusion.Exclude(this);
         Refresh();
         SyncMirror();
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        // Queued Background paints can still run after Close returns. Drop them before the HWND
+        // goes away so a late frame cannot touch a destroyed preview.
+        _tearingDown = true;
+        _refresh.Stop();
     }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => SyncMirror();
@@ -135,16 +168,23 @@ public partial class ComputerUseMonitorWindow : Window
 
     private void OnFrameUpdated(object? sender, EventArgs e)
     {
-        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+        if (_tearingDown || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, Refresh);
+            return;
         }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, Refresh);
     }
 
     private void OnRefreshTick(object? sender, EventArgs e) => Refresh();
 
     private void Refresh()
     {
+        if (_tearingDown || !IsLoaded)
+        {
+            return;
+        }
+
         // The snapshot is the picture the model reasoned from, and it is only ever right when the
         // mirror is not painting: overwriting a live frame with it would drop the preview back to a
         // still image every 600 ms, which is exactly the lag this window exists to remove.
@@ -215,7 +255,7 @@ public partial class ComputerUseMonitorWindow : Window
 
     private void PostLiveFrame()
     {
-        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        if (_tearingDown || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
         {
             return;
         }
@@ -236,13 +276,22 @@ public partial class ComputerUseMonitorWindow : Window
         var consumed = _consumedLiveVersion;
         if (!_mirror.Feed.TryConsume(ref consumed, out var frame))
         {
-            UpdateLiveBadge();
+            if (!_tearingDown && IsLoaded)
+            {
+                UpdateLiveBadge();
+            }
+
             return;
         }
 
         _consumedLiveVersion = consumed;
         try
         {
+            if (_tearingDown || !IsLoaded)
+            {
+                return;
+            }
+
             if (_liveBitmap is null
                 || _liveBitmap.PixelWidth != frame.Width
                 || _liveBitmap.PixelHeight != frame.Height)
@@ -263,11 +312,21 @@ public partial class ComputerUseMonitorWindow : Window
                 frame.Stride,
                 0);
         }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A paint that lands after the preview has closed must not take the shell down with it.
+            System.Diagnostics.Debug.WriteLine($"[ComputerUseMonitor] paint skipped: {exception.Message}");
+        }
         finally
         {
             // Hand the buffer back or the capture thread allocates a fresh multi-megabyte array into
             // the large object heap for every single frame.
             _mirror.Feed.Recycle(frame.Pixels);
+        }
+
+        if (_tearingDown || !IsLoaded)
+        {
+            return;
         }
 
         UpdateLiveBadge();
@@ -494,4 +553,24 @@ public partial class ComputerUseMonitorWindow : Window
         PreviewOffset.X = 0;
         PreviewOffset.Y = 0;
     }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+    private static extern IntPtr GetWindowLong32(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr window, int index, IntPtr value);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern IntPtr SetWindowLong32(IntPtr window, int index, IntPtr value);
+
+    private static IntPtr GetWindowLong(IntPtr window, int index) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(window, index) : GetWindowLong32(window, index);
+
+    private static void SetWindowLong(IntPtr window, int index, IntPtr value) =>
+        _ = IntPtr.Size == 8
+            ? SetWindowLongPtr64(window, index, value)
+            : SetWindowLong32(window, index, value);
 }

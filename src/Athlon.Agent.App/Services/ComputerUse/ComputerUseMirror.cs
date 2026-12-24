@@ -184,15 +184,20 @@ public sealed class ComputerUseMirror : IDisposable
         CancellationTokenSource? lifetime;
         lock (_gate)
         {
-            _restartAfterStop = false;
             worker = _worker;
             lifetime = _lifetime;
-            _worker = null;
-            _lifetime = null;
-            _stopRequested = true;
-            if (worker is not null)
+            // A second Stop while the first join is still running must not cancel a Start that
+            // arrived in between and asked to resume after the capture thread exits.
+            if (worker is not null || _stoppingWorker is null)
             {
-                _stoppingWorker = worker;
+                _restartAfterStop = false;
+                _worker = null;
+                _lifetime = null;
+                _stopRequested = true;
+                if (worker is not null)
+                {
+                    _stoppingWorker = worker;
+                }
             }
         }
 
@@ -241,19 +246,16 @@ public sealed class ComputerUseMirror : IDisposable
 
     private void FinishStop(Thread worker, CancellationTokenSource? lifetime)
     {
-        var joined = worker.Join(TimeSpan.FromSeconds(2));
-        if (!joined)
+        // Keep joining until the capture thread is gone. Abandoning it after a timeout left a
+        // Graphics Capture session alive over a preview HWND that had already been destroyed.
+        while (!worker.Join(TimeSpan.FromSeconds(2)))
         {
-            joined = worker.Join(TimeSpan.FromSeconds(2));
         }
 
         // Only release the token source once the thread is gone. Disposing it under a thread that is
         // still inside WaitHandle.WaitOne turns every remaining wait into ObjectDisposedException,
         // which the worker would read as a capture failure and retry in a loop.
-        if (joined)
-        {
-            lifetime?.Dispose();
-        }
+        lifetime?.Dispose();
 
         Feed.Reset();
         Interlocked.Exchange(ref _sessionHasFrame, 0);
@@ -419,18 +421,21 @@ public sealed class ComputerUseMirror : IDisposable
         session.IsCursorCaptureEnabled = ShowCursor;
 
         // Set once the handler is unsubscribed, so a frame already in flight cannot touch a disposed
-        // pool or a recycled buffer after the session is gone.
+        // pool or a recycled buffer after the session is gone. inFlight counts callbacks that have
+        // entered, including ones that observe closed and return, so teardown can wait them out.
         var closed = 0;
+        var inFlight = 0;
 
         void OnFrameArrived(Wgc.Direct3D11CaptureFramePool sender, object args)
         {
-            if (Volatile.Read(ref closed) != 0)
-            {
-                return;
-            }
-
+            Interlocked.Increment(ref inFlight);
             try
             {
+                if (Volatile.Read(ref closed) != 0)
+                {
+                    return;
+                }
+
                 using var frame = sender.TryGetNextFrame();
                 if (frame is null)
                 {
@@ -476,6 +481,10 @@ public sealed class ComputerUseMirror : IDisposable
                 // A dropped frame is not a broken mirror; the next one is 33 ms away.
                 Debug.WriteLine($"[ComputerUseMirror] frame dropped: {ex.Message}");
             }
+            finally
+            {
+                Interlocked.Decrement(ref inFlight);
+            }
         }
 
         framePool.FrameArrived += OnFrameArrived;
@@ -498,6 +507,14 @@ public sealed class ComputerUseMirror : IDisposable
         {
             Volatile.Write(ref closed, 1);
             framePool.FrameArrived -= OnFrameArrived;
+            // Join on the worker only waits for this thread. FrameArrived runs on the free-threaded
+            // pool and can still be inside CopyFromSurface after the worker has left the loop.
+            // Disposing the session under that callback is a native crash seconds after the preview
+            // has already closed.
+            while (Volatile.Read(ref inFlight) != 0)
+            {
+                Thread.Sleep(1);
+            }
         }
     }
 

@@ -613,24 +613,32 @@ public partial class MainWindow : Window
                 }
             }
 
-            // The preview is topmost and can keep keyboard focus after it closes. Put the shell
-            // back in front so the chat composer can accept the next question.
+            // Keyboard focus never left the composer if the preview is a no-activate tool window.
+            // Still put the caret back after Close returns; focusing WebView2 on the same tick as
+            // HWND teardown is what made the shell crash after the preview disappeared.
             if (IsVisible)
             {
-                Activate();
-                UnifiedShellWebView.Focus();
-                _viewModel.ChatPage.RequestFocusComposer();
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, RestoreComposerAfterMonitorClosed);
             }
 
             return;
         }
 
-        if (_computerUseMonitor is { IsLoaded: true })
+        if (_computerUseMonitor is { } existing)
         {
-            return;
+            if (existing.IsLoaded)
+            {
+                return;
+            }
+
+            _captureGate.Unregister(existing);
+            _computerUseMonitor = null;
         }
 
-        var monitor = new Windows.ComputerUseMonitorWindow(_viewModel, _monitorFeed, _mirror, _pointerGate);
+        var monitor = new Windows.ComputerUseMonitorWindow(_viewModel, _monitorFeed, _mirror, _pointerGate)
+        {
+            Owner = this
+        };
         _captureGate.Register(monitor);
         monitor.Closed += (_, _) =>
         {
@@ -642,6 +650,21 @@ public partial class MainWindow : Window
         };
         _computerUseMonitor = monitor;
         monitor.Show();
+    }
+
+    private void RestoreComposerAfterMonitorClosed()
+    {
+        if (!IsVisible || _viewModel.IsComputerUseActive)
+        {
+            return;
+        }
+
+        if (!IsActive)
+        {
+            Activate();
+        }
+
+        _viewModel.ChatPage.RequestFocusComposer();
     }
 
 }

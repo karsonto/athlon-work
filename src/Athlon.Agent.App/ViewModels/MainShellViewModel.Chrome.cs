@@ -184,10 +184,12 @@ public partial class MainShellViewModel
 
     partial void OnIsComputerUseActiveChanged(bool value)
     {
-        // Arming and disarming both return the caret to the chat composer: that is the only place
-        // a computer-use instruction is typed, and closing the preview must not leave the user
-        // unable to type the next question.
-        ChatPage.RequestFocusComposer();
+        // Arming leaves the caret in the composer. Disarming restores it after the preview HWND
+        // is gone; doing that here raced WebView2 focus with the closing tool window.
+        if (value)
+        {
+            ChatPage.RequestFocusComposer();
+        }
     }
 
     [RelayCommand]
