@@ -1977,7 +1977,7 @@
     <value>显示工具调用</value>
   </data>
   <data name="Settings_ShowToolCallsTooltip" xml:space="preserve">
-    <value>关闭后聊天中不显示 file_read、execute_command 等工具卡片；上下文压缩通知仍会显示。</value>
+    <value>关闭后聊天中不显示 read、execute_command 等工具卡片；上下文压缩通知仍会显示。</value>
   </data>
   <data name="Settings_SkillsDescription" xml:space="preserve">
     <value>技能从 {0} 自动加载。启停请在右侧上下文「技能」页双击标签；关闭后不会出现在系统提示与 @skill 补全中。状态写入 {1}。</value>

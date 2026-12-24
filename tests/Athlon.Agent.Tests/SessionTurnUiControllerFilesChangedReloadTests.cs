@@ -38,7 +38,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
         await EmitFileWrite(callbacks, "call-write-1", "src/App.tsx");
         // A successful file_write result is dropped from the activity fold, so keep one
         // in-flight activity tool: it anchors the live-turn surface across the refresh.
-        await EmitPendingActivityTool(callbacks, "call-read-1", "file_read", "src/Other.cs");
+        await EmitPendingActivityTool(callbacks, "call-read-1", "read", "src/Other.cs");
 
         // Precondition: the turn really owns live file edits.
         Assert.True(await dispatcher.InvokeAsync(() => ui.HasLiveFileEdits));
@@ -80,7 +80,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
 
         await dispatcher.InvokeAsync(() => ui.ResetForTurn());
         await EmitFileWrite(callbacks, "call-write-replay", "src/App.tsx");
-        await EmitPendingActivityTool(callbacks, "call-read-replay", "file_read", "src/Other.cs");
+        await EmitPendingActivityTool(callbacks, "call-read-replay", "read", "src/Other.cs");
         Assert.True(await dispatcher.InvokeAsync(() => ui.HasLiveFileEdits));
 
         await dispatcher.InvokeAsync(() => ui.FinalizeTurn(
@@ -158,7 +158,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
 
         await dispatcher.InvokeAsync(() => ui.ResetForTurn());
         await EmitFileWrite(callbacks, "call-write-3", "src/App.tsx");
-        await EmitPendingActivityTool(callbacks, "call-read-3", "file_read", "src/Other.cs");
+        await EmitPendingActivityTool(callbacks, "call-read-3", "read", "src/Other.cs");
         await ui.RefreshDisplayForSettingsAsync();
         Assert.Equal(0, Volatile.Read(ref reloadCount));
 
@@ -173,7 +173,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
 
         // A later turn's refresh is suppressed on its own merits; nothing leaks from the first turn.
         await dispatcher.InvokeAsync(() => ui.ResetForTurn());
-        await EmitPendingActivityTool(callbacks, "call-read-4", "file_read", "src/Another.cs");
+        await EmitPendingActivityTool(callbacks, "call-read-4", "read", "src/Another.cs");
         await ui.RefreshDisplayForSettingsAsync();
 
         Assert.Equal(0, Volatile.Read(ref reloadCount));
@@ -201,7 +201,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
         await dispatcher.InvokeAsync(() => ui.AddUserMessage("edit it", Array.Empty<ImageAttachment>()));
 
         await EmitFileWrite(callbacks, "call-write-anchor", "src/App.tsx");
-        await EmitPendingActivityTool(callbacks, "call-read-anchor", "file_read", "src/Other.cs");
+        await EmitPendingActivityTool(callbacks, "call-read-anchor", "read", "src/Other.cs");
         Assert.True(await dispatcher.InvokeAsync(() => ui.HasLiveFileEdits));
 
         var provisionalAnchor = ui.CurrentTurnAnchorId;
@@ -216,7 +216,7 @@ public sealed class SessionTurnUiControllerFilesChangedReloadTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: call-read-anchor",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = src/Other.cs",
                 "Summary: Read src/Other.cs",

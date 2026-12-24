@@ -24,7 +24,7 @@ public sealed class RoomAgentProfileStoreTests
             Name = "Room Agent",
             ToolAllowList =
             [
-                "file_read",
+                "read",
                 "browser_read_aria_tree",
                 "browser_find_aria_nodes",
                 "browser_network_list",
@@ -36,7 +36,7 @@ public sealed class RoomAgentProfileStoreTests
 
         var list = RoomAgentProfileStore.ResolveToolAllowList(profile);
 
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.Contains("browser_aria_query", list);
         Assert.Contains("browser_devtools", list);
         Assert.Contains("execute_command", list);

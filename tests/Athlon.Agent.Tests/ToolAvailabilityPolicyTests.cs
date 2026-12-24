@@ -94,7 +94,7 @@ public sealed class ToolAvailabilityPolicyTests
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubNamed("terminal_open"), ctx));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_send_input"), ctx));
         Assert.False(ToolAvailabilityPolicy.IsEnabled(new StubTerminal("terminal_read"), ctx));
-        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubLocal("file_read"), ctx));
+        Assert.True(ToolAvailabilityPolicy.IsEnabled(new StubLocal("read"), ctx));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class ToolAvailabilityPolicyTests
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("browser_tabs")).HasFlag(ToolFacet.BrowserBootstrap));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("terminal_open")).HasFlag(ToolFacet.TerminalBootstrap));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("file_write")).HasFlag(ToolFacet.WriteFileOrShell));
-        Assert.False(ToolFacetClassifier.Classify(new StubNamed("file_read")).HasFlag(ToolFacet.WriteFileOrShell));
+        Assert.False(ToolFacetClassifier.Classify(new StubNamed("read")).HasFlag(ToolFacet.WriteFileOrShell));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("execute_command")).HasFlag(ToolFacet.Shell));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("team_progress")).HasFlag(ToolFacet.Team));
         Assert.True(ToolFacetClassifier.Classify(new StubNamed("room_share_file")).HasFlag(ToolFacet.Room));

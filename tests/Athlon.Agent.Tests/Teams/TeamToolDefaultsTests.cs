@@ -12,7 +12,7 @@ public sealed class TeamToolDefaultsTests
     {
         var profile = new AgentProfile { Id = "w", Name = "W" };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.Contains("team_progress", list);
         Assert.Contains("team_memory", list);
         Assert.DoesNotContain(TeamToolDefaults.LoadSkillThroughPathTool, list);
@@ -27,7 +27,7 @@ public sealed class TeamToolDefaultsTests
     public void EnsureWorkerImpliedTools_PreservesExecuteCommand()
     {
         var list = TeamToolDefaults.EnsureWorkerImpliedTools(
-            ["file_read", "execute_command"],
+            ["read", "execute_command"],
             skillNames: null);
         Assert.Contains("execute_command", list);
         Assert.DoesNotContain("background_command", list);
@@ -43,7 +43,7 @@ public sealed class TeamToolDefaultsTests
         Assert.Contains("team_progress", list);
         Assert.Contains("team_memory", list);
         Assert.DoesNotContain("file_write", list);
-        Assert.DoesNotContain("file_read", list);
+        Assert.DoesNotContain("read", list);
     }
 
     [Fact]
@@ -69,10 +69,10 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read", "team_progress", "team_memory", "team_*", "team_dispatch"]
+            ToolAllowList = ["read", "team_progress", "team_memory", "team_*", "team_dispatch"]
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.Contains("team_progress", list);
         Assert.Contains("team_memory", list);
         Assert.DoesNotContain("team_*", list);
@@ -86,10 +86,10 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read", "grep_files"]
+            ToolAllowList = ["read", "grep_files"]
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.Contains("grep_files", list);
         Assert.Contains("team_progress", list);
         Assert.Contains("team_memory", list);
@@ -104,11 +104,11 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read"],
+            ToolAllowList = ["read"],
             SkillNames = ["git-summary"]
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.Contains(TeamToolDefaults.LoadSkillThroughPathTool, list);
         Assert.Contains("team_progress", list);
     }
@@ -120,11 +120,11 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read", TeamToolDefaults.LoadSkillThroughPathTool],
+            ToolAllowList = ["read", TeamToolDefaults.LoadSkillThroughPathTool],
             SkillNames = []
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
-        Assert.Contains("file_read", list);
+        Assert.Contains("read", list);
         Assert.DoesNotContain(TeamToolDefaults.LoadSkillThroughPathTool, list);
     }
 
@@ -135,7 +135,7 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read"],
+            ToolAllowList = ["read"],
             KnowledgeModuleIds = ["kb-space-1"]
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
@@ -150,7 +150,7 @@ public sealed class TeamToolDefaultsTests
         {
             Id = "w",
             Name = "W",
-            ToolAllowList = ["file_read", TeamToolDefaults.KnowledgeSearchTool],
+            ToolAllowList = ["read", TeamToolDefaults.KnowledgeSearchTool],
             KnowledgeModuleIds = []
         };
         var list = TeamToolDefaults.ResolveAllowList(profile, isLeader: false);
@@ -176,19 +176,19 @@ public sealed class TeamToolDefaultsTests
             new StubSharedTeamTool()
         };
 
-        var allow = new[] { "team_*", "file_read" };
+        var allow = new[] { "team_*", "read" };
         var leaderNames = ProfileToolRouterFilter.Filter(tools, allow, isLeader: true)
             .Select(t => t.Definition.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         Assert.Contains("team_dispatch", leaderNames);
-        Assert.Contains("file_read", leaderNames);
+        Assert.Contains("read", leaderNames);
         Assert.Contains("team_progress", leaderNames);
 
         var workerNames = ProfileToolRouterFilter.Filter(tools, allow, isLeader: false)
             .Select(t => t.Definition.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("team_dispatch", workerNames);
-        Assert.Contains("file_read", workerNames);
+        Assert.Contains("read", workerNames);
         Assert.Contains("team_progress", workerNames);
     }
 
@@ -202,7 +202,7 @@ public sealed class TeamToolDefaultsTests
 
     private sealed class StubWorkerTool : IAgentTool
     {
-        public ToolDefinition Definition => new("file_read", "d", ToolSchema.Object().Build());
+        public ToolDefinition Definition => new("read", "d", ToolSchema.Object().Build());
 
         public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
             Task.FromResult(ToolResult.Success("ok", "ok"));

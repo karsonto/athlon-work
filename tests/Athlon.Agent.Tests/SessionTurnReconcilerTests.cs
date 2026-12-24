@@ -74,12 +74,12 @@ public sealed class SessionTurnReconcilerTests
         session = session.WithMessage(ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: new[] { new AgentToolCall(callId, "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }) }));
+            toolCalls: new[] { new AgentToolCall(callId, "read", new Dictionary<string, string> { ["path"] = "a.txt" }) }));
 
         var snapshot = new SessionTurnEndSnapshot(
             null,
             null,
-            new[] { new AgentToolCall(callId, "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }) },
+            new[] { new AgentToolCall(callId, "read", new Dictionary<string, string> { ["path"] = "a.txt" }) },
             WasCancelled: true,
             TimedOut: false,
             ErrorMessage: null);
@@ -148,7 +148,7 @@ public sealed class SessionTurnReconcilerTests
         var snapshot = new SessionTurnEndSnapshot(
             "started",
             null,
-            [new AgentToolCall(callId, "file_read", new Dictionary<string, string>())],
+            [new AgentToolCall(callId, "read", new Dictionary<string, string>())],
             WasCancelled: true,
             TimedOut: false,
             ErrorMessage: null);

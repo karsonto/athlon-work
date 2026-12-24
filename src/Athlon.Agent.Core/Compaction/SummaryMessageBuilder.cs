@@ -59,7 +59,7 @@ public static class SummaryMessageBuilder
                 fileName +
                 " at " +
                 transcriptPath +
-                ". Use history_list_transcripts, history_read_transcript, or history_search_transcripts to recover details. Use history_read_evicted for truncated tool output.\n\n" +
+                ". Use the `session` tool with action=list, action=read, or action=search to recover details, and action=read_evicted for truncated tool output.\n\n" +
                 handoffHint +
                 "<summary>\n" +
                 trimmedSummary +

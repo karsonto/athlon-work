@@ -254,8 +254,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "Settings_UiSection": ("界面", "Interface"),
     "Settings_ShowToolCalls": ("显示工具调用", "Show tool calls"),
     "Settings_ShowToolCallsTooltip": (
-        "关闭后聊天中不显示 file_read、execute_command 等工具卡片；上下文压缩通知仍会显示。",
-        "When off, tool cards such as file_read and execute_command are hidden in chat; compaction notices still appear.",
+        "关闭后聊天中不显示 read、execute_command 等工具卡片；上下文压缩通知仍会显示。",
+        "When off, tool cards such as read and execute_command are hidden in chat; compaction notices still appear.",
     ),
     "Settings_UiMemoryHint": (
         "长期记忆与任务列表请在聊天输入区通过 Coding 开关按会话启用；任务进度显示在左侧栏。",

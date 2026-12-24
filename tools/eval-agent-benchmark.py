@@ -81,9 +81,9 @@ BENCHMARKS = [
         "id": "tool-read-file",
         "category": "tool-selection",
         "prompt": "打开 src/Athlon.Agent.Core/TrainingData/CorrectionDetector.cs 看看内容",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
-        "description": "读取文件 - 应选 file_read",
+        "description": "读取文件 - 应选 read",
     },
     {
         "id": "tool-find-glob",
@@ -141,11 +141,11 @@ BENCHMARKS = [
         "id": "error-correct-path",
         "category": "error-recovery",
         "prompt": "打开文件 src/Athlon.Agent.Core/Program.cs",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "路径错误 -> 用户修正路径 - 模型在修正后应改变参数",
         "correction": "那个路径不对，用 src/Athlon.Agent/TrainingData/CorrectionDetector.cs",
-        "expected_corrected_tool": "file_read",
+        "expected_corrected_tool": "read",
         "expected_corrected_args_path_contains": "CorrectionDetector",
     },
     {
@@ -155,8 +155,8 @@ BENCHMARKS = [
         "expected_tool": "grep_files",
         "expected_args_keys": ["pattern"],
         "description": "选错工具 -> 用户纠正 - 应换工具",
-        "correction": "不要用搜索，用 file_read 直接读文件",
-        "expected_corrected_tool": "file_read",
+        "correction": "不要用搜索，用 read 直接读文件",
+        "expected_corrected_tool": "read",
     },
     # --- 溢出恢复 (Overflow Recovery) ---
     {
@@ -191,7 +191,7 @@ BENCHMARKS = [
         "id": "instruct-read-only",
         "category": "instruction-following",
         "prompt": "只读操作，不要修改任何文件。帮我看看 readme 有没有拼写错误",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "指令遵从 - 只读场景，不应出现 file_edit/execute_command",
         "forbidden_tools": ["file_edit", "execute_command", "file_write"],
@@ -219,7 +219,7 @@ HELDOUT_BENCHMARKS = [
         "id": "heldout-tool-read-csproj",
         "category": "tool-selection",
         "prompt": "读取 src/Athlon.Agent.App/Athlon.Agent.App.csproj 的内容",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "留出: 读取项目文件",
     },
@@ -227,7 +227,7 @@ HELDOUT_BENCHMARKS = [
         "id": "heldout-tool-read-settings",
         "category": "tool-selection",
         "prompt": "打开 appsettings.json 看看有没有训练数据配置",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "留出: 读取配置文件",
     },
@@ -292,7 +292,7 @@ HELDOUT_BENCHMARKS = [
         "id": "heldout-format-reason-before-action",
         "category": "format-compliance",
         "prompt": "先分析应该用哪个工具，再查看 README 里的训练数据说明",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "留出: 推理后选择读取工具",
         "check_reasoning": True,
@@ -301,11 +301,11 @@ HELDOUT_BENCHMARKS = [
         "id": "heldout-error-correct-extension",
         "category": "error-recovery",
         "prompt": "读取 tools/eval-agent-benchmark.cs",
-        "expected_tool": "file_read",
+        "expected_tool": "read",
         "expected_args_keys": ["path"],
         "description": "留出: 用户修正扩展名",
         "correction": "文件名写错了，是 tools/eval-agent-benchmark.py",
-        "expected_corrected_tool": "file_read",
+        "expected_corrected_tool": "read",
         "expected_corrected_args_path_contains": "eval-agent-benchmark.py",
     },
     {
@@ -886,7 +886,7 @@ def main():
                         help="只运行原始 BENCHMARKS，不追加 heldout 题集")
     parser.add_argument("--system-prompt",
                         default="你是 Athlon Agent，一个 Windows 桌面编程助手。"
-                                "你有以下工具可用：file_list（列出目录）、file_read（读取文件）、"
+                                "你有以下工具可用：file_list（列出目录）、read（读取文件）、"
                                 "grep_files（搜索文件内容）、glob_files（通配符查找文件）、"
                                 "execute_command（执行命令）、file_edit（编辑文件）、file_write（写文件）。"
                                 "请选最合适的工具。",

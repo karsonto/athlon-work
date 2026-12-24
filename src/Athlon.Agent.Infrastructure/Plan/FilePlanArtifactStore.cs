@@ -10,7 +10,7 @@ namespace Athlon.Agent.Infrastructure.Plan;
 /// resolved by <see cref="IAgentRunContextAccessor.ResolveSessionDirectory"/>.
 ///
 /// <para><c>plan.md</c> is the authoritative model-readable artifact (advertised to the model via
-/// <c>ApprovedPlanRuntimeContributor</c> so it can <c>file_read</c> the full text), while
+/// <c>ApprovedPlanRuntimeContributor</c> so it can <c>read</c> the full text), while
 /// <c>plan.json</c> is a structured snapshot for UI/inspection.</para>
 /// </summary>
 public sealed class FilePlanArtifactStore(

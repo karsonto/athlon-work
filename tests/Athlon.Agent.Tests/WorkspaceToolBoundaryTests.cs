@@ -15,7 +15,7 @@ public sealed class WorkspaceToolBoundaryTests
         try
         {
             var result = await env.FileRead.InvokeAsync(
-                new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = outsideFile }));
+                new ToolInvocation("read", new Dictionary<string, string> { ["path"] = outsideFile }));
 
             Assert.True(result.Succeeded);
             Assert.Contains("secret", result.Content, StringComparison.Ordinal);
@@ -130,7 +130,7 @@ public sealed class WorkspaceToolBoundaryTests
         try
         {
             var result = await env.FileRead.InvokeAsync(
-                new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "inside.txt" }));
+                new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "inside.txt" }));
 
             Assert.True(result.Succeeded, result.Error);
             Assert.Contains("hello", result.Content, StringComparison.Ordinal);

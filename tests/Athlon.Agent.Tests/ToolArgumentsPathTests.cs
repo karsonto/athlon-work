@@ -9,7 +9,7 @@ public sealed class ToolArgumentsPathTests
     public void TryGetNormalizedPath_RejectsBackslashFreeInvalidUri()
     {
         var invocation = new ToolInvocation(
-            "file_read",
+            "read",
             new Dictionary<string, string> { ["path"] = "https://evil.example/x" });
 
         Assert.False(ToolArguments.TryGetNormalizedPath(invocation, out _, out var error));
@@ -21,7 +21,7 @@ public sealed class ToolArgumentsPathTests
     public void TryGetNormalizedPath_StandardizesBackslashes()
     {
         var invocation = new ToolInvocation(
-            "file_read",
+            "read",
             new Dictionary<string, string> { ["path"] = @"folder\file.txt" });
 
         Assert.True(ToolArguments.TryGetNormalizedPath(invocation, out var path, out var error));
@@ -48,7 +48,7 @@ public sealed class ToolArgumentsPathTests
             var audit = new AuditLogService(new TestPathProvider(appDataRoot), new JsonFileStore());
             var tool = new FileReadTool(guard, audit, new AppSettings());
             var result = await tool.InvokeAsync(
-                new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = @"src\demo.txt" }));
+                new ToolInvocation("read", new Dictionary<string, string> { ["path"] = @"src\demo.txt" }));
 
             Assert.True(result.Succeeded, result.Error);
             Assert.Contains("hello", result.Content, StringComparison.Ordinal);

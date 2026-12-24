@@ -37,10 +37,10 @@ public sealed class SubAgentCardTests
 
         session.Observe(new AgentStreamEvent.ToolCallStart("c1", "grep_files", 0));
         session.Observe(new AgentStreamEvent.ToolCallArgs("c1", """{"pattern":"recording frame UI"}"""));
-        session.Observe(new AgentStreamEvent.ToolCallStart("c2", "file_read", 0));
+        session.Observe(new AgentStreamEvent.ToolCallStart("c2", "read", 0));
         session.Observe(new AgentStreamEvent.ToolCallArgs("c2", """{"path":"a.ts"}"""));
         session.Observe(new AgentStreamEvent.ToolCallEnd("c2"));
-        session.Observe(new AgentStreamEvent.ToolCallStart("c3", "file_read", 0));
+        session.Observe(new AgentStreamEvent.ToolCallStart("c3", "read", 0));
         session.Observe(new AgentStreamEvent.ToolCallArgs("c3", """{"path":"b.ts"}"""));
 
         Assert.Contains(sink.Updates, update => update.ActivityVerb == SubAgentActivityVerbs.Searching);
@@ -62,7 +62,7 @@ public sealed class SubAgentCardTests
         Assert.True(linked.IsCancellationRequested);
 
         var before = sink.Updates.Count;
-        session.Observe(new AgentStreamEvent.ToolCallStart("c9", "file_read", 0));
+        session.Observe(new AgentStreamEvent.ToolCallStart("c9", "read", 0));
         Assert.Equal(before, sink.Updates.Count);
 
         session.Seal(SubAgentCardPhases.Cancelled);
@@ -77,7 +77,7 @@ public sealed class SubAgentCardTests
     {
         var summary = TurnActivitySummaryBuilder.Build(
         [
-            Tool("c2", "file_read", "path = a.ts", "Read a.ts"),
+            Tool("c2", "read", "path = a.ts", "Read a.ts"),
             Tool("sub1", "subagent", "action = spawn; role = Explorer; message = Find record frame drag bug", "done"),
             Tool("sub2", "subagent", "action = list", "2 sessions")
         ]);

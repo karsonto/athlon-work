@@ -177,7 +177,7 @@ public static class CorrectionDetector
     /// 判断工具结果是否表示失败。
     /// 实际格式（ModelMessageBuilder.FormatToolResult）：
     ///   ToolCallId: call_abc
-    ///   Tool `file_read` failed.
+    ///   Tool `read` failed.
     ///   ...
     /// </summary>
     public static bool IsFailedToolResult(string? content)

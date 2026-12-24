@@ -59,7 +59,7 @@ public sealed class ClearContextTests
 
             var tools = new[]
             {
-                new ToolDefinition("file_read", "Read a file", ToolSchema.Object().Build())
+                new ToolDefinition("read", "Read a file", ToolSchema.Object().Build())
             };
 
             var builder = PromptTestHelpers.CreateBuilder(new MinimalHostEnvironment(), settings);
@@ -69,7 +69,7 @@ public sealed class ClearContextTests
             Assert.DoesNotContain($"Workspace root: {workspaceRoot}", prompt, StringComparison.Ordinal);
             Assert.Contains("not a path prefix", prompt, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Native tools via function calling", prompt, StringComparison.Ordinal);
-            Assert.DoesNotContain("- file_read: Read a file", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("- read: Read a file", prompt, StringComparison.Ordinal);
             Assert.Contains("You are Lingshu Agent", prompt, StringComparison.Ordinal);
         }
         finally

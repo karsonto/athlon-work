@@ -270,7 +270,7 @@ public sealed class SessionNavigationStoreTests
                 string.Join(
                     Environment.NewLine,
                     $"ToolCallId: call-{i}",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     $"Arguments: path = src/File{i}.cs",
                     $"Summary: Read src/File{i}.cs",
@@ -336,7 +336,7 @@ public sealed class SessionNavigationStoreTests
     {
         var user = ChatMessage.Create(MessageRole.User, "分析项目代码");
         var reads = Enumerable.Range(1, 45)
-            .Select(i => ChatMessage.Create(MessageRole.Tool, $"ToolCallId: call-{i}\nTool `file_read` succeeded."))
+            .Select(i => ChatMessage.Create(MessageRole.Tool, $"ToolCallId: call-{i}\nTool `read` succeeded."))
             .ToArray();
         var assistant = ChatMessage.Create(MessageRole.Assistant, "报告");
         var all = new List<ChatMessage> { user };

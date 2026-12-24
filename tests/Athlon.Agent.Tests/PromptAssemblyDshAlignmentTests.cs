@@ -60,7 +60,7 @@ public sealed class PromptAssemblyDshAlignmentTests
         var session = AgentSession.Create("no-grep") with { ActiveWorkspace = workspaceRoot };
         var tools = new[]
         {
-            new ToolDefinition("file_read", "read", ToolSchema.Object().Build())
+            new ToolDefinition("read", "read", ToolSchema.Object().Build())
         };
 
         var prompt = orchestrator.PrepareForTurn(session, tools).Text;
@@ -100,7 +100,7 @@ public sealed class PromptAssemblyDshAlignmentTests
         var session = AgentSession.Create("ask") with { ActiveWorkspace = workspaceRoot };
         var tools = new[]
         {
-            new ToolDefinition("file_read", "read", ToolSchema.Object().Build()),
+            new ToolDefinition("read", "read", ToolSchema.Object().Build()),
             new ToolDefinition("grep_files", "grep", ToolSchema.Object().Build()),
         };
 
@@ -132,7 +132,7 @@ public sealed class PromptAssemblyDshAlignmentTests
     public void ToolOrderCanonicalizer_RejectsMissingRest()
     {
         Assert.Throws<InvalidOperationException>(() =>
-            ToolOrderCanonicalizer.ValidateConfigShape(["file_read", "file_write"]));
+            ToolOrderCanonicalizer.ValidateConfigShape(["read", "file_write"]));
     }
 
     [Fact]

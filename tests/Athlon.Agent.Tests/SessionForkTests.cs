@@ -77,7 +77,7 @@ public sealed class SessionForkTests
             "a1",
             MessageRole.Assistant,
             "",
-            toolCalls: [new AgentToolCall("call-1", "file_read", new Dictionary<string, string>())]);
+            toolCalls: [new AgentToolCall("call-1", "read", new Dictionary<string, string>())]);
         var tool = ChatMessage.CreateWithId("tool:call-1", MessageRole.Tool, "ToolCallId: call-1\nbody");
 
         var ids = SessionFork.ToolCallIds([assistant, tool]);

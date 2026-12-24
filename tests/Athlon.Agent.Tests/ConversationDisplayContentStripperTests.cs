@@ -55,7 +55,7 @@ public sealed class ConversationDisplayContentStripperTests
         var content = string.Join(
             '\n',
             "ToolCallId: call-2",
-            "Tool `file_read` succeeded.",
+            "Tool `read` succeeded.",
             "",
             "Arguments: path = huge.log",
             "Summary: Read huge.log",

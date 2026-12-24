@@ -171,8 +171,8 @@ public sealed class BuildModelMessagesTests
         var callB = "call_b";
         var toolCalls = new[]
         {
-            new AgentToolCall(callA, "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
-            new AgentToolCall(callB, "file_read", new Dictionary<string, string> { ["path"] = "b.txt" })
+            new AgentToolCall(callA, "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+            new AgentToolCall(callB, "read", new Dictionary<string, string> { ["path"] = "b.txt" })
         };
         var history = new[]
         {
@@ -203,7 +203,7 @@ public sealed class BuildModelMessagesTests
         var callB = "call_b";
         var toolCalls = new[]
         {
-            new AgentToolCall(callA, "file_read", new Dictionary<string, string>()),
+            new AgentToolCall(callA, "read", new Dictionary<string, string>()),
             new AgentToolCall(callB, "grep_files", new Dictionary<string, string>())
         };
         var history = new[]
@@ -261,7 +261,7 @@ public sealed class BuildModelMessagesTests
     [Fact]
     public void BuildModelMessages_AssistantToolCallWithReasoning_IncludedByDefault()
     {
-        var call = new AgentToolCall("c1", "file_read", new Dictionary<string, string>());
+        var call = new AgentToolCall("c1", "read", new Dictionary<string, string>());
         var history = new[]
         {
             ChatMessage.Create(MessageRole.User, "read it"),
@@ -447,7 +447,7 @@ public sealed class BuildModelMessagesTests
     {
         var call = new AgentToolCall(
             "call_multi_1",
-            "file_read",
+            "read",
             ToolCallArguments.Parse("""{"path":"src/Foo.cs","start_line":1,"end_line":20}"""));
         var formatted = ModelMessageBuilder.FormatToolResult(
             call,

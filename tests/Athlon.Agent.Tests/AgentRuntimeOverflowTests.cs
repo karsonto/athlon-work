@@ -24,11 +24,11 @@ public sealed class AgentRuntimeOverflowTests
             MessageRole.Assistant,
             string.Empty,
             null,
-            [new AgentToolCall("tc1", "file_read", new Dictionary<string, string>())]));
+            [new AgentToolCall("tc1", "read", new Dictionary<string, string>())]));
         session = session.WithMessage(ChatMessage.Create(
             MessageRole.Tool,
             AgentRuntime.FormatToolResult(
-                new AgentToolCall("tc1", "file_read", new Dictionary<string, string>()),
+                new AgentToolCall("tc1", "read", new Dictionary<string, string>()),
                 ToolResult.Success("ok", huge))));
 
         await runtime.SendAsync(session, "continue");

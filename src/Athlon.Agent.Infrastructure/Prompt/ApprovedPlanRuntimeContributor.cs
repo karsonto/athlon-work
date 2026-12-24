@@ -22,7 +22,7 @@ public sealed class ApprovedPlanRuntimeContributor(
     ISessionHarnessState harnessState,
     IAgentRunContextAccessor runContextAccessor) : IRuntimeContextContributor
 {
-    /// <summary>Upper bound on the inlined plan body; the model can file_read the rest.</summary>
+    /// <summary>Upper bound on the inlined plan body; the model can read the rest.</summary>
     private const int MaxInlineChars = 4000;
 
     private const int MaxSteps = 12;
@@ -77,7 +77,7 @@ public sealed class ApprovedPlanRuntimeContributor(
             builder.AppendLine($"Plan title: {title}");
         }
 
-        // Local workspaces can reach the session directory via file_read, so advertise the path and
+        // Local workspaces can reach the session directory via read, so advertise the path and
         // keep the inline copy bounded. SSH workspaces cannot read it, so inline as much as possible.
         var canReadArtifactFile = context.WorkspaceKind == WorkspaceKind.Local
             && !string.IsNullOrWhiteSpace(artifact.MarkdownPath);

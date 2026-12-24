@@ -77,7 +77,7 @@ public static class TurnActivitySummaryBuilder
 
     internal static readonly HashSet<string> ReadTools = new(StringComparer.Ordinal)
     {
-        "file_read"
+        "read"
     };
 
     internal static readonly HashSet<string> SearchTools = new(StringComparer.Ordinal)

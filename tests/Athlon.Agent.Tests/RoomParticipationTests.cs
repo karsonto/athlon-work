@@ -126,7 +126,7 @@ public sealed class RoomParticipationTests
         const string leaked =
             "我先看一下文件。\n" +
             "<tool_call>\n" +
-            "{\"name\":\"file_read\",\"arguments\":{\"path\":\"/tmp/a.txt\"}}\n" +
+            "{\"name\":\"read\",\"arguments\":{\"path\":\"/tmp/a.txt\"}}\n" +
             "</tool_call>\n" +
             "看起来是超时。";
 
@@ -134,7 +134,7 @@ public sealed class RoomParticipationTests
         Assert.Contains("我先看一下文件", cleaned, StringComparison.Ordinal);
         Assert.Contains("看起来是超时", cleaned, StringComparison.Ordinal);
         Assert.DoesNotContain("tool_call", cleaned, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("file_read", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("read", cleaned, StringComparison.Ordinal);
     }
 
     [Fact]

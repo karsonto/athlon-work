@@ -48,7 +48,7 @@ public sealed class DebugModePromptSectionTests
             IgnorePatterns = [".git"],
             Tools =
             [
-                new ToolDefinition("file_read", "Read", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "Read", ToolSchema.Object().Build()),
                 new ToolDefinition("diagnose_logs", "Logs", ToolSchema.Object().Build())
             ],
             SkillsDirectory = @"C:\Users\test\.athlon-agent\skills",

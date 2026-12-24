@@ -85,7 +85,7 @@ public sealed class CompactionTests
     [Fact]
     public void ContextTokenEstimator_IncludesToolCallReasoningByDefault()
     {
-        var call = new AgentToolCall("c1", "file_read", new Dictionary<string, string>());
+        var call = new AgentToolCall("c1", "read", new Dictionary<string, string>());
         var withoutReasoning = ChatMessage.Create(
             MessageRole.Assistant,
             "step",
@@ -117,7 +117,7 @@ public sealed class CompactionTests
             messages.Add(ChatMessage.Create(
                 MessageRole.Assistant,
                 $"step-{i}",
-                toolCalls: new[] { new AgentToolCall($"c{i}", "file_read", new Dictionary<string, string>()) }));
+                toolCalls: new[] { new AgentToolCall($"c{i}", "read", new Dictionary<string, string>()) }));
             messages.Add(ChatMessage.Create(MessageRole.Tool, $"ToolCallId: c{i}\noutput-{i}"));
         }
 
@@ -136,7 +136,7 @@ public sealed class CompactionTests
             ChatMessage.Create(MessageRole.User, "first"),
             ChatMessage.Create(MessageRole.Assistant, "reply-1"),
             ChatMessage.Create(MessageRole.User, "latest question"),
-            ChatMessage.Create(MessageRole.Assistant, "thinking", toolCalls: new[] { new AgentToolCall("c1", "file_read", new Dictionary<string, string>()) }),
+            ChatMessage.Create(MessageRole.Assistant, "thinking", toolCalls: new[] { new AgentToolCall("c1", "read", new Dictionary<string, string>()) }),
             ChatMessage.Create(MessageRole.Tool, "tool output"),
         };
 
@@ -157,7 +157,7 @@ public sealed class CompactionTests
         var assistant = ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: new[] { new AgentToolCall("call-1", "file_read", new Dictionary<string, string>()) });
+            toolCalls: new[] { new AgentToolCall("call-1", "read", new Dictionary<string, string>()) });
         var tool = ChatMessage.Create(MessageRole.Tool, "ToolCallId: call-1\noutput");
         var messages = new[] { assistant, tool };
 
@@ -175,7 +175,7 @@ public sealed class CompactionTests
         var assistant = ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: new[] { new AgentToolCall("call-1", "file_read", new Dictionary<string, string>()) });
+            toolCalls: new[] { new AgentToolCall("call-1", "read", new Dictionary<string, string>()) });
         var tool = ChatMessage.Create(MessageRole.Tool, "ToolCallId: call-1\noutput");
         var messages = new[] { prior, assistant, tool };
 
@@ -195,8 +195,8 @@ public sealed class CompactionTests
             string.Empty,
             toolCalls:
             [
-                new AgentToolCall("c1", "file_read", new Dictionary<string, string>()),
-                new AgentToolCall("c2", "file_read", new Dictionary<string, string>()),
+                new AgentToolCall("c1", "read", new Dictionary<string, string>()),
+                new AgentToolCall("c2", "read", new Dictionary<string, string>()),
                 new AgentToolCall("c3", "grep_files", new Dictionary<string, string>())
             ]);
         var tool1 = ChatMessage.Create(MessageRole.Tool, "ToolCallId: c1\na");
@@ -349,7 +349,7 @@ public sealed class CompactionTests
         var content = string.Join(
             Environment.NewLine,
             "ToolCallId: c1",
-            "Tool `file_read` succeeded.",
+            "Tool `read` succeeded.",
             "",
             "Arguments: path = Foo.cs",
             "Summary: Read Foo.cs",
@@ -480,7 +480,7 @@ public sealed class CompactionTests
                     ChatMessage.Create(
                         MessageRole.Assistant,
                         "hi",
-                        toolCalls: new[] { new AgentToolCall("t1", "file_read", new Dictionary<string, string>()) }),
+                        toolCalls: new[] { new AgentToolCall("t1", "read", new Dictionary<string, string>()) }),
                     ChatMessage.Create(MessageRole.Tool, "ToolCallId: t1\ntool output")
                 });
 
@@ -767,7 +767,7 @@ public sealed class CompactionTests
         var model = new ModelSettings { MaxTokens = 8192 };
         var tools = new[]
         {
-            new ToolDefinition("file_read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
+            new ToolDefinition("read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
         };
         var messages = new[] { ChatMessage.Create(MessageRole.User, new string('x', 5000)) };
 
@@ -816,7 +816,7 @@ public sealed class CompactionTests
         var model = new ModelSettings { MaxTokens = 8192 };
         var tools = new[]
         {
-            new ToolDefinition("file_read", "Read files", ToolSchema.Object().Build()),
+            new ToolDefinition("read", "Read files", ToolSchema.Object().Build()),
             new ToolDefinition("mcp_tool", "MCP", ToolSchema.Object().Build(), Source: "mcp"),
             new ToolDefinition("sessions_spawn", "Spawn", ToolSchema.Object().Build(), Group: ToolGroup.SubAgent)
         };
@@ -928,7 +928,7 @@ public sealed class CompactionTests
         var read = ChatMessage.Create(
             MessageRole.Tool,
             AgentRuntime.FormatToolResult(
-                new AgentToolCall("read-1", "file_read", new Dictionary<string, string> { ["path"] = "src/Foo.cs" }),
+                new AgentToolCall("read-1", "read", new Dictionary<string, string> { ["path"] = "src/Foo.cs" }),
                 ToolResult.Success("ok", new string('x', 2_000))));
         var write = ChatMessage.Create(
             MessageRole.Tool,
@@ -939,7 +939,7 @@ public sealed class CompactionTests
         var traced = SummaryToolTrace.Apply([read, write]);
 
         Assert.DoesNotContain(new string('x', 200), traced[0].Content, StringComparison.Ordinal);
-        Assert.Contains("Tool `file_read`", traced[0].Content, StringComparison.Ordinal);
+        Assert.Contains("Tool `read`", traced[0].Content, StringComparison.Ordinal);
         Assert.Contains("path=", traced[0].Content, StringComparison.Ordinal);
         Assert.Contains("full write body", traced[1].Content, StringComparison.Ordinal);
     }
@@ -1417,7 +1417,7 @@ public sealed class CompactionTests
         {
             var tools = new[]
             {
-                new ToolDefinition("file_read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
+                new ToolDefinition("read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
             };
             var settings = new AppSettings
             {
@@ -1555,7 +1555,7 @@ public sealed class CompactionTests
         {
             var tools = new[]
             {
-                new ToolDefinition("file_read", "Read files", ToolSchema.Object().Build())
+                new ToolDefinition("read", "Read files", ToolSchema.Object().Build())
             };
             var settings = new AppSettings
             {
@@ -1652,7 +1652,7 @@ public sealed class CompactionTests
         var assistant = ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: [new AgentToolCall("call-1", "file_read", new Dictionary<string, string>())]);
+            toolCalls: [new AgentToolCall("call-1", "read", new Dictionary<string, string>())]);
         var tool = ChatMessage.Create(MessageRole.Tool, "ToolCallId: call-1\noutput");
         var messages = new[] { summary, user, assistant, tool };
 
@@ -1668,13 +1668,13 @@ public sealed class CompactionTests
         var assistant = ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: [new AgentToolCall("call-1", "file_read", new Dictionary<string, string>())]);
+            toolCalls: [new AgentToolCall("call-1", "read", new Dictionary<string, string>())]);
         var tool = ChatMessage.Create(
             MessageRole.Tool,
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: call-1",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = Foo.cs",
                 "Summary: ok",

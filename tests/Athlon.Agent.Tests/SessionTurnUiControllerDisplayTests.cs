@@ -73,7 +73,7 @@ public sealed class SessionTurnUiControllerDisplayTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: call-early",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = src/Early.cs",
                 "Summary: Read",
@@ -85,7 +85,7 @@ public sealed class SessionTurnUiControllerDisplayTests
                 string.Join(
                     Environment.NewLine,
                     $"ToolCallId: call-{i}",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     $"Arguments: path = src/Late{i}.cs",
                     "Summary: Read",
@@ -291,7 +291,7 @@ public sealed class SessionTurnUiControllerDisplayTests
             string.Join(
                 Environment.NewLine,
                 $"ToolCallId: {id}",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 $"Arguments: path = {path}",
                 $"Summary: Read {path}",
@@ -675,7 +675,7 @@ public sealed class SessionTurnUiControllerDisplayTests
 
         var callbacks = ui.BuildCallbacks();
         // browser_screenshot stays a tool card (see TurnActivityClassifier.KeepAsToolCard); activity
-        // tools such as computer_observe / cua / file_read never enter Messages.
+        // tools such as computer_observe / cua / read never enter Messages.
         await EmitToolStart(callbacks, "call-1", "browser_screenshot", 0);
         await EmitToolArgs(callbacks, "call-1", "{\"path\":");
         await EmitToolArgs(callbacks, "call-1", "{\"path\":\"/tmp\"}");

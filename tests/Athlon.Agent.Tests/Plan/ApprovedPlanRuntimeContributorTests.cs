@@ -167,7 +167,7 @@ public sealed class ApprovedPlanRuntimeContributorTests
             IgnorePatterns = [".git"],
             Tools =
             [
-                new ToolDefinition("file_read", "Read", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "Read", ToolSchema.Object().Build()),
                 new ToolDefinition("todo_write", "Todos", ToolSchema.Object().Build())
             ],
             SkillsDirectory = @"C:\Users\test\.athlon-agent\skills",

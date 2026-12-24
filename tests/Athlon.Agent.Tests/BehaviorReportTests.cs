@@ -71,7 +71,7 @@ public sealed class BehaviorReportTests : IDisposable
 
         var local = BehaviorAttemptEventMapper.Map(new AgentAttemptEvent(
             DateTimeOffset.UtcNow, "a5", "s1", "t1",
-            AgentAttemptKind.Tool, ModelCallPurpose.Chat, "file_read", null, null,
+            AgentAttemptKind.Tool, ModelCallPurpose.Chat, "read", null, null,
             0, 0, "success", null, 10));
         Assert.NotNull(local);
         Assert.Equal(BehaviorEventIds.ToolInvoke, local!.Value.EventId);

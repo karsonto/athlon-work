@@ -265,7 +265,7 @@ public sealed class SkillRuntimeTests
             Assert.Contains("## Code Execution", prompt, StringComparison.Ordinal);
             Assert.Contains("absolute paths under <files-root>", prompt, StringComparison.Ordinal);
             Assert.DoesNotContain("skills directory root as path", prompt, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("- file_read:", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("- read:", prompt, StringComparison.Ordinal);
         }
         finally
         {

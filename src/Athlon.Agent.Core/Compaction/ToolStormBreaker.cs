@@ -55,7 +55,7 @@ public sealed class ToolStormBreaker
             return false;
         }
 
-        _recent.Add(new RecentToolCall(call.Name, args, readOnly, TryGetPath(call), Describe(call)));
+        _recent.Add(new RecentToolCall(call.Name, args, readOnly, TryGetPath(call), Describe(call), ScopeKey(call)));
         while (_recent.Count > _windowSize)
         {
             _recent.RemoveAt(0);
@@ -78,10 +78,12 @@ public sealed class ToolStormBreaker
             return false;
         }
 
+        var scope = ScopeKey(call);
         var earlier = _recent
             .Where(entry =>
                 string.Equals(entry.Name, call.Name, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(entry.Path, path, StringComparison.Ordinal))
+                && string.Equals(entry.Path, path, StringComparison.Ordinal)
+                && string.Equals(entry.Scope, scope, StringComparison.Ordinal))
             .ToList();
         if (earlier.Count < _threshold - 1)
         {
@@ -97,7 +99,7 @@ public sealed class ToolStormBreaker
 
     private static readonly HashSet<string> PathScopedReadTools = new(StringComparer.OrdinalIgnoreCase)
     {
-        "file_read",
+        "read",
         "grep_files",
         "glob_files",
         "file_list"
@@ -114,9 +116,23 @@ public sealed class ToolStormBreaker
         return StabilizePath(path);
     }
 
+    /// <summary>
+    /// Discriminating arguments of a path-scoped read (line range for read, pattern/glob for
+    /// grep/glob, none for file_list). Two reads of the same path only count as duplicates when
+    /// their scope also matches; reading a new line range or searching a new pattern is not a loop.
+    /// </summary>
+    private static string ScopeKey(AgentToolCall call)
+    {
+        var scoped = new ToolCallArguments(
+            call.Arguments.Where(pair =>
+                !string.Equals(pair.Key, ToolPathNormalizer.PathArgumentName, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(pair.Key, ToolPathNormalizer.CwdArgumentName, StringComparison.OrdinalIgnoreCase)));
+        return StableStringify(scoped);
+    }
+
     private static string Describe(AgentToolCall call)
     {
-        if (string.Equals(call.Name, "file_read", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(call.Name, "read", StringComparison.OrdinalIgnoreCase))
         {
             var start = call.Arguments.TryGetInt32("start_line", out var startLine) ? startLine : 1;
             var end = call.Arguments.TryGetInt32("end_line", out var endLine) ? endLine.ToString() : "open";
@@ -189,5 +205,5 @@ public sealed class ToolStormBreaker
         return normalized;
     }
 
-    private sealed record RecentToolCall(string Name, string Args, bool ReadOnly, string? Path, string? Detail);
+    private sealed record RecentToolCall(string Name, string Args, bool ReadOnly, string? Path, string? Detail, string Scope);
 }

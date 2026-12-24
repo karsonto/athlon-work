@@ -76,37 +76,37 @@ def simulate():
     # User #1: 故意给错路径
     messages.append({"role": "user", "content": "帮我读一下 nonexistent-文件.txt"})
 
-    # Assistant #1: 发出 file_read 调用
+    # Assistant #1: 发出 read 调用
     messages.append({
         "role": "assistant",
         "content": None,
         "tool_calls": [{
             "id": "call_fail_001",
             "type": "function",
-            "function": {"name": "file_read", "arguments": '{"path": "nonexistent-文件.txt"}'}
+            "function": {"name": "read", "arguments": '{"path": "nonexistent-文件.txt"}'}
         }]
     })
 
     # Tool result #1: 失败！
-    fail_content = format_tool_result("file_read", "call_fail_001", False, "File not found")
+    fail_content = format_tool_result("read", "call_fail_001", False, "File not found")
     messages.append({"role": "tool", "content": fail_content, "tool_call_id": "call_fail_001"})
 
     # User #2: 修正
     messages.append({"role": "user", "content": "拼错了，读 README.md"})
 
-    # Assistant #2: 第二次调用 file_read
+    # Assistant #2: 第二次调用 read
     messages.append({
         "role": "assistant",
         "content": None,
         "tool_calls": [{
             "id": "call_success_002",
             "type": "function",
-            "function": {"name": "file_read", "arguments": '{"path": "README.md"}'}
+            "function": {"name": "read", "arguments": '{"path": "README.md"}'}
         }]
     })
 
     # Tool result #2: 成功！
-    success_content = format_tool_result("file_read", "call_success_002", True, "Read 337 lines", "# Athlon Agent\n...")
+    success_content = format_tool_result("read", "call_success_002", True, "Read 337 lines", "# Athlon Agent\n...")
     messages.append({"role": "tool", "content": success_content, "tool_call_id": "call_success_002"})
 
     # Assistant #3: 汇报结果

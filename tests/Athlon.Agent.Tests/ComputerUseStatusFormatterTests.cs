@@ -42,7 +42,7 @@ public sealed class ComputerUseStatusFormatterTests
     public void FindLatestComputerUseTool_PrefersComputerPrefix()
     {
         var other = ChatMessageViewModel.CreatePendingTool(
-            new AgentToolCall("t1", "file_read", ToolCallArguments.Empty));
+            new AgentToolCall("t1", "read", ToolCallArguments.Empty));
         var computer = ChatMessageViewModel.CreatePendingTool(
             new AgentToolCall("t2", "computer_observe", ToolCallArguments.Empty));
         var messages = new List<ChatMessageViewModel>
@@ -61,7 +61,7 @@ public sealed class ComputerUseStatusFormatterTests
     public void FindLatestComputerUseTool_FallsBackToAnyTool()
     {
         var tool = ChatMessageViewModel.CreatePendingTool(
-            new AgentToolCall("t1", "file_read", ToolCallArguments.Empty));
+            new AgentToolCall("t1", "read", ToolCallArguments.Empty));
         var found = ComputerUseStatusFormatter.FindLatestComputerUseTool([tool]);
         Assert.Same(tool, found);
     }
@@ -158,7 +158,7 @@ public sealed class ComputerUseStatusFormatterTests
         var computer = ChatMessageViewModel.CreatePendingTool(
             new AgentToolCall("t1", "computer_observe", ToolCallArguments.Empty));
         var other = ChatMessageViewModel.CreatePendingTool(
-            new AgentToolCall("t2", "file_read", ToolCallArguments.Empty));
+            new AgentToolCall("t2", "read", ToolCallArguments.Empty));
 
         Assert.True(computer.IsComputerUseActionLineVisible);
         Assert.StartsWith("computer_observe", computer.ComputerUseActionLine);

@@ -77,7 +77,7 @@ public sealed class FileStorageServiceTests
         var fullBody = string.Join(
             '\n',
             "ToolCallId: call-read",
-            "Tool `file_read` succeeded.",
+            "Tool `read` succeeded.",
             "",
             "Arguments: path = huge.log",
             "Summary: Read huge.log",

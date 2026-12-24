@@ -5,7 +5,7 @@ namespace Athlon.Agent.Infrastructure;
 public sealed class FileReadTool(WorkspaceGuard guard, AuditLogService audit, AppSettings settings) : IAgentTool, IParallelizableAgentTool, ILocalWorkspaceTool
 {
     public ToolDefinition Definition { get; } = new(
-        "file_read",
+        "read",
         ToolDescriptions.FileRead,
         ToolSchema.Object()
             .String("path", "Absolute or workspace-relative file path to read.", required: true, minLength: 1)
@@ -37,7 +37,7 @@ public sealed class FileReadTool(WorkspaceGuard guard, AuditLogService audit, Ap
             return ToolInvocationErrors.Failure(
                 "Invalid line range",
                 new ToolInvocationError(
-                    "file_read.invalid_range",
+                    "read.invalid_range",
                     "$.end_line",
                     $">= start_line ({startLine})",
                     endLine.ToString(),
@@ -57,7 +57,7 @@ public sealed class FileReadTool(WorkspaceGuard guard, AuditLogService audit, Ap
         var read = await FileReadLineReader.ReadAsync(fullPath, selection, fileRead, cancellationToken);
         await WorkspaceToolHelper.AuditAsync(
             audit,
-            "file_read",
+            "read",
             new
             {
                 path = WorkspaceToolHelper.ToAuditPath(guard, fullPath),

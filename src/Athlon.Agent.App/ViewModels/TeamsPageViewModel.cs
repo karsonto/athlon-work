@@ -752,10 +752,10 @@ public sealed partial class TeamsPageViewModel : ObservableObject
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task CreateSampleTeamAsync()
     {
-        var readTools = new[] { "file_list", "file_read", "grep_files", "glob_files" };
+        var readTools = new[] { "file_list", "read", "grep_files", "glob_files" };
         var writeTools = new[]
         {
-            "file_list", "file_read", "file_write", "file_edit", "apply_patch",
+            "file_list", "read", "file_write", "file_edit", "apply_patch",
             "grep_files", "glob_files", "execute_command"
         };
 
@@ -787,7 +787,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
             Name = "Recipe Scout",
             Description = "搜索可机械落地的优化机会（配方候选）",
             AgentMd =
-                "你负责「搜索」阶段：只发现机会，不改文件、不写执行步骤。用 file_list / glob / grep / file_read 做符号与调用关系摸底（类型、方法、引用、项目分层）。\n"
+                "你负责「搜索」阶段：只发现机会，不改文件、不写执行步骤。用 file_list / glob / grep / read 做符号与调用关系摸底（类型、方法、引用、项目分层）。\n"
                 + "只报告能映射到标准配方族的机会（每条必须可被 Runner 机械执行）：\n"
                 + "- ExtractClass：上帝类/混杂职责（UI+IO+领域同文件），给出可拆出的方法/字段簇\n"
                 + "- ExtractMethod：过长/过复杂方法的可抽连续语句块\n"
@@ -834,7 +834,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
                 "你负责按配方执行变换：严格按 recipe_batch 应用，不做计划外优化。先 team_memory 读 batch。\n"
                 + "执行纪律：\n"
                 + "1) 按 order 逐条配方；每条内按 transform 逐步做。\n"
-                + "2) 大文件/多点改动用 apply_patch；小替换用 file_edit；新建文件可用 file_write。改前先 file_read 确认 search 仍命中。\n"
+                + "2) 大文件/多点改动用 apply_patch；小替换用 file_edit；新建文件可用 file_write。改前先 read 确认 search 仍命中。\n"
                 + "3) 最小侵入：只改配方列出的符号与调用点；保留格式、注释、using 顺序（除非配方要求）。\n"
                 + "4) 行为等价：不改算法语义；不删测试；不「为了绿而删断言」。\n"
                 + "5) 每完成一条配方：execute_command 跑最窄构建（单项目/解决方案）；失败则就地修到该配方 precondition/acceptance 可过，再下一条。\n"
@@ -862,7 +862,7 @@ public sealed partial class TeamsPageViewModel : ObservableObject
                 + "最后一条助手消息必须是 ## Result（单独一行 status: + verdict:），不要停在进度句。"
                 + "put team_memory 键 verify_report（per_recipe_checks/build/tests/residual_opportunities）。",
             ToolAllowList = TeamToolDefaults.EnsureWorkerImpliedTools(
-                ["file_list", "file_read", "grep_files", "glob_files", "execute_command"],
+                ["file_list", "read", "grep_files", "glob_files", "execute_command"],
                 skillNames: null).ToList(),
             SkillNames = [],
             KnowledgeModuleIds = []

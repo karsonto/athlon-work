@@ -24,7 +24,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, "alpha\nbeta\n");
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
 
         Assert.True(result.Succeeded, result.Error);
         var body = result.Content!.Split(FileReadLineReader.MetaHeader)[0];
@@ -43,7 +43,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, "alpha\n");
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demoo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demoo.txt" }));
 
         Assert.False(result.Succeeded);
         Assert.Contains("demo.txt", result.Summary, StringComparison.Ordinal);
@@ -57,7 +57,7 @@ public sealed class FileReadToolTests
         await File.WriteAllBytesAsync(env.FilePath, bytes);
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
 
         Assert.False(result.Succeeded);
         Assert.Contains("exceeds", result.Summary + result.Error, StringComparison.OrdinalIgnoreCase);
@@ -71,7 +71,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, lines);
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Contains("lines_returned: 500", result.Content, StringComparison.Ordinal);
@@ -86,7 +86,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, string.Join('\n', Enumerable.Range(1, 3000).Select(n => $"x-{n}")));
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string>
+            new ToolInvocation("read", new Dictionary<string, string>
             {
                 ["path"] = "demo.txt",
                 ["start_line"] = "1",
@@ -105,7 +105,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, new string('x', 40));
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Contains(FileReadLineReader.LineTruncatedSuffix, result.Content, StringComparison.Ordinal);
@@ -123,7 +123,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, string.Join('\n', Enumerable.Range(1, 10).Select(_ => new string('x', 30))));
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
+            new ToolInvocation("read", new Dictionary<string, string> { ["path"] = "demo.txt" }));
 
         Assert.True(result.Succeeded, result.Error);
         Assert.True(result.Content!.Length <= 200);
@@ -137,7 +137,7 @@ public sealed class FileReadToolTests
         await File.WriteAllTextAsync(env.FilePath, "a\nb\nc\nd\n");
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string>
+            new ToolInvocation("read", new Dictionary<string, string>
             {
                 ["path"] = "demo.txt",
                 ["start_line"] = "2",
@@ -159,7 +159,7 @@ public sealed class FileReadToolTests
         await using var env = await FileReadTestEnvironment.CreateAsync();
 
         var result = await env.Tool.InvokeAsync(
-            new ToolInvocation("file_read", new Dictionary<string, string>
+            new ToolInvocation("read", new Dictionary<string, string>
             {
                 ["path"] = "demo.txt",
                 ["start_line"] = "3",
@@ -167,7 +167,7 @@ public sealed class FileReadToolTests
             }));
 
         Assert.False(result.Succeeded);
-        Assert.Contains("file_read.invalid_range", result.Error, StringComparison.Ordinal);
+        Assert.Contains("read.invalid_range", result.Error, StringComparison.Ordinal);
         Assert.Contains("$.end_line", result.Error, StringComparison.Ordinal);
     }
 
@@ -182,7 +182,7 @@ public sealed class FileReadToolTests
         try
         {
             var result = await env.Tool.InvokeAsync(
-                new ToolInvocation("file_read", new Dictionary<string, string> { ["path"] = outsideFile }));
+                new ToolInvocation("read", new Dictionary<string, string> { ["path"] = outsideFile }));
 
             Assert.True(result.Succeeded);
             Assert.Contains("outside-content", result.Content, StringComparison.Ordinal);

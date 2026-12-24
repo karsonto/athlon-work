@@ -100,7 +100,7 @@ public sealed class SystemPromptOrchestratorTests
         var session = AgentSession.Create("coding-workflow") with { ActiveWorkspace = @"C:\work\demo" };
         var tools = new[]
         {
-            new ToolDefinition("file_read", "r", ToolSchema.Object().Build()),
+            new ToolDefinition("read", "r", ToolSchema.Object().Build()),
             new ToolDefinition("file_write", "w", ToolSchema.Object().Build()),
             new ToolDefinition("file_edit", "e", ToolSchema.Object().Build()),
             new ToolDefinition("apply_patch", "p", ToolSchema.Object().Build()),

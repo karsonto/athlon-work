@@ -58,7 +58,7 @@ public sealed class CodingWorkflowSectionTests
             IgnorePatterns = [".git"],
             Tools =
             [
-                new ToolDefinition("file_read", "Read", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "Read", ToolSchema.Object().Build()),
                 new ToolDefinition("file_write", "Write", ToolSchema.Object().Build()),
                 new ToolDefinition("file_edit", "Edit", ToolSchema.Object().Build()),
                 new ToolDefinition("apply_patch", "Patch", ToolSchema.Object().Build()),

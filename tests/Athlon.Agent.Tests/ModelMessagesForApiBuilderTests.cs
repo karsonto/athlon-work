@@ -17,9 +17,9 @@ public sealed class ModelMessagesForApiBuilderTests
                 MessageRole.Assistant,
                 string.Empty,
                 null,
-                [new AgentToolCall("tc1", "file_read", new Dictionary<string, string>())]),
+                [new AgentToolCall("tc1", "read", new Dictionary<string, string>())]),
             ChatMessage.Create(MessageRole.Tool, AgentRuntime.FormatToolResult(
-                new AgentToolCall("tc1", "file_read", new Dictionary<string, string>()),
+                new AgentToolCall("tc1", "read", new Dictionary<string, string>()),
                 ToolResult.Success("ok", huge)))
         };
 
@@ -129,7 +129,7 @@ public sealed class ModelMessagesForApiBuilderTests
     {
         var cache = new ModelMessageCache();
         var state = new RuntimeContextInjectionState();
-        var toolCall = new AgentToolCall("call-1", "file_read", ToolCallArguments.Empty);
+        var toolCall = new AgentToolCall("call-1", "read", ToolCallArguments.Empty);
         var history = new List<ChatMessage> { ChatMessage.Create(MessageRole.User, "question") };
         _ = ModelMessagesForApiBuilder.Build(
             cache, "system", history, new ContextCompactionSettings(), "runtime", state);
@@ -160,11 +160,11 @@ public sealed class ModelMessagesForApiBuilderTests
                 MessageRole.Assistant,
                 string.Empty,
                 null,
-                [new AgentToolCall("tc1", "file_read", new Dictionary<string, string>())]),
+                [new AgentToolCall("tc1", "read", new Dictionary<string, string>())]),
             ChatMessage.Create(
                 MessageRole.Tool,
                 AgentRuntime.FormatToolResult(
-                    new AgentToolCall("tc1", "file_read", new Dictionary<string, string>()),
+                    new AgentToolCall("tc1", "read", new Dictionary<string, string>()),
                     ToolResult.Success("ok", huge)))
         };
 
@@ -218,7 +218,7 @@ public sealed class ModelMessagesForApiBuilderTests
     [Fact]
     public void Build_includes_tool_call_reasoning_with_default_compaction_settings()
     {
-        var call = new AgentToolCall("tc1", "file_read", new Dictionary<string, string>());
+        var call = new AgentToolCall("tc1", "read", new Dictionary<string, string>());
         var history = new List<ChatMessage>
         {
             ChatMessage.Create(MessageRole.User, "read file"),

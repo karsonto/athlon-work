@@ -1968,7 +1968,7 @@ Save anyway?</value>
     <value>Show tool calls</value>
   </data>
   <data name="Settings_ShowToolCallsTooltip" xml:space="preserve">
-    <value>When off, tool cards such as file_read and execute_command are hidden in chat; compaction notices still appear.</value>
+    <value>When off, tool cards such as read and execute_command are hidden in chat; compaction notices still appear.</value>
   </data>
   <data name="Settings_SkillsDescription" xml:space="preserve">
     <value>Skills load automatically from {0}. Toggle them by double-clicking tags on the Context Skills tab; disabled skills are omitted from the system prompt and @skill completion. State is stored in {1}.</value>

@@ -67,7 +67,7 @@ public sealed class AgentModeSectionTests
     {
         var tools = new List<ToolDefinition>
         {
-            new("file_read", "r", ToolSchema.Object().Build()),
+            new("read", "r", ToolSchema.Object().Build()),
             new("grep_files", "g", ToolSchema.Object().Build()),
         };
         if (mode == SessionAgentMode.Agent || mode == SessionAgentMode.Coding)

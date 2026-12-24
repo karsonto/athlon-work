@@ -18,7 +18,7 @@ public sealed class ChatOnlyPromptTests
         Assert.Contains("AI assistant", prompt, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("coding agent", prompt, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("workspace files", prompt, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("file_read", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("File tools:", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("execute_command", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("文件工具仍可使用", prompt, StringComparison.Ordinal);
         Assert.Contains("纯对话模式", prompt, StringComparison.Ordinal);
@@ -75,7 +75,7 @@ public sealed class ChatOnlyPromptTests
             var session = AgentSession.Create("workspace-mode").WithWorkspace(workspaceRoot);
             var tools = new[]
             {
-                new ToolDefinition("file_read", "Read a file", ToolSchema.Object().String("path", "path", required: true).Build())
+                new ToolDefinition("read", "Read a file", ToolSchema.Object().String("path", "path", required: true).Build())
             };
 
             var prompt = orchestrator.PrepareForTurn(session, tools).Text;

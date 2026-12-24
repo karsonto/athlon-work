@@ -42,7 +42,7 @@ public sealed class ToolCallArgsDisplayCoordinatorTests
     {
         var coordinator = new ToolCallArgsDisplayCoordinator();
         coordinator.MapForUi(new AgentStreamEvent.RunStarted("session", "run"));
-        coordinator.MapForUi(new AgentStreamEvent.ToolCallStart("call-1", "file_read", 0));
+        coordinator.MapForUi(new AgentStreamEvent.ToolCallStart("call-1", "read", 0));
 
         var mapped = coordinator.MapForUi(new AgentStreamEvent.ToolCallArgs("call-1", """{"path":"README.md"}"""));
 

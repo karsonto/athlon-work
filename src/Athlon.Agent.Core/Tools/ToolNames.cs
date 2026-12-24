@@ -4,7 +4,7 @@ namespace Athlon.Agent.Core.Tools;
 public static class ToolNames
 {
     public const string FileList = "file_list";
-    public const string FileRead = "file_read";
+    public const string FileRead = "read";
     public const string FileWrite = "file_write";
     public const string FileEdit = "file_edit";
     public const string ApplyPatch = "apply_patch";

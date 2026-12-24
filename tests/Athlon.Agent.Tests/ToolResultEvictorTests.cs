@@ -91,7 +91,7 @@ public sealed class ToolResultEvictorTests
 
             var storage = new FileStorageService(new NoOpLogger(), paths, new JsonFileStore(), new AgentRunContextAccessor());
             var evictor = new ToolResultEvictor(settings, storage);
-            var toolCall = new AgentToolCall("call-read", "file_read", new Dictionary<string, string>());
+            var toolCall = new AgentToolCall("call-read", "read", new Dictionary<string, string>());
             var result = ToolResult.Success("read", new string('r', 500));
             var formatted = AgentRuntime.FormatToolResult(toolCall, result);
 

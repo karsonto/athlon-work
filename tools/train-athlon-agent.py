@@ -248,7 +248,7 @@ def make_tool_sample(prompt, tool_name, arguments=None, reasoning=None):
         "messages": [
             {
                 "role": "system",
-                "content": "你是 Athlon Agent，一个 Windows 桌面编程助手。你有以下工具可用：file_list、file_read、grep_files、glob_files、execute_command、file_edit、file_write。需要操作文件或命令时，请输出 <tool_call> JSON。",
+                "content": "你是 Athlon Agent，一个 Windows 桌面编程助手。你有以下工具可用：file_list、read、grep_files、glob_files、execute_command、file_edit、file_write。需要操作文件或命令时，请输出 <tool_call> JSON。",
             },
             {"role": "user", "content": prompt},
             {
@@ -297,11 +297,11 @@ def build_synthetic_tool_sft_data():
         make_tool_sample("查看 docs 目录结构", "file_list", {"path": "docs"}),
         make_tool_sample("只读检查 tools 文件夹", "file_list", {"path": "tools"}),
 
-        make_tool_sample("打开 README.md 看内容", "file_read", {"path": "README.md"}),
-        make_tool_sample("读取 tools/validate-training-data.py", "file_read", {"path": "tools/validate-training-data.py"}),
-        make_tool_sample("看一下 appsettings.json 的配置", "file_read", {"path": "appsettings.json"}),
-        make_tool_sample("打开 src/Athlon.Agent.App/Athlon.Agent.App.csproj", "file_read", {"path": "src/Athlon.Agent.App/Athlon.Agent.App.csproj"}),
-        make_tool_sample("读取训练数据脚本", "file_read", {"path": "tools/train-athlon-agent.py"}),
+        make_tool_sample("打开 README.md 看内容", "read", {"path": "README.md"}),
+        make_tool_sample("读取 tools/validate-training-data.py", "read", {"path": "tools/validate-training-data.py"}),
+        make_tool_sample("看一下 appsettings.json 的配置", "read", {"path": "appsettings.json"}),
+        make_tool_sample("打开 src/Athlon.Agent.App/Athlon.Agent.App.csproj", "read", {"path": "src/Athlon.Agent.App/Athlon.Agent.App.csproj"}),
+        make_tool_sample("读取训练数据脚本", "read", {"path": "tools/train-athlon-agent.py"}),
 
         make_tool_sample("搜索 TrainingDataSettings 在哪里使用", "grep_files", {"pattern": "TrainingDataSettings"}),
         make_tool_sample("在代码里找 CorrectionDetector", "grep_files", {"pattern": "CorrectionDetector"}),
@@ -326,10 +326,10 @@ def build_synthetic_tool_sft_data():
     correction_samples = [
         (
             "读取 tools/eval-agent-benchmark.cs",
-            "file_read",
+            "read",
             {"path": "tools/eval-agent-benchmark.cs"},
             "文件名写错了，是 tools/eval-agent-benchmark.py",
-            "file_read",
+            "read",
             {"path": "tools/eval-agent-benchmark.py"},
         ),
         (
@@ -342,7 +342,7 @@ def build_synthetic_tool_sft_data():
         ),
         (
             "打开所有包含 TrainingSampleStore 的文件",
-            "file_read",
+            "read",
             {"path": "TrainingSampleStore"},
             "我是想搜索引用，不是逐个打开文件",
             "grep_files",

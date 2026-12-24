@@ -130,7 +130,7 @@ public sealed class ToolInvocationValidationTests
     {
         ToolCallArguments? received = null;
         var tool = new CapturingTool(
-            "file_read",
+            "read",
             ToolSchema.Object()
                 .String("path", "Path", required: true)
                 .Integer("start_line", "Start", minimum: 1)
@@ -141,7 +141,7 @@ public sealed class ToolInvocationValidationTests
         var router = new ToolRouter([tool]);
         var args = ToolCallArguments.Parse("""{"path":"a.cs","start_line":"10","end_line":null,"raw":"true"}""");
 
-        var result = await router.InvokeAsync(new ToolInvocation("file_read", args));
+        var result = await router.InvokeAsync(new ToolInvocation("read", args));
 
         Assert.True(result.Succeeded);
         Assert.NotNull(received);
@@ -172,7 +172,7 @@ public sealed class ToolInvocationValidationTests
     public async Task ToolRouter_UnknownTool_SuggestsClosestRegisteredTool()
     {
         var router = new ToolRouter([
-            new CapturingTool("file_read", ToolSchema.Object().Build(), _ => { }),
+            new CapturingTool("read", ToolSchema.Object().Build(), _ => { }),
             new CapturingTool("file_write", ToolSchema.Object().Build(), _ => { })
         ]);
 
@@ -180,7 +180,7 @@ public sealed class ToolInvocationValidationTests
 
         Assert.False(result.Succeeded);
         Assert.Contains("Did you mean:", result.Error, StringComparison.Ordinal);
-        Assert.Contains("file_read", result.Error, StringComparison.Ordinal);
+        Assert.Contains("read", result.Error, StringComparison.Ordinal);
     }
 
     private sealed class CapturingTool(

@@ -55,7 +55,7 @@ public sealed class PlanModePromptSectionTests
             IgnorePatterns = [".git"],
             Tools =
             [
-                new ToolDefinition("file_read", "Read", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "Read", ToolSchema.Object().Build()),
                 new ToolDefinition("publish_plan", "Publish", ToolSchema.Object().Build())
             ],
             SkillsDirectory = @"C:\Users\test\.athlon-agent\skills",

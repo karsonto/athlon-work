@@ -85,7 +85,7 @@ public sealed class OpenAiChatRequestFactoryTests
     public void BuildPayload_UsesJsonSchemaTypesForNativeTools()
     {
         var fileRead = new ToolDefinition(
-            "file_read",
+            "read",
             "Read file",
             ToolSchema.Object()
                 .String("path", ToolPathDescriptions.WorkspaceRelativePath, required: true)

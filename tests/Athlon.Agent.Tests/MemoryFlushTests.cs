@@ -12,7 +12,7 @@ public sealed class MemoryFlushTests
     {
         var tools = new[]
         {
-            new ToolDefinition("file_read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
+            new ToolDefinition("read", "Read files", ToolSchema.Object().String("path", "path", required: true).Build())
         };
         const string environmentPrompt = "You are Lingshu.";
         const string curated = "User likes dark theme.";
@@ -32,7 +32,7 @@ public sealed class MemoryFlushTests
         var request = client.LastRequest!;
         Assert.Equal("system", request.Messages[0].Role);
         Assert.Equal(environmentPrompt, request.Messages[0].Content as string);
-        Assert.Equal("file_read", Assert.Single(request.Tools).Name);
+        Assert.Equal("read", Assert.Single(request.Tools).Name);
         Assert.False(request.AllowToolCalls);
         Assert.Equal(1024, request.MaxTokens);
 
@@ -230,7 +230,7 @@ NO_REPLY
 
 ## LESSONS
 # LESSONS
-- tool file_read failed on a binary file -> check the file type first
+- tool read failed on a binary file -> check the file type first
 """;
         var (service, client, memory) = CreateSut(llmContent, profile: profile, settings: settings);
 
@@ -263,13 +263,13 @@ NO_REPLY
 
     private static MemoryTurnContext CreateCorrectionContext()
     {
-        var failedCall = new AgentToolCall("call_1", "file_read", ToolCallArguments.Empty);
-        var successCall = new AgentToolCall("call_2", "file_read", ToolCallArguments.Empty);
+        var failedCall = new AgentToolCall("call_1", "read", ToolCallArguments.Empty);
+        var successCall = new AgentToolCall("call_2", "read", ToolCallArguments.Empty);
         return new MemoryTurnContext(
         [
             ChatMessage.Create(MessageRole.User, "read the config file"),
             ChatMessage.Create(MessageRole.Assistant, "Let me read it.", toolCalls: [failedCall]),
-            ChatMessage.Create(MessageRole.Tool, "ToolCallId: call_1\nTool `file_read` failed.\nbinary file"),
+            ChatMessage.Create(MessageRole.Tool, "ToolCallId: call_1\nTool `read` failed.\nbinary file"),
             ChatMessage.Create(MessageRole.User, "它是二进制文件，先判断类型再读"),
             ChatMessage.Create(MessageRole.Assistant, "Understood.", toolCalls: [successCall]),
             ChatMessage.Create(MessageRole.Tool, "ToolCallId: call_2\nfile type detected")

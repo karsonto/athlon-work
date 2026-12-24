@@ -148,7 +148,7 @@ internal static partial class FileEditMatcher
             : ReplaceFirst(content, matchedOldText, newText);
 
     /// <summary>
-    /// The replacement as it will be written: file_read line prefixes stripped when old_text had
+    /// The replacement as it will be written: read line prefixes stripped when old_text had
     /// them, and line breaks converted to the file's dominant terminator so an edit never leaves
     /// LF lines inside a CRLF file (or the reverse).
     /// </summary>
@@ -181,11 +181,11 @@ internal static partial class FileEditMatcher
         var builder = new StringBuilder("old_text did not match the file on disk.");
         if (FileReadLinePrefix.IsMatch(oldText))
         {
-            builder.Append(" Remove file_read line-number prefixes (N|) from old_text.");
+            builder.Append(" Remove read line-number prefixes (N|) from old_text.");
         }
         else
         {
-            builder.Append(" Copy exact text from the file (not from file_read's N|line format or grep path:line: output).");
+            builder.Append(" Copy exact text from the file (not from read's N|line format or grep path:line: output).");
         }
 
         builder.Append(" Check whitespace, indentation, and line endings (CRLF vs LF).");
@@ -199,7 +199,7 @@ internal static partial class FileEditMatcher
         if (closestLine is > 0)
         {
             builder.Append(
-                $" Closest similar block starts near line {closestLine}. Use file_read around that line, then retry or apply_patch.");
+                $" Closest similar block starts near line {closestLine}. Use read around that line, then retry or apply_patch.");
         }
         else
         {

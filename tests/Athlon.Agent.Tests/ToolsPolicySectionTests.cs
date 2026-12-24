@@ -9,7 +9,7 @@ public sealed class ToolsPolicySectionTests
 {
     private static readonly ToolDefinition[] FullWorkspaceTools =
     [
-        new("file_read", "r", ToolSchema.Object().Build()),
+        new("read", "r", ToolSchema.Object().Build()),
         new("file_write", "w", ToolSchema.Object().Build()),
         new("file_edit", "e", ToolSchema.Object().Build()),
         new("apply_patch", "p", ToolSchema.Object().Build()),
@@ -44,7 +44,7 @@ public sealed class ToolsPolicySectionTests
         var toolsText = toolsBuilder.ToString();
         Assert.Contains("character-for-character", fileText, StringComparison.Ordinal);
         Assert.DoesNotContain("character-for-character", toolsText, StringComparison.Ordinal);
-        Assert.DoesNotContain("Prefer search before file_read", toolsText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Prefer search before read", toolsText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class ToolsPolicySectionTests
     {
         var tools = new[]
         {
-            new ToolDefinition("file_read", "Read a file", ToolSchema.Object().Build()),
+            new ToolDefinition("read", "Read a file", ToolSchema.Object().Build()),
             new ToolDefinition("mcp_server__echo", "Echo via MCP", ToolSchema.Object().Build(), Source: "mcp"),
             new ToolDefinition("mcp_server__search", "Search via MCP", ToolSchema.Object().Build(), Source: "mcp")
         };

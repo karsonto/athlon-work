@@ -12,7 +12,7 @@ public sealed class ParallelToolExecutionTests
 {
     private static readonly IToolRouter PolicyRouter = new ToolRouter(
     [
-        new ParallelStubTool("file_read"),
+        new ParallelStubTool("read"),
         new ParallelStubTool("grep_files"),
         new ParallelStubTool("glob_files"),
         new ParallelStubTool("file_list"),
@@ -22,7 +22,7 @@ public sealed class ParallelToolExecutionTests
     ]);
 
     [Theory]
-    [InlineData("file_read", true)]
+    [InlineData("read", true)]
     [InlineData("grep_files", true)]
     [InlineData("glob_files", true)]
     [InlineData("file_list", true)]
@@ -38,12 +38,12 @@ public sealed class ParallelToolExecutionTests
         var settings = new ParallelToolExecutionSettings { Enabled = true };
         var parallelBatch = new[]
         {
-            new AgentToolCall("1", "file_read", new Dictionary<string, string> { ["path"] = "a" }),
+            new AgentToolCall("1", "read", new Dictionary<string, string> { ["path"] = "a" }),
             new AgentToolCall("2", "grep_files", new Dictionary<string, string> { ["pattern"] = "x" })
         };
         var mixedBatch = new[]
         {
-            new AgentToolCall("1", "file_read", new Dictionary<string, string> { ["path"] = "a" }),
+            new AgentToolCall("1", "read", new Dictionary<string, string> { ["path"] = "a" }),
             new AgentToolCall("2", "file_write", new Dictionary<string, string> { ["path"] = "a", ["content"] = "b" })
         };
 
@@ -52,10 +52,10 @@ public sealed class ParallelToolExecutionTests
 
         var groups = ParallelToolPolicy.Partition(
             [
-                new AgentToolCall("1", "file_read", new Dictionary<string, string> { ["path"] = "a" }),
+                new AgentToolCall("1", "read", new Dictionary<string, string> { ["path"] = "a" }),
                 new AgentToolCall("2", "grep_files", new Dictionary<string, string> { ["pattern"] = "x" }),
                 new AgentToolCall("3", "file_write", new Dictionary<string, string> { ["path"] = "a" }),
-                new AgentToolCall("4", "file_read", new Dictionary<string, string> { ["path"] = "b" })
+                new AgentToolCall("4", "read", new Dictionary<string, string> { ["path"] = "b" })
             ],
             settings,
             PolicyRouter);
@@ -64,7 +64,7 @@ public sealed class ParallelToolExecutionTests
         Assert.Equal(new ToolCallGroup(false, 2, 1), groups[1]);
         Assert.Equal(new ToolCallGroup(false, 3, 1), groups[2]);
         Assert.False(ParallelToolPolicy.CanParallelizeBatch(
-            [new AgentToolCall("1", "file_read", new Dictionary<string, string>())],
+            [new AgentToolCall("1", "read", new Dictionary<string, string>())],
             settings,
             PolicyRouter));
     }
@@ -74,7 +74,7 @@ public sealed class ParallelToolExecutionTests
     {
         var calls = new[]
         {
-            new AgentToolCall("1", "file_read", new Dictionary<string, string>()),
+            new AgentToolCall("1", "read", new Dictionary<string, string>()),
             new AgentToolCall("2", "file_list", new Dictionary<string, string>())
         };
 
@@ -110,8 +110,8 @@ public sealed class ParallelToolExecutionTests
         var runtime = CreateRuntime(storage, router, settings, new ScriptedModelClient(
             new AgentModelResponse(string.Empty, new[]
             {
-                new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
-                new AgentToolCall("c2", "file_read", new Dictionary<string, string> { ["path"] = "b.txt" }),
+                new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+                new AgentToolCall("c2", "read", new Dictionary<string, string> { ["path"] = "b.txt" }),
                 new AgentToolCall("c3", "grep_files", new Dictionary<string, string> { ["pattern"] = "class" })
             }),
             new AgentModelResponse("done", Array.Empty<AgentToolCall>())));
@@ -131,8 +131,8 @@ public sealed class ParallelToolExecutionTests
         var runtime = CreateRuntime(storage, router, settings, new ScriptedModelClient(
             new AgentModelResponse(string.Empty, new[]
             {
-                new AgentToolCall("first", "file_read", new Dictionary<string, string> { ["path"] = "1" }),
-                new AgentToolCall("second", "file_read", new Dictionary<string, string> { ["path"] = "2" })
+                new AgentToolCall("first", "read", new Dictionary<string, string> { ["path"] = "1" }),
+                new AgentToolCall("second", "read", new Dictionary<string, string> { ["path"] = "2" })
             }),
             new AgentModelResponse("done", Array.Empty<AgentToolCall>())));
 
@@ -153,7 +153,7 @@ public sealed class ParallelToolExecutionTests
         var runtime = CreateRuntime(storage, router, settings, new ScriptedModelClient(
             new AgentModelResponse(string.Empty, new[]
             {
-                new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+                new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
                 new AgentToolCall("c2", "file_write", new Dictionary<string, string> { ["path"] = "a.txt", ["content"] = "x" })
             }),
             new AgentModelResponse("done", Array.Empty<AgentToolCall>())));
@@ -176,7 +176,7 @@ public sealed class ParallelToolExecutionTests
         var runtime = CreateRuntime(storage, router, settings, new ScriptedModelClient(
             new AgentModelResponse(string.Empty, new[]
             {
-                new AgentToolCall("r1", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+                new AgentToolCall("r1", "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
                 new AgentToolCall("r2", "grep_files", new Dictionary<string, string> { ["pattern"] = "class" }),
                 new AgentToolCall("w1", "file_write", new Dictionary<string, string> { ["path"] = "a.txt", ["content"] = "x" })
             }),
@@ -186,7 +186,7 @@ public sealed class ParallelToolExecutionTests
 
         Assert.Equal(3, router.InvokeCount);
         Assert.True(router.MaxConcurrent >= 2, $"expected the two reads to overlap, max={router.MaxConcurrent}");
-        var reads = router.Spans.Where(span => span.ToolName is "file_read" or "grep_files").ToArray();
+        var reads = router.Spans.Where(span => span.ToolName is "read" or "grep_files").ToArray();
         var write = Assert.Single(router.Spans, span => span.ToolName == "file_write");
         Assert.Equal(2, reads.Length);
         Assert.True(reads[0].Started < reads[1].Ended && reads[1].Started < reads[0].Ended);
@@ -202,17 +202,17 @@ public sealed class ParallelToolExecutionTests
         var runtime = CreateRuntime(storage, router, settings, new ScriptedModelClient(
             new AgentModelResponse(string.Empty, new[]
             {
-                new AgentToolCall("r1", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
-                new AgentToolCall("r2", "file_read", new Dictionary<string, string> { ["path"] = "b.txt" }),
+                new AgentToolCall("r1", "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+                new AgentToolCall("r2", "read", new Dictionary<string, string> { ["path"] = "b.txt" }),
                 new AgentToolCall("ask", "ask_user", new Dictionary<string, string>()),
-                new AgentToolCall("r3", "file_read", new Dictionary<string, string> { ["path"] = "c.txt" })
+                new AgentToolCall("r3", "read", new Dictionary<string, string> { ["path"] = "c.txt" })
             }),
             new AgentModelResponse("done", Array.Empty<AgentToolCall>())));
 
         await runtime.SendAsync(AgentSession.Create("ends-turn"), "ask");
 
         Assert.Equal(3, router.InvokeCount);
-        Assert.DoesNotContain(router.Spans, span => span.ToolName == "file_read" && span.ArgumentsPath == "c.txt");
+        Assert.DoesNotContain(router.Spans, span => span.ToolName == "read" && span.ArgumentsPath == "c.txt");
     }
 
     [Fact]
@@ -522,14 +522,14 @@ public sealed class ParallelToolExecutionTests
 
         public IReadOnlyList<ToolDefinition> ListTools() =>
         [
-            new ToolDefinition("file_read", "read", ToolSchema.Object().AllowAdditionalProperties().Build()),
+            new ToolDefinition("read", "read", ToolSchema.Object().AllowAdditionalProperties().Build()),
             new ToolDefinition("grep_files", "grep", ToolSchema.Object().AllowAdditionalProperties().Build()),
             new ToolDefinition("file_write", "write", ToolSchema.Object().AllowAdditionalProperties().Build()),
             new ToolDefinition("ask_user", "ask", ToolSchema.Object().AllowAdditionalProperties().Build())
         ];
 
         public bool IsParallelizable(string toolName) =>
-            string.Equals(toolName, "file_read", StringComparison.OrdinalIgnoreCase)
+            string.Equals(toolName, "read", StringComparison.OrdinalIgnoreCase)
             || string.Equals(toolName, "grep_files", StringComparison.OrdinalIgnoreCase);
 
         public async Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default)

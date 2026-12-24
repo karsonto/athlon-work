@@ -58,7 +58,7 @@ public sealed class SessionDiskLogTests
                 MessageRole.Assistant,
                 "reply",
                 reasoningContent: "thinking",
-                toolCalls: [new AgentToolCall("call-2", "file_read", new Dictionary<string, string>())]);
+                toolCalls: [new AgentToolCall("call-2", "read", new Dictionary<string, string>())]);
             await storage.AppendConversationMessageAsync(session.Id, assistant);
 
             var loaded = await storage.LoadConversationDisplayAsync(session.Id);

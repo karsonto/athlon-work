@@ -39,7 +39,7 @@ public sealed class CliIpcServerTests
                 if (callbacks?.OnStreamEvent is { } onEvent)
                 {
                     await onEvent(new AgentStreamEvent.TextMessageContent("m1", "hello "));
-                    await onEvent(new AgentStreamEvent.ToolCallStart("c1", "file_read", 0));
+                    await onEvent(new AgentStreamEvent.ToolCallStart("c1", "read", 0));
                     await onEvent(new AgentStreamEvent.ToolCallOutput("c1", "pom.xml\n"));
                     await onEvent(new AgentStreamEvent.ToolCallEnd("c1"));
                     await onEvent(new AgentStreamEvent.TextMessageContent("m1", "world"));
@@ -52,7 +52,7 @@ public sealed class CliIpcServerTests
         var events = await harness.PostTurnAsync(harness.Cwd, "hi");
         Assert.Contains(events, e => e.Event == CliSseEventNames.Session);
         Assert.Contains(events, e => e.Event == CliSseEventNames.Text && e.Data.Contains("hello", StringComparison.Ordinal));
-        Assert.Contains(events, e => e.Event == CliSseEventNames.ToolStart && e.Data.Contains("file_read", StringComparison.Ordinal));
+        Assert.Contains(events, e => e.Event == CliSseEventNames.ToolStart && e.Data.Contains("read", StringComparison.Ordinal));
         Assert.Contains(events, e => e.Event == CliSseEventNames.ToolOutput);
         Assert.Contains(events, e => e.Event == CliSseEventNames.Done);
         Assert.NotNull(harness.Storage.LastSaved);

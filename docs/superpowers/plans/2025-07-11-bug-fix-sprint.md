@@ -264,7 +264,7 @@ In `SessionDiskLogTests.cs`:
 [Fact]
 public void TryParseLine_LegacyFormatWithToolCalls_PreservesToolCallsJson()
 {
-    var json = "{\"id\":\"msg1\",\"role\":\"Assistant\",\"content\":\"\",\"time\":\"2024-01-01T00:00:00+00:00\",\"parentId\":\"usr1\",\"toolCalls\":\"[{\\\"Id\\\":\\\"call1\\\",\\\"Name\\\":\\\"file_read\\\",\\\"Arguments\\\":{}}]\"}";
+    var json = "{\"id\":\"msg1\",\"role\":\"Assistant\",\"content\":\"\",\"time\":\"2024-01-01T00:00:00+00:00\",\"parentId\":\"usr1\",\"toolCalls\":\"[{\\\"Id\\\":\\\"call1\\\",\\\"Name\\\":\\\"read\\\",\\\"Arguments\\\":{}}]\"}";
     var message = ConversationDisplayLog.TryParseLine(json);
     Assert.NotNull(message);
     Assert.Contains("call1", message.ToolCallsJson);

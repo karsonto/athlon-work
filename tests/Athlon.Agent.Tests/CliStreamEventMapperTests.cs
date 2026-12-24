@@ -19,7 +19,7 @@ public sealed class CliStreamEventMapperTests
     [Fact]
     public void TryMap_ToolStartAndOutput()
     {
-        var start = CliStreamEventMapper.TryMap(new AgentStreamEvent.ToolCallStart("c1", "file_read", 0));
+        var start = CliStreamEventMapper.TryMap(new AgentStreamEvent.ToolCallStart("c1", "read", 0));
         Assert.Equal(CliSseEventNames.ToolStart, start!.Event);
 
         var output = CliStreamEventMapper.TryMap(new AgentStreamEvent.ToolCallOutput("c1", "line\n"));

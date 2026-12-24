@@ -106,7 +106,7 @@ public sealed class ChatTimelineProjectorTests
         var user = new ChatMessageViewModel(ChatMessage.Create(MessageRole.User, "go"));
         var grep = CreateToolMessage("grep_files", "call-1", "Tool `grep_files`\nSummary: 3 matches");
         var first = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "first"));
-        var read = CreateToolMessage("file_read", "call-2", "Tool `file_read`\nSummary: ok");
+        var read = CreateToolMessage("read", "call-2", "Tool `read`\nSummary: ok");
         var second = new ChatMessageViewModel(ChatMessage.Create(MessageRole.Assistant, "second"));
 
         var turn = Assert.Single(
@@ -177,7 +177,7 @@ public sealed class ChatTimelineProjectorTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: c1",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = a.ts",
                 "Summary: Read a.ts",

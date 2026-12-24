@@ -26,7 +26,7 @@ public sealed class PrefixCacheStabilityTests
             var session = AgentSession.Create("prefix-cache").WithWorkspace(root);
             var baseline = new ToolDefinition[]
             {
-                new("file_read", "r", ToolSchema.Object().Build()),
+                new("read", "r", ToolSchema.Object().Build()),
                 new("execute_command", "s", ToolSchema.Object().Build()),
             };
             var withVolatileTools = baseline.Concat(

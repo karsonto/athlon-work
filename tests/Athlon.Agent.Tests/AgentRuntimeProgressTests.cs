@@ -73,7 +73,7 @@ public sealed class AgentRuntimeProgressTests
     public void FormatToolResult_IncludesToolCallIdLine()
     {
         var text = AgentRuntime.FormatToolResult(
-            new AgentToolCall("abc-123", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" }),
+            new AgentToolCall("abc-123", "read", new Dictionary<string, string> { ["path"] = "a.txt" }),
             ToolResult.Success("ok", "content"));
 
         Assert.StartsWith("ToolCallId: abc-123", text, StringComparison.Ordinal);

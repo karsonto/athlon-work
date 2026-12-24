@@ -10,7 +10,7 @@ public sealed class SshFileReadTool(
     AppSettings settings) : IAgentTool, IRemoteWorkspaceTool, IParallelizableAgentTool
 {
     public ToolDefinition Definition { get; } = new(
-        "file_read",
+        "read",
         ToolDescriptions.FileRead,
         ToolSchema.Object()
             .String("path", "Absolute or workspace-relative file path to read.", required: true, minLength: 1)
@@ -58,7 +58,7 @@ public sealed class SshFileReadTool(
             return ToolInvocationErrors.Failure(
                 "Invalid line range",
                 new ToolInvocationError(
-                    "file_read.invalid_range",
+                    "read.invalid_range",
                     "$.end_line",
                     $">= start_line ({startLine})",
                     endLine.ToString(),
@@ -76,7 +76,7 @@ public sealed class SshFileReadTool(
 
         await WorkspaceToolHelper.AuditAsync(
             audit,
-            "file_read",
+            "read",
             new
             {
                 path = SshWorkspaceToolHelper.ToAuditPath(guard, fullPath),

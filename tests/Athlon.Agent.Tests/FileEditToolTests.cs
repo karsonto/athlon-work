@@ -227,7 +227,7 @@ public sealed class FileEditToolTests
 
             Assert.False(result.Succeeded);
             Assert.Contains("Closest similar block starts near line 1", result.Error!, StringComparison.Ordinal);
-            Assert.Contains("file_read", result.Error!, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("read", result.Error!, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

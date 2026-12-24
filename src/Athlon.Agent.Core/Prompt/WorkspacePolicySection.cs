@@ -35,9 +35,9 @@ public sealed class WorkspacePolicySection : IEnvironmentPromptSection
         builder.AppendLine("Relative paths resolve from the active workspace root.");
 
         var exploreTools = new List<string>();
-        if (PromptModeHelper.HasTool(context, "file_read"))
+        if (PromptModeHelper.HasTool(context, "read"))
         {
-            exploreTools.Add("file_read");
+            exploreTools.Add("read");
         }
 
         if (PromptModeHelper.HasTool(context, "file_list"))

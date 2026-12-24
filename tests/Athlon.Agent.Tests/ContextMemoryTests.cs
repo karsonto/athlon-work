@@ -163,7 +163,7 @@ public sealed class ContextMemoryTests
             messages.Add(ChatMessage.Create(
                 MessageRole.Assistant,
                 string.Empty,
-                toolCalls: [new AgentToolCall($"t{i}", "file_read", new Dictionary<string, string> { ["path"] = $"f{i}.txt" })]));
+                toolCalls: [new AgentToolCall($"t{i}", "read", new Dictionary<string, string> { ["path"] = $"f{i}.txt" })]));
             messages.Add(ChatMessage.Create(MessageRole.Tool, $"ToolCallId: t{i}\n" + new string('x', 4_000)));
         }
 

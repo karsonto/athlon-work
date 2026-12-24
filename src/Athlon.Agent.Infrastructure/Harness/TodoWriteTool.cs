@@ -23,7 +23,7 @@ public sealed class TodoWriteTool(
                 required: true,
                 items: ToolSchema.Object()
                     .String("id", "Stable kebab-case todo id (e.g. verify-compile).", required: true, minLength: 1)
-                    .String("content", "One verifiable step description.", required: true, minLength: 1)
+                    .String("content", "One verifiable step description. Required on every item, even when merge=true only changes an existing item's status.", required: true, minLength: 1)
                     .String(
                         "status",
                         "Todo state.",

@@ -48,7 +48,7 @@ Most AI coding assistants are either web-only or Electron-heavy. Athlon Agent is
 ### Agent Runtime
 - Shared `AgentRuntime`: prompt building, streaming, tool dispatch, multi-round loops
 - **Middleware pipeline**: compaction, post-turn memory, and tool-storm detection plug into every agent turn
-- Built-in tools: `file_list`, `file_read`, `file_write`, `file_edit`, `apply_patch`, `grep_files`, `glob_files`, `execute_command`, `memory`, `session`, `subagent`, …
+- Built-in tools: `file_list`, `read`, `file_write`, `file_edit`, `apply_patch`, `grep_files`, `glob_files`, `execute_command`, `memory`, `session`, `subagent`, …
 - **Sub-agent delegation** (`subagent`) with configurable nesting depth and background execution
 - **Long-term memory**: `memory` (search/get/profile) via `ILongTermMemory` with periodic flush
 - **Knowledge RAG**: SQLite vector store with OpenAI-compatible embeddings, document ingestion (PDF, text, Markdown), and turn-scoped knowledge search
@@ -310,7 +310,7 @@ Runtime data lives under `%USERPROFILE%\.athlon-agent\`:
 | Tool | Purpose |
 |------|---------|
 | `file_list` / `glob_files` / `grep_files` | Discover and search workspace (local or SSH) |
-| `file_read` | Stream-read with line limits and offset |
+| `read` | Stream-read with line limits and offset |
 | `file_write` / `file_edit` / `apply_patch` | Create or patch files (with backup) |
 | `execute_command` | Shell via `cmd.exe /c` (action=run\|await\|kill; allow/deny lists + approval on run) |
 | `memory` | Long-term memory + account profile (action=search\|get\|profile) |

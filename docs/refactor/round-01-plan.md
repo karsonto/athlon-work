@@ -29,7 +29,7 @@
 - 本手册的作者环境**没有任何 .NET 工具链**：`dotnet` / `msbuild` / Visual Studio / NuGet 缓存均不存在，
   全盘搜索无 `dotnet.exe`，PowerShell 被组策略封禁。证据与穷举过程记录在团队记忆
   `test_harness`（v2），不在本仓库内。
-- 因此本手册**没有执行过** `dotnet build` 或 `dotnet test`。文中所有 file:line 是用 `file_read` / `grep_files`
+- 因此本手册**没有执行过** `dotnet build` 或 `dotnet test`。文中所有 file:line 是用 `read` / `grep_files`
   逐行核对过的**源码事实**，但 C# 片段本身是**未编译的**，属于“按签名照写”的配方，不是可直接粘贴的成品。
 - 推论（请当真）：
   1. 任何配方落地后，都必须按 §2 跑对应门槛，或明确标注 `[static-verified]` 并在 CI 首跑后复核。
@@ -785,7 +785,7 @@ dotnet test tests/Athlon.Agent.Tests/Athlon.Agent.Tests.csproj -c Debug
 
 | Gate | 断言 | 检查方式 |
 |------|------|----------|
-| **G9** 大文件白名单冻结 | `CONTRIBUTING.md` › Architecture Rules 第 7 条表内文件行数**不得变大**；未列出的文件 ≥800 行时同样冻结 | 逐文件行数计数（编辑器 gutter / `file_read` 的 `total_lines`） |
+| **G9** 大文件白名单冻结 | `CONTRIBUTING.md` › Architecture Rules 第 7 条表内文件行数**不得变大**；未列出的文件 ≥800 行时同样冻结 | 逐文件行数计数（编辑器 gutter / `read` 的 `total_lines`） |
 | **G10** 纯函数类禁 IO/UI/异步 | 新增纯函数抽取类内 `System.IO` / `System.Windows` / `async` / `await` / `try` / `catch` = 0 | `grep -n` 六个关键字 |
 | **G11** 窄接口单成员 | `ICodeBlockNoticeHost` 只有 1 个成员；加成员必须先有 ADR 修订 | 读接口声明 |
 | **G12** `Services` 不得依赖具体 VM | `src/Athlon.Agent.App/Services` 内 `ViewModels.MainShellViewModel` = 0；唯一已知例外是 `MainWindowShutdownCoordinator`，新增例外需 ADR | `grep -rn "ViewModels.MainShellViewModel" src/Athlon.Agent.App/Services` |
@@ -814,7 +814,7 @@ dotnet test tests/Athlon.Agent.Tests/Athlon.Agent.Tests.csproj -c Debug
 `src/` 文件、`test_harness`（v2）明确写「未新增任何测试」⇒ **没有任何 worker 认领这 196 行**。
 这与 `decision_static_mode` 第 2 条（无工具链不得新写测试 = 可编译性无法验证）直接冲突。
 
-**行号实测**（本会话用 `file_read` / `grep_files` 复核，非照抄）：
+**行号实测**（本会话用 `read` / `grep_files` 复核，非照抄）：
 
 - `FlowDocumentCodeBlockEnhancerTests.cs`：新增 `[Fact]` 在 `:275` 与 `:297`（方法声明 `:276` /
   `:298`：`Card_header_has_right_docked_copy_button_without_preview_for_non_html_language`、

@@ -182,7 +182,7 @@ docs/
       row to the table in the same PR. This table is a census, not a permission list.
 
    How to check: the line count is the total shown by your editor / IDE gutter (agent tooling:
-   `file_read`'s `total_lines`). Re-measure instead of trusting this table blindly — the numbers
+   `read`'s `total_lines`). Re-measure instead of trusting this table blindly — the numbers
    drift on every merge. The wider gate list (single change reason, one facade, forbidden
    cross-layer references) lives in `docs/refactor/round-01-plan.md` §9.
 

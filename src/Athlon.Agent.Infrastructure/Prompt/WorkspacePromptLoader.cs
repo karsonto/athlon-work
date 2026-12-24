@@ -11,7 +11,7 @@ public static class WorkspacePromptLoader
     private const string ContributingFileName = "CONTRIBUTING.md";
     private const string KnowledgeDirName = "knowledge";
     private const string KnowledgeIndexFileName = "KNOWLEDGE.md";
-    private const string TruncationNotice = "\n\n... (truncated — read the full file with file_read) ...\n";
+    private const string TruncationNotice = "\n\n... (truncated — read the full file with read) ...\n";
 
     public static void AppendWorkspaceFiles(
         StringBuilder builder,
@@ -188,7 +188,7 @@ public static class WorkspacePromptLoader
 
         var block = new StringBuilder();
         block.AppendLine("## Domain Knowledge");
-        block.AppendLine("knowledge/ reference docs below; use file_read or grep_files for content not inlined.");
+        block.AppendLine("knowledge/ reference docs below; use read or grep_files for content not inlined.");
         block.AppendLine();
 
         var knowledgeMdPath = Path.Combine(knowledgeRoot, KnowledgeIndexFileName);

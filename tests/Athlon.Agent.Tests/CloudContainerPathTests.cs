@@ -91,7 +91,7 @@ public sealed class CloudContainerPathTests
                 UseContainerPaths: true));
 
         var ok = RoomDockerToolFactory.TryResolveContainerPath(
-            new ToolInvocation("file_read", new Dictionary<string, string>
+            new ToolInvocation("read", new Dictionary<string, string>
             {
                 ["path"] = "/workspace/a.txt"
             }),
@@ -127,7 +127,7 @@ public sealed class CloudContainerPathTests
         // Drive-letter absolute won't be under /workspace.
         var drivePath = OperatingSystem.IsWindows() ? @"D:\test\a.txt" : "/mnt/d/test/a.txt";
         var ok = RoomDockerToolFactory.TryResolveContainerPath(
-            new ToolInvocation("file_read", new Dictionary<string, string>
+            new ToolInvocation("read", new Dictionary<string, string>
             {
                 ["path"] = drivePath
             }),

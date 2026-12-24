@@ -14,18 +14,18 @@ public static class ToolDescriptions
 
     public static string FileEdit(long maxFileEditBytes) =>
         "Replace one span of text in an EXISTING file (use file_write to create a file). "
-        + "old_text is matched literally, including case, indentation and spaces, against the file body as file_read shows it. "
+        + "old_text is matched literally, including case, indentation and spaces, against the file body as read shows it. "
         + "It must occur exactly once: if it appears several times the call fails and lists the line numbers, "
         + "so add neighbouring lines to make it unique, or set replace_all=true to change every occurrence. "
         + "Line breaks: write \\n in old_text and new_text even if the file uses \\r\\n; new_text is written with the file's own line endings. "
         + "new_text replaces old_text verbatim (give it the indentation it needs); \"\" deletes the span. "
-        + "Accidentally copied file_read-style 'N|' line prefixes are stripped from both old_text and new_text. "
+        + "Accidentally copied read-style 'N|' line prefixes are stripped from both old_text and new_text. "
         + $"Files over {maxFileEditBytes / 1024} KiB are rejected; use apply_patch. "
         + "Prefer apply_patch when old_text would be >= 5 lines, or for several separate changes in one file (one patch with multiple hunks). "
-        + "On 'Text not found': re-read that region with file_read and copy it exactly; do not retry from memory.";
+        + "On 'Text not found': re-read that region with read and copy it exactly; do not retry from memory.";
 
     public const string FileEditOldTextParameter =
-        "Exact text currently in the file, copied from file_read; must be unique unless replace_all is true";
+        "Exact text currently in the file, copied from read; must be unique unless replace_all is true";
 
     public const string FileEditNewTextParameter = "Text that replaces old_text verbatim; \"\" deletes old_text";
 
@@ -100,12 +100,14 @@ public static class ToolDescriptions
         + "Pass todos as an array of objects with id, content, and status "
         + "(pending, in_progress, completed, cancelled). "
         + "Use stable kebab-case ids (e.g. verify-compile). Keep content as one verifiable step. "
+        + "Every item must include non-empty id, content, and status even when merge=true only updates an existing item's status. "
         + "Prefer at most one in_progress item at a time. "
         + "Set merge=false to replace the full list (first write); merge=true to update existing items by id.";
 
     public const string AskUser =
         "Ask the user 1–5 multiple-choice questions (each with at least two concrete options). "
-        + "Optional allow_free_text lets the user add notes. Schema fields: questions[].id, prompt, options, allow_multiple, allow_free_text.";
+        + "Schema: top-level questions[] where each question has id, prompt, options (each item has id and label) and optional allow_multiple. "
+        + "Top-level boolean allow_free_text (default true) lets the user add free-text notes; do not put allow_free_text inside a question object.";
 
     public const string ComputerObserve =
         "Capture the desktop: screenshot, frame_id, foreground window, cursor, display geometry, and an optional bounded UI Automation tree. "

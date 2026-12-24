@@ -176,7 +176,7 @@ public sealed class HarnessTests
         Assert.Equal(1, processor.CallCount);
         Assert.NotNull(processor.LastContext);
         Assert.Equal("You are Lingshu.", processor.LastContext!.EnvironmentPrompt);
-        Assert.Equal("file_read", Assert.Single(processor.LastContext.Tools!).Name);
+        Assert.Equal("read", Assert.Single(processor.LastContext.Tools!).Name);
         Assert.Contains(
             processor.LastContext.Messages,
             message => message.Content.Contains("prefer tabs", StringComparison.Ordinal));
@@ -212,7 +212,7 @@ public sealed class HarnessTests
                 ?
                 [
                     new ToolDefinition(
-                        "file_read",
+                        "read",
                         "Read files",
                         ToolSchema.Object().String("path", "path", required: true).Build())
                 ]

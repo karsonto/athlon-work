@@ -401,7 +401,7 @@
   <div class="tl-item green">
     <div class="tl-title">⑤ 执行 Tool（若有）</div>
     <div class="tl-meta">ToolStorm 检查 → Invoke → ToolResultEviction → 写入 Tool 消息</div>
-    <p>例：<code>file_read</code> 返回 100KB → 会话里变 ~2KB preview + 磁盘 evicted 文件。见场景 D。</p>
+    <p>例：<code>read</code> 返回 100KB → 会话里变 ~2KB preview + 磁盘 evicted 文件。见场景 D。</p>
   </div>
 </div>
 
@@ -419,7 +419,7 @@
 <!-- Scenario C: Hygiene -->
 <div id="scenario-c" class="scenario active">
   <h3>场景 C：发送边界卫生（最常用，默认开启）</h3>
-  <p>假设历史中有一条 <code>file_read</code> 返回了 <strong>90,000 字符</strong>（约 36,000 估算 token）。磁盘会话<strong>不变</strong>。</p>
+  <p>假设历史中有一条 <code>read</code> 返回了 <strong>90,000 字符</strong>（约 36,000 估算 token）。磁盘会话<strong>不变</strong>。</p>
 
   <div class="metric-row">
     <span>发 API 前历史</span>
@@ -439,7 +439,7 @@
       <div class="label">磁盘 &amp; 构建后（Hygiene 前）</div>
       <pre>role: tool
 ToolCallId: tc-42
-Tool `file_read` succeeded.
+Tool `read` succeeded.
 ...
 &lt;90,000 字符文件内容 line 1…line 4500&gt;</pre>
     </div>
@@ -462,7 +462,7 @@ line 4500
 <!-- Scenario D: Eviction -->
 <div id="scenario-d" class="scenario">
   <h3>场景 D：Tool Result Eviction（持久化，tool 返回瞬间）</h3>
-  <p><code>grep_files</code> 不在排除列表… 实际上 <code>file_read</code> 会 eviction。<code>grep_files</code> 默认<strong>排除</strong>。以下用 <code>file_read</code>：</p>
+  <p><code>grep_files</code> 不在排除列表… 实际上 <code>read</code> 会 eviction。<code>grep_files</code> 默认<strong>排除</strong>。以下用 <code>read</code>：</p>
 
   <table>
     <tr><th>时刻</th><th>会话消息大小</th><th>磁盘</th></tr>

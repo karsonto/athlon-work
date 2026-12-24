@@ -6,7 +6,7 @@ namespace Athlon.Agent.Infrastructure;
 internal static class FileReadLineReader
 {
     internal const string LineTruncatedSuffix = "... [line truncated]";
-    internal const string MetaHeader = "--- file_read meta ---";
+    internal const string MetaHeader = "--- read meta ---";
 
     internal sealed record Selection(int StartLine, int EndLine);
 

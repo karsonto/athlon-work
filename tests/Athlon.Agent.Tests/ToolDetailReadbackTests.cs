@@ -19,7 +19,7 @@ public sealed class ToolDetailReadbackTests
         var fullBody = string.Join(
             '\n',
             "ToolCallId: call-42",
-            "Tool `file_read` succeeded.",
+            "Tool `read` succeeded.",
             "",
             "Arguments: path = note.txt",
             "Summary: Read note.txt",

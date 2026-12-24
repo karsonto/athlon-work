@@ -11,11 +11,11 @@ public sealed class AgentRoiMetricsTests
         var events = new[]
         {
             Event(start, "m1", "turn-1", AgentAttemptKind.Model, null, "success", 100, 20),
-            Event(start.AddMilliseconds(1), "t1", "turn-1", AgentAttemptKind.Tool, "file_read", "success", input: "a"),
+            Event(start.AddMilliseconds(1), "t1", "turn-1", AgentAttemptKind.Tool, "read", "success", input: "a"),
             Event(start.AddMilliseconds(2), "m2", "turn-2", AgentAttemptKind.Model, null, "success", 50, 10),
-            Event(start.AddMilliseconds(3), "t2", "turn-2", AgentAttemptKind.Tool, "file_read", "failure", input: "b"),
+            Event(start.AddMilliseconds(3), "t2", "turn-2", AgentAttemptKind.Tool, "read", "failure", input: "b"),
             Event(start.AddMilliseconds(4), "m3", "turn-2", AgentAttemptKind.Model, null, "success", 30, 10),
-            Event(start.AddMilliseconds(5), "t3", "turn-2", AgentAttemptKind.Tool, "file_read", "success", input: "b")
+            Event(start.AddMilliseconds(5), "t3", "turn-2", AgentAttemptKind.Tool, "read", "success", input: "b")
         };
 
         var metrics = AgentRoiMetricsCalculator.Compute(events);

@@ -9,7 +9,7 @@ public sealed class FileToolsPolicySectionTests
 {
     private static readonly ToolDefinition[] WorkspaceFileTools =
     [
-        new("file_read", "r", ToolSchema.Object().Build()),
+        new("read", "r", ToolSchema.Object().Build()),
         new("file_write", "w", ToolSchema.Object().Build()),
         new("file_edit", "e", ToolSchema.Object().Build()),
         new("apply_patch", "p", ToolSchema.Object().Build()),

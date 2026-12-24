@@ -42,7 +42,7 @@ public sealed class SshWorkspaceGuardAndToolTests
             new AuditLogService(paths, new JsonFileStore()),
             new AppSettings());
 
-        var result = await tool.InvokeAsync(new ToolInvocation("file_read", new Dictionary<string, string>
+        var result = await tool.InvokeAsync(new ToolInvocation("read", new Dictionary<string, string>
         {
             ["path"] = "README.md"
         }));

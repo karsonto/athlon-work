@@ -15,8 +15,8 @@ public sealed class TrainingDataFlywheelTests
         var messages = BuildCorrectionMessages(sameTool: true);
         var trajectories = CorrectionDetector.Detect(messages);
         Assert.Single(trajectories);
-        Assert.Equal("file_read", trajectories[0].FailedToolCall.Name);
-        Assert.Equal("file_read", trajectories[0].SuccessfulToolCall.Name);
+        Assert.Equal("read", trajectories[0].FailedToolCall.Name);
+        Assert.Equal("read", trajectories[0].SuccessfulToolCall.Name);
     }
 
     [Fact]
@@ -26,7 +26,7 @@ public sealed class TrainingDataFlywheelTests
         Assert.Empty(CorrectionDetector.Detect(messages));
         var selections = CorrectionDetector.DetectToolSelection(messages);
         Assert.Single(selections);
-        Assert.Equal("file_read", selections[0].FailedToolCall.Name);
+        Assert.Equal("read", selections[0].FailedToolCall.Name);
         Assert.Equal("grep_files", selections[0].SuccessfulToolCall.Name);
     }
 
@@ -154,11 +154,11 @@ public sealed class TrainingDataFlywheelTests
                 ChatMessage.Create(
                     MessageRole.Assistant,
                     string.Empty,
-                    toolCalls: [new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "/Users/alice/secret.txt" })]),
+                    toolCalls: [new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "/Users/alice/secret.txt" })]),
                 ChatMessage.Create(
                     MessageRole.Tool,
                     ModelMessageBuilder.FormatToolResult(
-                        new AgentToolCall("c1", "file_read", new Dictionary<string, string>()),
+                        new AgentToolCall("c1", "read", new Dictionary<string, string>()),
                         ToolResult.Success("ok", "content from /Users/alice/secret.txt")))
             ]);
 
@@ -194,7 +194,7 @@ public sealed class TrainingDataFlywheelTests
                 "t1",
                 AgentAttemptKind.Tool,
                 ModelCallPurpose.Chat,
-                "file_read",
+                "read",
                 null,
                 "model",
                 10,
@@ -206,15 +206,15 @@ public sealed class TrainingDataFlywheelTests
         var path = Path.Combine(paths.SessionsPath, sessionId, "attempts.jsonl");
         Assert.True(File.Exists(path));
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path));
-        Assert.Equal("file_read", doc.RootElement.GetProperty("Tool").GetString());
+        Assert.Equal("read", doc.RootElement.GetProperty("Tool").GetString());
 
         try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
     }
 
     private static List<ChatMessage> BuildCorrectionMessages(bool sameTool)
     {
-        var failCall = new AgentToolCall("fail1", "file_read", new Dictionary<string, string> { ["path"] = "a" });
-        var successName = sameTool ? "file_read" : "grep_files";
+        var failCall = new AgentToolCall("fail1", "read", new Dictionary<string, string> { ["path"] = "a" });
+        var successName = sameTool ? "read" : "grep_files";
         var successCall = new AgentToolCall("ok1", successName, new Dictionary<string, string> { ["path"] = "b" });
 
         return
@@ -235,7 +235,7 @@ public sealed class TrainingDataFlywheelTests
 
     private static List<ChatMessage> BuildSuccessfulToolTurn()
     {
-        var call = new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "x" });
+        var call = new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "x" });
         return
         [
             ChatMessage.Create(MessageRole.User, "read x"),
@@ -249,7 +249,7 @@ public sealed class TrainingDataFlywheelTests
 
     private static List<ChatMessage> BuildFailedOnlyTurn()
     {
-        var call = new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "x" });
+        var call = new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "x" });
         return
         [
             ChatMessage.Create(MessageRole.User, "read x"),

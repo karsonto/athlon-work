@@ -56,11 +56,11 @@ public sealed class FileToolsPolicySection : IEnvironmentPromptSection
             }
 
             builder.AppendLine(
-                $"- Search before large reads: when {string.Join(" or ", parts)} are advertised, locate with them, then file_read in chunks.");
+                $"- Search before large reads: when {string.Join(" or ", parts)} are advertised, locate with them, then read in chunks.");
         }
         else
         {
-            builder.AppendLine("- Search before large reads: use file_list when advertised, then file_read in chunks.");
+            builder.AppendLine("- Search before large reads: use file_list when advertised, then read in chunks.");
         }
 
         if (!readOnlyMode)

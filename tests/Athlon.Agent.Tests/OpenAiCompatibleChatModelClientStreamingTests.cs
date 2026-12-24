@@ -15,7 +15,7 @@ public sealed class OpenAiCompatibleChatModelClientStreamingTests
     {
         var response = string.Join(
             "\n",
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}",
             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\".txt\\\"}\"}}]}}]}",
             "data: [DONE]",
             string.Empty);
@@ -44,7 +44,7 @@ public sealed class OpenAiCompatibleChatModelClientStreamingTests
 
         Assert.Equal(2, deltas.Count);
         Assert.Equal("call_1", deltas[0].Id);
-        Assert.Equal("file_read", deltas[0].Name);
+        Assert.Equal("read", deltas[0].Name);
         Assert.Equal("{\"path\":\"a", deltas[0].ArgumentsJson);
         Assert.Equal("{\"path\":\"a.txt\"}", deltas[1].ArgumentsJson);
         Assert.Single(result.ToolCalls);
@@ -101,7 +101,7 @@ public sealed class OpenAiCompatibleChatModelClientStreamingTests
             "\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}",
             "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}",
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"file_read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}",
             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\".txt\\\"}\"}}]}}]}",
             "data: [DONE]",
             string.Empty);
@@ -133,7 +133,7 @@ public sealed class OpenAiCompatibleChatModelClientStreamingTests
         Assert.Equal("Hello", deltas.ToString());
         Assert.Single(result.ToolCalls);
         Assert.Equal("call_1", result.ToolCalls[0].Id);
-        Assert.Equal("file_read", result.ToolCalls[0].Name);
+        Assert.Equal("read", result.ToolCalls[0].Name);
         Assert.Equal("a.txt", result.ToolCalls[0].Arguments.GetString("path"));
     }
 

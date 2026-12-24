@@ -35,7 +35,7 @@ public sealed class CheckpointCompactionTests
             ChatMessage.Create(
                 MessageRole.Assistant,
                 string.Empty,
-                toolCalls: [new AgentToolCall("c1", "file_read", new Dictionary<string, string> { ["path"] = "a.txt" })]),
+                toolCalls: [new AgentToolCall("c1", "read", new Dictionary<string, string> { ["path"] = "a.txt" })]),
             ChatMessage.Create(MessageRole.Tool, "ToolCallId: c1\ncontent")
         };
 
@@ -147,7 +147,7 @@ public sealed class CheckpointCompactionTests
         ChatMessage.Create(
             MessageRole.Assistant,
             string.Empty,
-            toolCalls: [new AgentToolCall(id, "file_read", new Dictionary<string, string> { ["path"] = id + ".txt" })]);
+            toolCalls: [new AgentToolCall(id, "read", new Dictionary<string, string> { ["path"] = id + ".txt" })]);
 
     private static ChatMessage ToolResult(string id, string body = "content") =>
         ChatMessage.Create(MessageRole.Tool, $"ToolCallId: {id}\n{body}");

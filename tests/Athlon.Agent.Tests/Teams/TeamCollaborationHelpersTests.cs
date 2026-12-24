@@ -223,6 +223,6 @@ public sealed class TeamCollaborationHelpersTests
             """;
         Assert.Equal(["src/c.cs"], TeamFileLeaseRegistry.ExtractWriteTargets("apply_patch", null, unified));
         Assert.Equal(["x.txt"], TeamFileLeaseRegistry.ExtractWriteTargets("file_write", "x.txt", null));
-        Assert.Empty(TeamFileLeaseRegistry.ExtractWriteTargets("file_read", "x.txt", null));
+        Assert.Empty(TeamFileLeaseRegistry.ExtractWriteTargets("read", "x.txt", null));
     }
 }

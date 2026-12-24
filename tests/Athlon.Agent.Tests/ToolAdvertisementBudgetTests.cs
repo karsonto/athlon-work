@@ -21,13 +21,13 @@ public sealed class ToolAdvertisementBudgetTests
         var tools = new[]
         {
             new ToolDefinition("profile_get", "d", ToolSchema.Object().Build()),
-            new ToolDefinition("file_read", "d", ToolSchema.Object().Build()),
+            new ToolDefinition("read", "d", ToolSchema.Object().Build()),
             new ToolDefinition("execute_command", "d", ToolSchema.Object().Build()),
             new ToolDefinition("diagnose_logs", "d", ToolSchema.Object().Build()),
         };
         var capped = ToolAdvertisementBudget.Cap(tools, max: 2);
         Assert.Equal(2, capped.Count);
-        Assert.Contains(capped, t => t.Name == "file_read");
+        Assert.Contains(capped, t => t.Name == "read");
         Assert.Contains(capped, t => t.Name == "execute_command");
     }
 

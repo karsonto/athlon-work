@@ -12,7 +12,7 @@ public static class RoomDockerToolFactory
     public static readonly HashSet<string> ReplacedToolNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "file_list",
-        "file_read",
+        "read",
         "file_write",
         "file_edit",
         "apply_patch",
@@ -92,7 +92,7 @@ public static class RoomDockerToolFactory
         var mapped = map.ToContainer(hostPath);
         if (mapped is null)
         {
-            // Allow skills paths even when requireInsideWorkspace was false for file_read
+            // Allow skills paths even when requireInsideWorkspace was false for read
             if (!requireInsideWorkspace)
             {
                 mapped = map.ToContainer(hostPath);
@@ -249,7 +249,7 @@ internal sealed class RoomDockerFileReadTool(
     AppSettings settings) : IAgentTool, IParallelizableAgentTool, ILocalWorkspaceTool
 {
     public ToolDefinition Definition { get; } = new(
-        "file_read",
+        "read",
         ToolDescriptions.FileRead,
         ToolSchema.Object()
             .String("path", "Absolute or workspace-relative file path to read.", required: true, minLength: 1)

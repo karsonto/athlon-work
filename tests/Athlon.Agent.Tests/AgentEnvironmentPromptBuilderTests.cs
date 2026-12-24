@@ -28,7 +28,7 @@ public sealed class AgentEnvironmentPromptBuilderTests
             var session = AgentSession.Create("prompt-test").WithWorkspace(workspaceRoot);
             var tools = new[]
             {
-                new ToolDefinition("file_read", "r", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "r", ToolSchema.Object().Build()),
                 new ToolDefinition("file_write", "w", ToolSchema.Object().Build()),
                 new ToolDefinition("file_edit", "e", ToolSchema.Object().Build()),
                 new ToolDefinition("grep_files", "g", ToolSchema.Object().Build()),
@@ -92,7 +92,7 @@ public sealed class AgentEnvironmentPromptBuilderTests
 
             var tools = new[]
             {
-                new ToolDefinition("file_read", "Read a file", ToolSchema.Object().Build()),
+                new ToolDefinition("read", "Read a file", ToolSchema.Object().Build()),
                 new ToolDefinition("mcp_enabled-server__echo", "Echo via MCP", ToolSchema.Object().Build(), Source: "mcp")
             };
 
@@ -100,8 +100,8 @@ public sealed class AgentEnvironmentPromptBuilderTests
             var prompt = builder.Build(session, tools);
 
             Assert.Contains("Native tools via function calling", prompt, StringComparison.Ordinal);
-            Assert.DoesNotContain("file_list, file_read", prompt, StringComparison.Ordinal);
-            Assert.DoesNotContain("- file_read: Read a file", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("file_list, read", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("- read: Read a file", prompt, StringComparison.Ordinal);
             Assert.DoesNotContain("Available MCP tools:", prompt, StringComparison.Ordinal);
             Assert.DoesNotContain("- mcp_enabled-server__echo:", prompt, StringComparison.Ordinal);
             Assert.Contains("advertised only via function schemas", prompt, StringComparison.Ordinal);

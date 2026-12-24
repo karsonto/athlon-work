@@ -182,7 +182,7 @@ public sealed class FilesChangedBubbleTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: call-2",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = server.ts; start_line = 1; end_line = 20",
                 "Summary: Read server.ts",
@@ -242,7 +242,7 @@ public sealed class FilesChangedBubbleTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: c1",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = a.ts",
                 "Summary: Read a.ts",
@@ -253,7 +253,7 @@ public sealed class FilesChangedBubbleTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: c2",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = b.ts",
                 "Summary: Read b.ts",
@@ -295,7 +295,7 @@ public sealed class FilesChangedBubbleTests
             string.Join(
                 Environment.NewLine,
                 $"ToolCallId: {id}",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 $"Arguments: path = {path}",
                 $"Summary: Read {path}",
@@ -342,7 +342,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c2",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     "Arguments: path = a.ts; start_line = 1; end_line = 5",
                     "Summary: Read a.ts",
@@ -408,7 +408,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c1",
-                    "Tool `file_read` failed.",
+                    "Tool `read` failed.",
                     "",
                     "Arguments: path = missing.ts",
                     "Summary: File not found",
@@ -503,7 +503,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c1",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     "Arguments: path = a.ts; start_line = 1; end_line = 5",
                     "Summary: Read a.ts",
@@ -528,7 +528,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c1",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     "Arguments: path = a.ts",
                     "Summary: Read a.ts",
@@ -538,7 +538,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c2",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     "Arguments: path = b.ts",
                     "Summary: Read b.ts",
@@ -555,7 +555,7 @@ public sealed class FilesChangedBubbleTests
                 string.Join(
                     Environment.NewLine,
                     "ToolCallId: c2",
-                    "Tool `file_read` succeeded.",
+                    "Tool `read` succeeded.",
                     "",
                     "Arguments: path = b.ts",
                     "Summary: Read b.ts",
@@ -838,7 +838,7 @@ public sealed class FilesChangedBubbleTests
     {
         var tracker = new SessionTurnActivityTracker();
         tracker.BeginTurn();
-        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "file_read", 0));
+        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "read", 0));
         tracker.Process(new AgentStreamEvent.ToolCallArgs("c1", """{"path":"a.ts","start_line":1,"end_line":5}"""));
         tracker.Process(new AgentStreamEvent.ToolCallEnd("c1"));
         tracker.Process(new AgentStreamEvent.ToolCallStart("c2", "execute_command", 1));
@@ -914,7 +914,7 @@ public sealed class FilesChangedBubbleTests
     {
         var tracker = new SessionTurnActivityTracker();
         tracker.BeginTurn();
-        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "file_read", 0));
+        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "read", 0));
         tracker.Process(new AgentStreamEvent.ToolCallArgs("c1", """{"path":"a.ts"}"""));
         tracker.Process(new AgentStreamEvent.ToolCallEnd("c1"));
         tracker.Process(new AgentStreamEvent.ToolCallOutput("c1", "secret\n"));
@@ -1012,7 +1012,7 @@ public sealed class FilesChangedBubbleTests
     {
         var tracker = new SessionTurnActivityTracker();
         tracker.BeginTurn();
-        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "file_read", 0));
+        tracker.Process(new AgentStreamEvent.ToolCallStart("c1", "read", 0));
         tracker.Process(new AgentStreamEvent.ToolCallArgs("c1", """{"path":"a.ts"}"""));
         tracker.Process(new AgentStreamEvent.ToolCallEnd("c1"));
         tracker.Process(new AgentStreamEvent.ToolCallStart("c2", "file_write", 1));
@@ -1024,7 +1024,7 @@ public sealed class FilesChangedBubbleTests
             string.Join(
                 Environment.NewLine,
                 "ToolCallId: c1",
-                "Tool `file_read` succeeded.",
+                "Tool `read` succeeded.",
                 "",
                 "Arguments: path = a.ts",
                 "Summary: Read a.ts",
@@ -1086,7 +1086,7 @@ public sealed class FilesChangedBubbleTests
     public void TurnActivitySummaryBuilder_includes_in_progress_read_with_placeholder()
     {
         var pending = ChatMessageViewModel.CreatePendingTool(
-            new AgentToolCall("c1", "file_read", ToolCallArguments.Empty));
+            new AgentToolCall("c1", "read", ToolCallArguments.Empty));
         pending.ToolCallStatus = ToolCallDisplayStatus.Preparing;
         pending.IsToolRunning = false;
 

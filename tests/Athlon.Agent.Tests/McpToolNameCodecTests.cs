@@ -40,7 +40,7 @@ public sealed class McpToolNameCodecTests
     [Fact]
     public void TryDecode_RejectsNonMcpNames()
     {
-        Assert.False(McpToolNameCodec.TryDecode("file_read", out _, out _));
+        Assert.False(McpToolNameCodec.TryDecode("read", out _, out _));
         Assert.False(McpToolNameCodec.TryDecode("mcp_", out _, out _));
         Assert.False(McpToolNameCodec.TryDecode("mcp_serverOnly", out _, out _));
     }

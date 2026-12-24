@@ -368,13 +368,13 @@ public sealed class SubAgentCardSession
 
     private bool NoteExplored(string? toolName, string args)
     {
-        if (toolName is not ("file_read" or "glob_files" or "file_list"))
+        if (toolName is not ("read" or "glob_files" or "file_list"))
         {
             return false;
         }
 
         var path = SubAgentCardText.Argument(args, "path")
-            ?? (toolName == "file_read" ? null : SubAgentCardText.Argument(args, "pattern"));
+            ?? (toolName == "read" ? null : SubAgentCardText.Argument(args, "pattern"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return false;
@@ -396,7 +396,7 @@ public sealed class SubAgentCardSession
         var command = SubAgentCardText.Argument(args, "command");
         return toolName switch
         {
-            "file_read" => (SubAgentActivityVerbs.Reading, TrimDetail(path)),
+            "read" => (SubAgentActivityVerbs.Reading, TrimDetail(path)),
             "grep_files" => (SubAgentActivityVerbs.Searching, TrimDetail(description ?? pattern)),
             "glob_files" or "file_list" => (SubAgentActivityVerbs.Exploring, TrimDetail(description ?? pattern ?? path)),
             "execute_command" => (SubAgentActivityVerbs.Running, TrimDetail(description ?? command)),

@@ -82,7 +82,7 @@ public sealed class PlanToolAvailabilityPolicyTests
     public void Classifier_TagsPlanDocumentFacet()
     {
         Assert.True(ToolFacetClassifier.Classify(new StubPlanDocument("publish_plan")).HasFlag(ToolFacet.PlanDocument));
-        Assert.False(ToolFacetClassifier.Classify(new StubNamed("file_read")).HasFlag(ToolFacet.PlanDocument));
+        Assert.False(ToolFacetClassifier.Classify(new StubNamed("read")).HasFlag(ToolFacet.PlanDocument));
     }
 
     private sealed class StubNamed(string name) : IAgentTool

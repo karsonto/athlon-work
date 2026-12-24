@@ -8,7 +8,7 @@ Run: python tools/demo-correction-detection.py
 def main():
     # 真实的工具失败结果格式 (ModelMessageBuilder.FormatToolResult)
     actual_failure = """ToolCallId: call_abc123
-Tool `file_read` failed.
+Tool `read` failed.
 
 Arguments: {"path": "nonexistent-file.txt"}
 Summary: File not found"""
@@ -48,7 +48,7 @@ Summary: File not found"""
         return "❌ 未检测到失败"
 
     print(f"  结果: {new_check(actual_failure)}")
-    print(f"  原因: 内容包含 \"Tool `file_read` failed.\"")
+    print(f"  原因: 内容包含 \"Tool `read` failed.\"")
     print()
 
     # ========== 边界测试 ==========
@@ -87,42 +87,42 @@ Summary: Operation timed out""", "✅ (包含 failed.)"),
     print("完整修正轨迹检测管线")
     print("=" * 72)
 
-    # 模拟一段对话: user → assistant(tool_call: file_read) → tool(failed) → user(correction) → assistant(tool_call: file_read) → tool(success)
+    # 模拟一段对话: user → assistant(tool_call: read) → tool(failed) → user(correction) → assistant(tool_call: read) → tool(success)
     assistant_with_call = {
         "role": "assistant",
-        "tool_calls": '[{"id":"call_1","function":{"name":"file_read","arguments":"{\\\"path\\\":\\\"nonexistent.txt\\\"}"}}]'
+        "tool_calls": '[{"id":"call_1","function":{"name":"read","arguments":"{\\\"path\\\":\\\"nonexistent.txt\\\"}"}}]'
     }
     failed_tool = actual_failure
     user_correction = "路径写错了，读 README.md 吧"
     assistant_retry = {
         "role": "assistant",
-        "tool_calls": '[{"id":"call_2","function":{"name":"file_read","arguments":"{\\\"path\\\":\\\"README.md\\\"}"}}]'
+        "tool_calls": '[{"id":"call_2","function":{"name":"read","arguments":"{\\\"path\\\":\\\"README.md\\\"}"}}]'
     }
     success_tool = """ToolCallId: call_2
-Tool `file_read` succeeded.
+Tool `read` succeeded.
 
 Arguments: {"path": "README.md"}
 Summary: Read 337 lines
 # Athlon Agent
 ..."""
 
-    print(f"  Assistant #1 发出 tool_call: file_read(\"nonexistent.txt\")")
+    print(f"  Assistant #1 发出 tool_call: read(\"nonexistent.txt\")")
     print(f"  Tool result:   {failed_tool.split(chr(10))[1]}")
     print(f"  IsFailedToolResult → ✅ 匹配!")
     print()
     print(f"  User #2:      \"{user_correction}\"")
     print(f"  → FindNextUserMessage: 找到修正指令 ✅")
     print()
-    print(f"  Assistant #3 发出 tool_call: file_read(\"README.md\")")
+    print(f"  Assistant #3 发出 tool_call: read(\"README.md\")")
     print(f"  Tool result:   {success_tool.split(chr(10))[1]}")
     print(f"  IsFailedToolResult → ✅ 不匹配(非失败)，视为成功")
     print()
-    print(f"  → FindSuccessfulRetry: 找到同名(file_read)成功调用 ✅")
+    print(f"  → FindSuccessfulRetry: 找到同名(read)成功调用 ✅")
     print()
     print(f"  🎉 生成 CorrectionTrajectory:")
-    print(f"     FailedToolCall:      file_read(\"nonexistent.txt\")")
+    print(f"     FailedToolCall:      read(\"nonexistent.txt\")")
     print(f"     CorrectionMessage:  \"路径写错了，读 README.md 吧\"")
-    print(f"     SuccessfulToolCall:  file_read(\"README.md\")")
+    print(f"     SuccessfulToolCall:  read(\"README.md\")")
     print()
     print(f"  → TrainingSampleStore 写入 sft-traces-*.jsonl ✅")
 
