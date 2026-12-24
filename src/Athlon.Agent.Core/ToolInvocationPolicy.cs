@@ -94,7 +94,7 @@ public static class ToolInvocationPolicyEnforcer
                     "$",
                     "explicit user approval",
                     "denied",
-                    $"Do not execute `{definition.Name}` unless the user later requests it again."));
+                    $"Do not execute `{definition.Name}` unless the user later requests it again. Do not retry with a different spelling or workaround; ask the user first."));
         }
 
         return ToolInvocationErrors.Failure(

@@ -292,7 +292,9 @@ internal sealed class RoomDockerExecuteCommandTool(
 
         if (CommandDenyListMatcher.IsDenied(command, settings.ToolPermissions.CommandDenyList))
         {
-            return ToolResult.Failure("Command denied", command);
+            return ToolResult.Failure(
+                "Command denied",
+                $"Command is blocked by the deny list: {command}. Do not retry with a different spelling or workaround; ask the user first.");
         }
 
         if (!ToolArguments.TryResolveWorkingDirectory(invocation, guard, out var hostCwd, out error))

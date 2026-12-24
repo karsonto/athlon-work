@@ -126,7 +126,7 @@ public sealed class ToolsPolicySection : IEnvironmentPromptSection
 
         builder.AppendLine("  4. When file_write, file_edit, or apply_patch are advertised, explain the intended write before calling them.");
 
-        builder.AppendLine("  5. Shell: when execute_command is advertised, follow its schema (action=run|await|kill, cmd.exe, UTF-8, block_until_ms, timeout); quote paths from tool results.");
+        builder.AppendLine("  5. Shell: when execute_command is advertised, follow its schema (action=run|await|kill, cmd.exe, UTF-8, block_until_ms, timeout); quote paths from tool results. PowerShell is disabled by group policy on this machine — use cmd.exe syntax only and never call `powershell -Command`; Windows has no head/grep, use findstr/type/more.");
 
         builder.AppendLine("- When execute_command is advertised and skills have <files-root>, run skill scripts via absolute paths (see Code Execution).");
 

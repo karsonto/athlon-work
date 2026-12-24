@@ -30,6 +30,8 @@ public sealed class ToolsPolicySectionTests
         Assert.Contains("follow its schema", text, StringComparison.Ordinal);
         Assert.Contains("block_until_ms", text, StringComparison.Ordinal);
         Assert.Contains("Native tools via function calling", text, StringComparison.Ordinal);
+        Assert.Contains("PowerShell is disabled by group policy", text, StringComparison.Ordinal);
+        Assert.Contains("findstr", text, StringComparison.Ordinal);
     }
 
     [Fact]

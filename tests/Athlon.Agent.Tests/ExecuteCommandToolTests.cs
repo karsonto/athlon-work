@@ -84,6 +84,7 @@ public sealed class ExecuteCommandToolTests
 
         Assert.False(result.Succeeded);
         Assert.Equal("Command denied", result.Summary);
+        Assert.Contains("ask the user first", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

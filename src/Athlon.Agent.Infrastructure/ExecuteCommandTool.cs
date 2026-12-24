@@ -92,7 +92,9 @@ public sealed class ExecuteCommandTool : IAgentTool, ILocalWorkspaceTool
 
         if (CommandDenyListMatcher.IsDenied(command, _settings.ToolPermissions.CommandDenyList))
         {
-            return ToolResult.Failure("Command denied", command);
+            return ToolResult.Failure(
+                "Command denied",
+                $"Command is blocked by the deny list: {command}. Do not retry with a different spelling or workaround; ask the user first.");
         }
 
         if (!ToolArguments.TryResolveWorkingDirectory(invocation, _guard, out var cwd, out error))

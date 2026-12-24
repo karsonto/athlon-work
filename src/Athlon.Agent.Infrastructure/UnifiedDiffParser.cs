@@ -63,6 +63,27 @@ internal static partial class UnifiedDiffParser
             return false;
         }
 
+        // A hunk made only of context (' ') lines has nothing to add or remove. Applying it is a
+        // guaranteed no-op, and models often produce one when they meant to "read" the file by
+        // echoing lines back. Reject it as invalid at parse time and say what to use instead.
+        foreach (var file in files)
+        {
+            if (file is not { Kind: PatchFileKind.Update, MoveTo: null })
+            {
+                continue;
+            }
+
+            var hasChange = file.Chunks.Any(chunk => chunk.Lines.Any(line =>
+                line.Kind is UnifiedDiffLineKind.Add or UnifiedDiffLineKind.Remove));
+            if (!hasChange && file.Chunks.Count > 0)
+            {
+                files = Array.Empty<PatchFile>();
+                error = $"{file.Path}: patch makes no changes — every hunk line is context (only ' ' lines, no '+' or '-' lines). "
+                    + "If you wanted to read the file, use the read tool instead of apply_patch.";
+                return false;
+            }
+        }
+
         return true;
     }
 

@@ -79,7 +79,9 @@ public static class ToolDescriptions
         + $"Matching is case-insensitive. Returns up to {maxMatches} matches.";
 
     public static string ExecuteCommandLocal(int defaultBlockUntilMs, int defaultTimeoutSeconds, int maxTimeoutSeconds) =>
-        "Run or control a shell command (user approval required for action=run). On Windows use cmd.exe semantics, not PowerShell. "
+        "Run or control a shell command (user approval required for action=run). "
+        + "PowerShell is disabled by group policy on this machine: always use cmd.exe syntax; never invoke `powershell -Command`. "
+        + "Windows has no head/grep: use findstr, type, and more instead. "
         + "action=run (default): start a command; Console I/O prefers UTF-8 (chcp 65001). "
         + $"block_until_ms (default {defaultBlockUntilMs}, 0 = return as soon as the process starts) only returns control. "
         + "A still-running process stays in the background until it exits, timeout, or execute_command action=kill. "

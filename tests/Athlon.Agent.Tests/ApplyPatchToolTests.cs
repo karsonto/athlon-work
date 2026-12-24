@@ -215,6 +215,67 @@ public sealed class ApplyPatchToolTests
     }
 
     [Fact]
+    public async Task InvokeAsync_RejectsContextOnlyPatch_AsInvalidAndPointsToReadTool()
+    {
+        var env = await CreateEnvironmentAsync();
+        await File.WriteAllTextAsync(Path.Combine(env.WorkspaceRoot, "sample.txt"), "alpha\nbeta\ngamma\n");
+        var patch = """
+            *** Begin Patch
+            *** Update File: sample.txt
+             alpha
+             beta
+            *** End Patch
+            """;
+
+        try
+        {
+            var result = await env.Tool.InvokeAsync(new ToolInvocation("apply_patch", new Dictionary<string, string>
+            {
+                ["patch"] = patch
+            }));
+
+            Assert.False(result.Succeeded);
+            Assert.Equal("Invalid patch", result.Summary);
+            Assert.Contains("no changes", result.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("read tool", result.Error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            env.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_RejectsContextOnlyUnifiedDiff_AsInvalid()
+    {
+        var env = await CreateEnvironmentAsync();
+        await File.WriteAllTextAsync(Path.Combine(env.WorkspaceRoot, "sample.txt"), "alpha\nbeta\n");
+        var patch = """
+            --- a/sample.txt
+            +++ b/sample.txt
+            @@ -1,2 +1,2 @@
+             alpha
+             beta
+            """;
+
+        try
+        {
+            var result = await env.Tool.InvokeAsync(new ToolInvocation("apply_patch", new Dictionary<string, string>
+            {
+                ["patch"] = patch
+            }));
+
+            Assert.False(result.Succeeded);
+            Assert.Equal("Invalid patch", result.Summary);
+            Assert.Contains("no changes", result.Error, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            env.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task InvokeAsync_ReturnsFailure_WhenPatchDoesNotChangeFile()
     {
         var env = await CreateEnvironmentAsync();
