@@ -51,6 +51,7 @@ public partial class ComputerUseMonitorWindow : Window
     private Point? _dragOrigin;
     private Point _dragStartOffset;
     private bool _dragged;
+    private int _livePaintPosted;
 
     public ComputerUseMonitorWindow(
         MainShellViewModel shell,
@@ -115,13 +116,22 @@ public partial class ComputerUseMonitorWindow : Window
         // Closing the monitor must not leave the agent parked at a gate the user can no longer see
         // or release. Resume before going away, or a paused run would hang until it was stopped.
         _pointerGate.SetSuspended(false);
+
+        // The × button only closes this window. Disarm Computer Use here so the workspace switch
+        // turns off with the preview; skip when the shell already turned the mode off, or this
+        // would toggle it back on.
+        if (_shell.IsComputerUseActive
+            && _shell.ToggleComputerUseCommand.CanExecute(null))
+        {
+            _shell.ToggleComputerUseCommand.Execute(null);
+        }
     }
 
     private void OnFrameUpdated(object? sender, EventArgs e)
     {
         if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
         {
-            Dispatcher.BeginInvoke(Refresh);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, Refresh);
         }
     }
 
@@ -204,13 +214,19 @@ public partial class ComputerUseMonitorWindow : Window
             return;
         }
 
-        // Render priority rather than Normal: the picture should beat layout work from the chat
-        // transcript to the frame, because a mirror that queues behind streamed text reads as lag.
-        Dispatcher.BeginInvoke(DispatcherPriority.Render, PaintLiveFrame);
+        // One pending paint is enough: the feed already keeps only the newest frame. Background
+        // sits below Input, so a live mirror cannot starve the close button or the rest of the shell.
+        if (Interlocked.Exchange(ref _livePaintPosted, 1) == 1)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, PaintLiveFrame);
     }
 
     private void PaintLiveFrame()
     {
+        Interlocked.Exchange(ref _livePaintPosted, 0);
         var consumed = _consumedLiveVersion;
         if (!_mirror.Feed.TryConsume(ref consumed, out var frame))
         {
@@ -249,6 +265,10 @@ public partial class ComputerUseMonitorWindow : Window
         }
 
         UpdateLiveBadge();
+        if (_mirror.Feed.Version > _consumedLiveVersion)
+        {
+            PostLiveFrame();
+        }
     }
 
     private void UpdateLiveBadge()

@@ -82,8 +82,10 @@ public sealed class ComputerUseMirror : IDisposable
     private readonly object _gate = new();
 
     private Thread? _worker;
+    private Thread? _stoppingWorker;
     private CancellationTokenSource? _lifetime;
     private bool _disposed;
+    private bool _restartAfterStop;
 
     /// <summary>Bumped on every target identity change; a session whose generation is stale exits.</summary>
     private int _generation;
@@ -145,43 +147,53 @@ public sealed class ComputerUseMirror : IDisposable
 
     /// <summary>
     /// Starts following the current target. Idempotent: the monitor calls this whenever it becomes
-    /// visible, and a second call while already running is a no-op.
+    /// visible, and a second call while already running is a no-op. If a previous stop is still
+    /// joining the capture thread, start again once that thread has exited.
     /// </summary>
     public void Start()
     {
         lock (_gate)
         {
-            if (_disposed || _worker is not null)
+            if (_disposed)
             {
                 return;
             }
 
-            _stopRequested = false;
-            _lifetime = new CancellationTokenSource();
-            var token = _lifetime.Token;
-            _worker = new Thread(() => WorkerLoop(token))
+            if (_stoppingWorker is not null)
             {
-                IsBackground = true,
-                // Below normal: a mirror must never compete with the capture the model waits on.
-                Priority = ThreadPriority.BelowNormal,
-                Name = "ComputerUseMirror"
-            };
-            _worker.Start();
+                _restartAfterStop = true;
+                return;
+            }
+
+            if (_worker is not null)
+            {
+                return;
+            }
+
+            StartWorkerLocked();
         }
     }
 
-    /// <summary>Stops following the target and drops the pending frame.</summary>
+    /// <summary>
+    /// Stops following the target and drops the pending frame.
+    /// Join runs off the UI thread so closing the monitor cannot freeze the shell.
+    /// </summary>
     public void Stop()
     {
         Thread? worker;
         CancellationTokenSource? lifetime;
         lock (_gate)
         {
+            _restartAfterStop = false;
             worker = _worker;
             lifetime = _lifetime;
             _worker = null;
             _lifetime = null;
             _stopRequested = true;
+            if (worker is not null)
+            {
+                _stoppingWorker = worker;
+            }
         }
 
         if (worker is null)
@@ -202,6 +214,33 @@ public sealed class ComputerUseMirror : IDisposable
 
         // Join rather than abandon the thread: a still-running session would keep a Graphics Capture
         // session (and its yellow capture border) alive over the target window after the monitor closed.
+        // Never Join on the WPF dispatcher: a stuck capture callback would otherwise freeze every click.
+        if (IsOnUiThread())
+        {
+            ThreadPool.QueueUserWorkItem(_ => FinishStop(worker, lifetime));
+            return;
+        }
+
+        FinishStop(worker, lifetime);
+    }
+
+    private void StartWorkerLocked()
+    {
+        _stopRequested = false;
+        _lifetime = new CancellationTokenSource();
+        var token = _lifetime.Token;
+        _worker = new Thread(() => WorkerLoop(token))
+        {
+            IsBackground = true,
+            // Below normal: a mirror must never compete with the capture the model waits on.
+            Priority = ThreadPriority.BelowNormal,
+            Name = "ComputerUseMirror"
+        };
+        _worker.Start();
+    }
+
+    private void FinishStop(Thread worker, CancellationTokenSource? lifetime)
+    {
         var joined = worker.Join(TimeSpan.FromSeconds(2));
         if (!joined)
         {
@@ -219,6 +258,28 @@ public sealed class ComputerUseMirror : IDisposable
         Feed.Reset();
         Interlocked.Exchange(ref _sessionHasFrame, 0);
         SetMode(ComputerUseMirrorMode.Idle);
+
+        var restart = false;
+        lock (_gate)
+        {
+            if (ReferenceEquals(_stoppingWorker, worker))
+            {
+                _stoppingWorker = null;
+            }
+
+            restart = _restartAfterStop && !_disposed && _worker is null && _stoppingWorker is null;
+            _restartAfterStop = false;
+            if (restart)
+            {
+                StartWorkerLocked();
+            }
+        }
+    }
+
+    private static bool IsOnUiThread()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        return dispatcher is not null && dispatcher.CheckAccess();
     }
 
     private void OnTargetChanged(object? sender, ComputerUseMirrorTarget target)

@@ -516,10 +516,55 @@ public partial class MainWindow : Window
                 return true;
             }
 
-            source = VisualTreeHelper.GetParent(source) ?? LogicalTreeHelper.GetParent(source);
+            source = GetParentObject(source);
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Popup and ContextMenu content lives outside the owner's visual tree, so a visual-only walk
+    /// never reaches the Popup. Fall back to logical parents so a click on Computer Use inside the
+    /// add-tab menu is not treated as an outside click that closes the menu before the command runs.
+    /// </summary>
+    private static DependencyObject? GetParentObject(DependencyObject source)
+    {
+        if (source is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            var visualParent = VisualTreeHelper.GetParent(source);
+            if (visualParent is not null)
+            {
+                return visualParent;
+            }
+        }
+
+        if (source is FrameworkElement element)
+        {
+            if (element.Parent is not null)
+            {
+                return element.Parent;
+            }
+
+            if (element.TemplatedParent is not null)
+            {
+                return element.TemplatedParent;
+            }
+        }
+
+        if (source is FrameworkContentElement content)
+        {
+            if (content.Parent is not null)
+            {
+                return content.Parent;
+            }
+
+            if (content.TemplatedParent is not null)
+            {
+                return content.TemplatedParent;
+            }
+        }
+
+        return LogicalTreeHelper.GetParent(source);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
