@@ -600,7 +600,26 @@ public partial class MainWindow : Window
             {
                 _captureGate.Unregister(closing);
                 _computerUseMonitor = null;
-                closing.Close();
+                try
+                {
+                    if (closing.IsLoaded)
+                    {
+                        closing.Close();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // The preview is already closing; a second Close() would crash the shell.
+                }
+            }
+
+            // The preview is topmost and can keep keyboard focus after it closes. Put the shell
+            // back in front so the chat composer can accept the next question.
+            if (IsVisible)
+            {
+                Activate();
+                UnifiedShellWebView.Focus();
+                _viewModel.ChatPage.RequestFocusComposer();
             }
 
             return;

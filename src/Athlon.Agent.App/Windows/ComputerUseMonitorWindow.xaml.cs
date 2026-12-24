@@ -117,13 +117,19 @@ public partial class ComputerUseMonitorWindow : Window
         // or release. Resume before going away, or a paused run would hang until it was stopped.
         _pointerGate.SetSuspended(false);
 
-        // The × button only closes this window. Disarm Computer Use here so the workspace switch
-        // turns off with the preview; skip when the shell already turned the mode off, or this
-        // would toggle it back on.
-        if (_shell.IsComputerUseActive
-            && _shell.ToggleComputerUseCommand.CanExecute(null))
+        // Disarm after this Closed handler returns. Toggling here would re-enter Close() on a
+        // window that is already shutting down and can crash the shell; it also left keyboard
+        // focus on the destroyed preview so the chat composer could not type.
+        if (_shell.IsComputerUseActive)
         {
-            _shell.ToggleComputerUseCommand.Execute(null);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_shell.IsComputerUseActive
+                    && _shell.ToggleComputerUseCommand.CanExecute(null))
+                {
+                    _shell.ToggleComputerUseCommand.Execute(null);
+                }
+            });
         }
     }
 
@@ -319,7 +325,19 @@ public partial class ComputerUseMonitorWindow : Window
         }
     }
 
-    private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Close();
+    private void CloseButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        // Disarm first so the shell closes this preview from a live window, then puts the caret
+        // back in the chat composer. Closing here and toggling from Closed re-entered Close().
+        if (_shell.IsComputerUseActive
+            && _shell.ToggleComputerUseCommand.CanExecute(null))
+        {
+            _shell.ToggleComputerUseCommand.Execute(null);
+            return;
+        }
+
+        Close();
+    }
 
     private void StopButton_OnClick(object sender, RoutedEventArgs e)
     {

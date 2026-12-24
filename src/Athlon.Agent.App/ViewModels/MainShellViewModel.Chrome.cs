@@ -184,12 +184,10 @@ public partial class MainShellViewModel
 
     partial void OnIsComputerUseActiveChanged(bool value)
     {
-        if (value)
-        {
-            // Arming means "the next thing I type is for the desktop", so put the caret where the
-            // user types instead of making them hunt for it.
-            ChatPage.RequestFocusComposer();
-        }
+        // Arming and disarming both return the caret to the chat composer: that is the only place
+        // a computer-use instruction is typed, and closing the preview must not leave the user
+        // unable to type the next question.
+        ChatPage.RequestFocusComposer();
     }
 
     [RelayCommand]
