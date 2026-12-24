@@ -27,6 +27,12 @@ public interface IReactShellHost
 
     void NudgeComposition();
 
+    /// <summary>
+    /// Moves Win32/WPF keyboard focus into the hosted WebView2. DOM focus alone is not enough
+    /// when the request came from a native WPF control.
+    /// </summary>
+    void FocusShell();
+
     /// <summary>WPF hit-test helper for native context menus anchored to React coordinates.</summary>
     Point PointToScreen(Point point);
 

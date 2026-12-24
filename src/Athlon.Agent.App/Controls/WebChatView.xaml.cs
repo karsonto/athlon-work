@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Athlon.Agent.App.Localization;
@@ -148,6 +149,40 @@ public partial class WebChatView : UserControl, IReactShellHost, IChatTimelineSu
         ChatWebView.UpdateLayout();
         ChatWebView.ClearValue(WidthProperty);
         ChatWebView.UpdateLayout();
+    }
+
+    /// <summary>
+    /// Moves Win32/WPF keyboard focus into the hosted WebView2.
+    ///
+    /// Focusing an element inside the page with JS only changes DOM focus. When the request came
+    /// from a native WPF surface (the workspace Computer Use switch), keyboard focus stayed on that
+    /// WPF control, so the chat composer looked ready but typed nothing. Re-assert once more at
+    /// Input priority because a closing Popup (the add-tab menu) hands focus back to its placement
+    /// target after the command has already run.
+    /// </summary>
+    public void FocusShell()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(FocusShell);
+            return;
+        }
+
+        FocusShellCore();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusShellCore);
+    }
+
+    private void FocusShellCore()
+    {
+        if (!IsVisible || ChatWebView is null)
+        {
+            return;
+        }
+
+        if (!ChatWebView.Focus())
+        {
+            _ = Keyboard.Focus(ChatWebView);
+        }
     }
 
     public Task PostRawJsonAsync(string json)

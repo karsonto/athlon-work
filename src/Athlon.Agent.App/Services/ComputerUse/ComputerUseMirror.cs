@@ -292,6 +292,29 @@ public sealed class ComputerUseMirror : IDisposable
 
     private void WorkerLoop(CancellationToken token)
     {
+        // Stop cancels the waits inside the loop, which surfaces as OperationCanceledException.
+        // Left uncaught on this background thread it became an AppDomain unhandled exception and
+        // crashed the whole shell shortly after the monitor closed.
+        try
+        {
+            WorkerLoopCore(token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown: Stop cancelled a wait inside the loop.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"[ComputerUseMirror] worker stopped: {ex.Message}");
+        }
+        finally
+        {
+            SetMode(ComputerUseMirrorMode.Idle);
+        }
+    }
+
+    private void WorkerLoopCore(CancellationToken token)
+    {
         while (!_stopRequested && !token.IsCancellationRequested)
         {
             var target = _targets.Current;

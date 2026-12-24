@@ -183,6 +183,7 @@
                 VerticalAlignment="Top"
                 Margin="0,20,20,0"
                 Background="Transparent"
+                IsHitTestVisible="False"
                 BorderThickness="0">
             <Border.Effect>
                 <DropShadowEffect Color="#000000"

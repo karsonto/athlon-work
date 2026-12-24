@@ -646,8 +646,14 @@ public sealed class ComposerBridgeHandler : IDisposable
 
     private void OnShellReady(object? sender, EventArgs e) => SchedulePushState();
 
-    private void OnFocusComposerRequested(object? sender, EventArgs e) =>
+    private void OnFocusComposerRequested(object? sender, EventArgs e)
+    {
+        // Give the WebView2 Win32 keyboard focus first: the request often originates from a native
+        // WPF control (the workspace Computer Use switch). Without this the page-side editor.focus()
+        // moves the caret inside the DOM while keystrokes keep going to the WPF button.
+        _view.FocusShell();
         _ = _view.PostHostEventAsync(WebBridgeMethods.HostEvents.ComposerFocus);
+    }
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

@@ -602,10 +602,7 @@ public partial class MainWindow : Window
                 _computerUseMonitor = null;
                 try
                 {
-                    if (closing.IsLoaded)
-                    {
-                        closing.Close();
-                    }
+                    closing.Close();
                 }
                 catch (InvalidOperationException)
                 {
@@ -664,6 +661,7 @@ public partial class MainWindow : Window
             Activate();
         }
 
+        UnifiedShellWebView.FocusShell();
         _viewModel.ChatPage.RequestFocusComposer();
     }
 
