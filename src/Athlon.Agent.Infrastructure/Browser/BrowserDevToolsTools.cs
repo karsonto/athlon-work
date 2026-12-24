@@ -8,9 +8,10 @@ public sealed class BrowserNetworkListTool(IBrowserAutomationHost host) : IAgent
     public ToolDefinition Definition { get; } = new(
         "browser_network_list",
         "List recent network requests captured from the Browser tab (newest last). "
-            + "Use browser_network_get with a requestId for full headers and bodies.",
+            + "Use browser_network_get with a requestId for full headers and bodies. "
+            + "Results cover the current document after the latest navigation or refresh.",
         ToolSchema.Object()
-            .Integer("limit", "Max entries to return (1-50, default 50).")
+            .Integer("limit", "Max entries to return (1-200, default 200).")
             .String("urlContains", "Optional URL substring filter.")
             .Build());
 
@@ -18,8 +19,8 @@ public sealed class BrowserNetworkListTool(IBrowserAutomationHost host) : IAgent
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
             var limit = invocation.Arguments.TryGetInt32("limit", out var parsed)
-                ? Math.Clamp(parsed, 1, 50)
-                : 50;
+                ? Math.Clamp(parsed, 1, 200)
+                : 200;
             var urlContains = invocation.Arguments.GetString("urlContains");
             var result = await host.ListNetworkEntriesAsync(limit, urlContains, ct).ConfigureAwait(false);
             var content = JsonElementFormatter.SerializeForDisplay(result, indented: true);
@@ -61,15 +62,15 @@ public sealed class BrowserConsoleReadTool(IBrowserAutomationHost host) : IAgent
         "browser_console_read",
         "Read recent console logs and uncaught JavaScript exceptions from the Browser tab.",
         ToolSchema.Object()
-            .Integer("limit", "Max entries to return (1-100, default 100).")
+            .Integer("limit", "Max entries to return (1-200, default 200).")
             .Build());
 
     public Task<ToolResult> InvokeAsync(ToolInvocation invocation, CancellationToken cancellationToken = default) =>
         BrowserToolHelper.InvokeHostAsync(async ct =>
         {
             var limit = invocation.Arguments.TryGetInt32("limit", out var parsed)
-                ? Math.Clamp(parsed, 1, 100)
-                : 100;
+                ? Math.Clamp(parsed, 1, 200)
+                : 200;
             var result = await host.ReadConsoleAsync(limit, ct).ConfigureAwait(false);
             var content = JsonElementFormatter.SerializeForDisplay(result, indented: true);
             return ToolResult.Success(
@@ -88,13 +89,13 @@ public sealed class BrowserDevToolsTool(IBrowserAutomationHost host) : IAgentToo
     public ToolDefinition Definition { get; } = new(
         "browser_devtools",
         "Read-only DevTools diagnostics for the open Browser tab. "
-        + "action=network_list: list recent network requests (optional limit 1-50, urlContains); "
+        + "action=network_list: list current-document network requests (optional limit 1-200, urlContains); "
         + "action=network_get: get full headers and bodies for one request (requires requestId); "
-        + "action=console_read: read recent console logs and uncaught exceptions (optional limit 1-100); "
+        + "action=console_read: read current-document console logs and uncaught exceptions (optional limit 1-200); "
         + "action=cookies: read cookies for the current page or optional url.",
         ToolSchema.Object()
             .String("action", "DevTools query action.", required: true, enumValues: ["network_list", "network_get", "console_read", "cookies"])
-            .Integer("limit", "Max entries to return (1-50 for network_list, 1-100 for console_read).", minimum: 1, maximum: 100)
+            .Integer("limit", "Max entries to return (1-200).", minimum: 1, maximum: 200)
             .String("urlContains", "Optional URL substring filter for action=network_list.")
             .String("requestId", "Request id from action=network_list (required for action=network_get).", minLength: 1)
             .String("url", "Optional URL filter for action=cookies.")

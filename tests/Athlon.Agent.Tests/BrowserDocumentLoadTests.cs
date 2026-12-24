@@ -13,6 +13,20 @@ public sealed class BrowserDocumentLoadTests
     }
 
     [Fact]
+    public void Choose_SameHttpsDocument_ReloadsIgnoringCache()
+    {
+        Assert.Equal(
+            BrowserDocumentLoad.FileLoad.HttpReloadIgnoringCache,
+            BrowserDocumentLoad.Choose("https://example.com/app", "https://example.com/app"));
+        Assert.Equal(
+            BrowserDocumentLoad.FileLoad.HttpReloadIgnoringCache,
+            BrowserDocumentLoad.Choose("https://example.com/app/", "https://example.com/app#top"));
+        Assert.True(BrowserDocumentLoad.IsSameHttpDocument(
+            "https://example.com/app?x=1",
+            "https://example.com/app?x=1#section"));
+    }
+
+    [Fact]
     public void Choose_NewFile_BypassesCache()
     {
         var current = FileUri("previous.html");

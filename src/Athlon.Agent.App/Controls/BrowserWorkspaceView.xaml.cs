@@ -17,6 +17,7 @@ public partial class BrowserWorkspaceView : UserControl
     private bool _ariaScriptInstalled;
     private BrowserWebViewRegistry? _registry;
     private BrowserDevToolsRegistry? _devToolsRegistry;
+    private BrowserRecordingRegistry? _recordingRegistry;
 
     public BrowserWorkspaceView()
     {
@@ -33,7 +34,7 @@ public partial class BrowserWorkspaceView : UserControl
         ApplyThemeBackground();
         _registry ??= TryResolveRegistry();
         await EnsureWebViewAsync().ConfigureAwait(true);
-        TryRegisterWebView();
+        await RegisterWebViewAsync().ConfigureAwait(true);
         TryNavigateInitial();
     }
 
@@ -45,6 +46,7 @@ public partial class BrowserWorkspaceView : UserControl
         {
             _registry?.Unregister(_tab.Id);
             _devToolsRegistry?.Detach(_tab.Id);
+            _ = StopRecordingAsync(_tab);
         }
     }
 
@@ -62,12 +64,18 @@ public partial class BrowserWorkspaceView : UserControl
         {
             _registry?.Unregister(_tab.Id);
             _devToolsRegistry?.Detach(_tab.Id);
+            _ = StopRecordingAsync(_tab);
         }
 
         DetachTab(_tab);
         _tab = e.NewValue as BrowserWorkspaceTabViewModel;
         AttachTab(_tab);
-        TryRegisterWebView();
+        _ = RegisterThenNavigateAsync();
+    }
+
+    private async Task RegisterThenNavigateAsync()
+    {
+        await RegisterWebViewAsync().ConfigureAwait(true);
         TryNavigateInitial();
     }
 
@@ -80,6 +88,7 @@ public partial class BrowserWorkspaceView : UserControl
 
         tab.NavigateRequested += OnNavigateRequested;
         tab.ChromeActionRequested += OnChromeActionRequested;
+        tab.RecordToggleRequested += OnRecordToggleRequested;
     }
 
     private void DetachTab(BrowserWorkspaceTabViewModel? tab)
@@ -91,6 +100,7 @@ public partial class BrowserWorkspaceView : UserControl
 
         tab.NavigateRequested -= OnNavigateRequested;
         tab.ChromeActionRequested -= OnChromeActionRequested;
+        tab.RecordToggleRequested -= OnRecordToggleRequested;
     }
 
     private async Task EnsureWebViewAsync()
@@ -105,21 +115,18 @@ public partial class BrowserWorkspaceView : UserControl
             await WebView2Initializer.EnsureBrowserCoreWebView2Async(BrowserWebView).ConfigureAwait(true);
             BrowserWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             BrowserWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            BrowserWebView.CoreWebView2.Settings.IsWebMessageEnabled = true;
             BrowserWebView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
-            BrowserWebView.CoreWebView2.NavigationStarting += (_, args) =>
-            {
-                if (_tab is not null)
-                {
-                    _tab.IsLoading = true;
-                    if (!string.IsNullOrWhiteSpace(args.Uri))
-                    {
-                        _tab.AddressText = args.Uri;
-                    }
-                }
-            };
-            BrowserWebView.CoreWebView2.NavigationCompleted += async (_, _) =>
+            BrowserWebView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+            BrowserWebView.CoreWebView2.NavigationCompleted += async (_, args) =>
             {
                 if (_tab is null || BrowserWebView.CoreWebView2 is null)
+                {
+                    return;
+                }
+
+                // A cancelled native refresh is replaced by a cache-bypassing reload.
+                if (!args.IsSuccess && args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
                 {
                     return;
                 }
@@ -147,11 +154,44 @@ public partial class BrowserWorkspaceView : UserControl
             await EnsureAriaHostScriptAsync().ConfigureAwait(true);
             _webViewReady = true;
             ApplyThemeBackground();
-            TryRegisterWebView();
+            await RegisterWebViewAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
         {
             App.StartupTrace($"Browser WebView2 init failed: {ex.Message}");
+        }
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        var webView = BrowserWebView.CoreWebView2;
+        if (webView is null)
+        {
+            return;
+        }
+
+        // F5, Ctrl+R, context-menu Reload, and location.reload() use the cached document.
+        // Replace them with the same hard reload the toolbar and model tools use.
+        if (args.NavigationKind == CoreWebView2NavigationKind.Reload
+            && !BrowserDocumentLoad.IsHardReload(webView))
+        {
+            args.Cancel = true;
+            if (_tab is not null)
+            {
+                _tab.IsLoading = true;
+            }
+
+            _ = ReloadAsync();
+            return;
+        }
+
+        if (_tab is not null)
+        {
+            _tab.IsLoading = true;
+            if (!string.IsNullOrWhiteSpace(args.Uri))
+            {
+                _tab.AddressText = args.Uri;
+            }
         }
     }
 
@@ -206,7 +246,7 @@ public partial class BrowserWorkspaceView : UserControl
         }
     }
 
-    private void TryRegisterWebView()
+    private async Task RegisterWebViewAsync()
     {
         if (_tab is null || !_webViewReady || BrowserWebView.CoreWebView2 is null)
         {
@@ -215,7 +255,7 @@ public partial class BrowserWorkspaceView : UserControl
 
         _registry ??= TryResolveRegistry();
         _registry?.Register(_tab.Id, BrowserWebView.CoreWebView2);
-        _ = AttachDevToolsAsync(_tab.Id, BrowserWebView.CoreWebView2);
+        await AttachDevToolsAsync(_tab.Id, BrowserWebView.CoreWebView2).ConfigureAwait(true);
     }
 
     private async Task AttachDevToolsAsync(Guid tabId, CoreWebView2 webView)
@@ -243,6 +283,40 @@ public partial class BrowserWorkspaceView : UserControl
             if (Application.Current is App app)
             {
                 return app.Services?.GetService<BrowserWebViewRegistry>();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+
+        return null;
+    }
+
+    private static BrowserRecordingRegistry? TryResolveRecordingRegistry()
+    {
+        try
+        {
+            if (Application.Current is App app)
+            {
+                return app.Services?.GetService<BrowserRecordingRegistry>();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+
+        return null;
+    }
+
+    private static string? TryResolveDisplayedSessionId()
+    {
+        try
+        {
+            if (Application.Current is App app)
+            {
+                return app.Services?.GetService<WorkspacePaneViewModel>()?.DisplayedSessionId;
             }
         }
         catch
@@ -337,6 +411,69 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnNavigateRequested(object? sender, string url) => NavigateTo(url);
 
+    private async void OnRecordToggleRequested(object? sender, EventArgs e)
+    {
+        if (_tab is null || BrowserWebView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _recordingRegistry ??= TryResolveRecordingRegistry();
+            if (_recordingRegistry is null)
+            {
+                return;
+            }
+
+            if (_recordingRegistry.IsRecording(_tab.Id))
+            {
+                await _recordingRegistry.StopAsync(_tab.Id).ConfigureAwait(true);
+                _tab.IsRecording = false;
+                return;
+            }
+
+            var sessionId = TryResolveDisplayedSessionId();
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                App.StartupTrace("Browser recording requires a displayed session.");
+                return;
+            }
+
+            await _recordingRegistry.StartAsync(_tab.Id, sessionId, BrowserWebView.CoreWebView2)
+                .ConfigureAwait(true);
+            _tab.IsRecording = true;
+        }
+        catch (Exception ex)
+        {
+            _tab.IsRecording = false;
+            App.StartupTrace($"Browser recording failed: {ex.Message}");
+        }
+    }
+
+    private async Task StopRecordingAsync(BrowserWorkspaceTabViewModel tab)
+    {
+        try
+        {
+            _recordingRegistry ??= TryResolveRecordingRegistry();
+            if (_recordingRegistry is null || !_recordingRegistry.IsRecording(tab.Id))
+            {
+                tab.IsRecording = false;
+                return;
+            }
+
+            await _recordingRegistry.StopAsync(tab.Id).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            App.StartupTrace($"Browser recording stop failed: {ex.Message}");
+        }
+        finally
+        {
+            tab.IsRecording = false;
+        }
+    }
+
     private void OnChromeActionRequested(object? sender, BrowserChromeAction action)
     {
         if (BrowserWebView.CoreWebView2 is null)
@@ -365,6 +502,11 @@ public partial class BrowserWorkspaceView : UserControl
             return;
         }
 
+        if (_tab is not null)
+        {
+            _tab.IsLoading = true;
+        }
+
         try
         {
             await BrowserDocumentLoad.ReloadAsync(BrowserWebView.CoreWebView2, CancellationToken.None)
@@ -372,6 +514,11 @@ public partial class BrowserWorkspaceView : UserControl
         }
         catch (Exception ex)
         {
+            if (_tab is not null)
+            {
+                _tab.IsLoading = false;
+            }
+
             App.StartupTrace($"Browser reload failed: {ex.Message}");
         }
     }
@@ -393,6 +540,11 @@ public partial class BrowserWorkspaceView : UserControl
             return;
         }
 
+        if (_tab is not null)
+        {
+            _tab.IsLoading = true;
+        }
+
         try
         {
             await BrowserDocumentLoad.NavigateAsync(BrowserWebView.CoreWebView2, url, CancellationToken.None)
@@ -400,6 +552,11 @@ public partial class BrowserWorkspaceView : UserControl
         }
         catch (Exception ex)
         {
+            if (_tab is not null)
+            {
+                _tab.IsLoading = false;
+            }
+
             App.StartupTrace($"Browser navigate failed: {ex.Message}");
         }
     }

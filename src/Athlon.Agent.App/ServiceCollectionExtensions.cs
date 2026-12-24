@@ -167,6 +167,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<Athlon.Agent.App.Services.Browser.BrowserWebViewRegistry>();
         services.AddSingleton<Athlon.Agent.App.Services.Browser.BrowserDevToolsRegistry>();
+        services.AddSingleton<Athlon.Agent.App.Services.Browser.BrowserRecordingRegistry>();
         services.AddSingleton<Athlon.Agent.Core.Browser.IBrowserWorkspaceState>(sp =>
             new Athlon.Agent.App.Services.Browser.BrowserWorkspaceState(
                 sp.GetRequiredService<Athlon.Agent.App.Services.Workspace.IWorkspacePaneResolver>(),
@@ -178,7 +179,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Athlon.Agent.App.Services.Browser.BrowserDevToolsRegistry>(),
                 sp.GetRequiredService<IAgentRunContextAccessor>(),
                 sp.GetRequiredService<IImageAttachmentStore>(),
-                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>()));
+                sp.GetRequiredService<Athlon.Agent.App.Services.ComputerUse.IImageAttachmentPruner>(),
+                sp.GetRequiredService<Athlon.Agent.Infrastructure.Browser.BrowserRecordingFileStore>()));
         services.AddSingleton<Athlon.Agent.Core.Terminal.ITerminalWorkspaceState>(sp =>
             new Athlon.Agent.App.Services.Terminal.TerminalWorkspaceState(
                 sp.GetRequiredService<Athlon.Agent.App.Services.Workspace.IWorkspacePaneResolver>(),

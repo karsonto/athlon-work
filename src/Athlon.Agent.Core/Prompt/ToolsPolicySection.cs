@@ -132,7 +132,7 @@ builder.AppendLine("Only cua and cua_get_api_reference may be called.");
 
         builder.AppendLine("- Interactive CLI agents in the workspace Terminal tab: when terminal_open, terminal_send_input, or terminal_read are advertised, see runtime context for terminal_* rules; use execute_command only for one-off non-interactive shell commands.");
 
-        builder.AppendLine("- Browser tab tools: when browser_navigate, browser_aria_query, or browser_devtools are advertised, see runtime context for ARIA find → act → verify rules and DevTools network/console/cookie tools.");
+        builder.AppendLine("- Browser tab tools: when browser_navigate, browser_aria_query, browser_devtools, or browser_recording are advertised, see runtime context for ARIA find → act → verify rules, DevTools network/console/cookie tools, and user-walkthrough recordings.");
 
         AppendMcpDecisionFlow(builder);
 

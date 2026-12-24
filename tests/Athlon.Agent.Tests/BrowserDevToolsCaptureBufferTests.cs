@@ -68,7 +68,7 @@ public sealed class BrowserDevToolsCaptureBufferTests
     {
         var buffer = new BrowserDevToolsCaptureBuffer();
 
-        for (var i = 0; i < 51; i++)
+        for (var i = 0; i < 201; i++)
         {
             buffer.IngestNetworkEvent(
                 "Network.requestWillBeSent",
@@ -80,10 +80,10 @@ public sealed class BrowserDevToolsCaptureBufferTests
                 """);
         }
 
-        var result = buffer.ListNetworkEntries(100, null);
-        Assert.Equal(50, result.TotalBuffered);
+        var result = buffer.ListNetworkEntries(250, null);
+        Assert.Equal(200, result.TotalBuffered);
         Assert.DoesNotContain(result.Entries, e => e.RequestId == "req-0");
-        Assert.Contains(result.Entries, e => e.RequestId == "req-50");
+        Assert.Contains(result.Entries, e => e.RequestId == "req-200");
     }
 
     [Fact]
@@ -150,6 +150,15 @@ public sealed class BrowserDevToolsCaptureBufferTests
     {
         var buffer = new BrowserDevToolsCaptureBuffer();
         buffer.IngestNetworkEvent(
+            "Network.requestWillBeSent",
+            """
+            {
+              "requestId": "bad-1",
+              "type": "Document",
+              "request": { "url": "https://example.com/missing", "method": "GET" }
+            }
+            """);
+        buffer.IngestNetworkEvent(
             "Network.loadingFailed",
             """
             {
@@ -162,5 +171,36 @@ public sealed class BrowserDevToolsCaptureBufferTests
         var entry = buffer.ListNetworkEntries(10, null).Entries.Single();
         Assert.Equal("bad-1", entry.RequestId);
         Assert.Equal("net::ERR_CONNECTION_REFUSED", entry.LoadingError);
+    }
+
+    [Fact]
+    public void Clear_DropsPreviousDocumentNetworkAndConsole()
+    {
+        var buffer = new BrowserDevToolsCaptureBuffer();
+        buffer.IngestNetworkEvent(
+            "Network.requestWillBeSent",
+            """
+            { "requestId": "old", "request": { "url": "https://example.com/old", "method": "GET" } }
+            """);
+        buffer.IngestConsoleEvent(
+            "Runtime.consoleAPICalled",
+            """
+            { "type": "log", "args": [ { "type": "string", "value": "stale" } ] }
+            """);
+
+        buffer.Clear();
+
+        Assert.Equal(0, buffer.ListNetworkEntries(10, null).TotalBuffered);
+        Assert.Equal(0, buffer.ReadConsoleEntries(10).TotalBuffered);
+
+        buffer.IngestNetworkEvent(
+            "Network.responseReceived",
+            """
+            {
+              "requestId": "old",
+              "response": { "url": "https://example.com/old", "status": 200, "mimeType": "text/html" }
+            }
+            """);
+        Assert.Equal(0, buffer.ListNetworkEntries(10, null).TotalBuffered);
     }
 }

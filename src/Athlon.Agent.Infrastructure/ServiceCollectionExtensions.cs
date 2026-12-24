@@ -332,6 +332,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserAriaInteractTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserWaitForAriaTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserDevToolsTool>();
+        services.AddSingleton<Athlon.Agent.Infrastructure.Browser.BrowserRecordingFileStore>();
+        services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Browser.BrowserRecordingTool>();
         services.AddSingleton<IRuntimeContextContributor, Athlon.Agent.Infrastructure.Browser.BrowserToolsPromptContributor>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalOpenTool>();
         services.AddSingleton<IAgentTool, Athlon.Agent.Infrastructure.Terminal.TerminalSendInputTool>();

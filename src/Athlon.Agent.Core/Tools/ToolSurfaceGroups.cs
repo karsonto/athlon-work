@@ -35,7 +35,8 @@ public static class ToolSurfaceGroups
         ToolNames.BrowserAriaQuery,
         ToolNames.BrowserAriaInteract,
         ToolNames.BrowserWaitForAria,
-        ToolNames.BrowserDevTools
+        ToolNames.BrowserDevTools,
+        ToolNames.BrowserRecording
     ];
 
     public static readonly IReadOnlyList<string> TerminalTools =

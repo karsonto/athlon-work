@@ -20,6 +20,7 @@ public static class ToolNames
     public const string BrowserAriaInteract = "browser_aria_interact";
     public const string BrowserWaitForAria = "browser_wait_for_aria";
     public const string BrowserDevTools = "browser_devtools";
+    public const string BrowserRecording = "browser_recording";
 
     public const string TerminalOpen = "terminal_open";
     public const string TerminalSendInput = "terminal_send_input";

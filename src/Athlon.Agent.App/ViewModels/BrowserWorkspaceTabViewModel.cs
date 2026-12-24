@@ -27,11 +27,27 @@ public sealed partial class BrowserWorkspaceTabViewModel : WorkspaceTabViewModel
     [ObservableProperty]
     private bool isLoading;
 
+    [ObservableProperty]
+    private bool isRecording;
+
+    public string RecordButtonContent => IsRecording ? "■" : "●";
+
+    public string RecordButtonToolTip => IsRecording ? "停止录制" : "开始录制";
+
+    partial void OnIsRecordingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RecordButtonContent));
+        OnPropertyChanged(nameof(RecordButtonToolTip));
+    }
+
     /// <summary>Raised when the view should navigate the WebView2 control.</summary>
     public event EventHandler<string>? NavigateRequested;
 
     /// <summary>Raised when the view should invoke browser chrome actions.</summary>
     public event EventHandler<BrowserChromeAction>? ChromeActionRequested;
+
+    /// <summary>Raised when the view should start or stop a user-walkthrough recording.</summary>
+    public event EventHandler? RecordToggleRequested;
 
     [RelayCommand]
     private void Navigate()
@@ -55,6 +71,9 @@ public sealed partial class BrowserWorkspaceTabViewModel : WorkspaceTabViewModel
 
     [RelayCommand]
     private void Reload() => ChromeActionRequested?.Invoke(this, BrowserChromeAction.Reload);
+
+    [RelayCommand]
+    private void ToggleRecord() => RecordToggleRequested?.Invoke(this, EventArgs.Empty);
 
     public void NotifyNavigationState(bool canBack, bool canForward, string? sourceUrl)
     {

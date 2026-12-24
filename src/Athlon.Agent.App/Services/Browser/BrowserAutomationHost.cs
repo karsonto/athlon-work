@@ -7,6 +7,7 @@ using Athlon.Agent.App.Services.ComputerUse;
 using Athlon.Agent.App.ViewModels;
 using Athlon.Agent.Core.Browser;
 using Athlon.Agent.Infrastructure;
+using Athlon.Agent.Infrastructure.Browser;
 using Microsoft.Web.WebView2.Core;
 
 namespace Athlon.Agent.App.Services.Browser;
@@ -16,12 +17,16 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
     internal const string AriaHostEmbeddedResourceName =
         "Athlon.Agent.App.Assets.Browser.athlon-aria-host.js";
 
+    internal const string RecordHostEmbeddedResourceName =
+        "Athlon.Agent.App.Assets.Browser.athlon-record-host.js";
+
     private readonly WorkspacePaneViewModel _pane;
     private readonly BrowserWebViewRegistry _registry;
     private readonly BrowserDevToolsRegistry _devToolsRegistry;
     private readonly IAgentRunContextAccessor _runContext;
     private readonly IImageAttachmentStore _images;
     private readonly IImageAttachmentPruner _pruner;
+    private readonly BrowserRecordingFileStore _recordings;
 
     public BrowserAutomationHost(
         WorkspacePaneViewModel pane,
@@ -29,7 +34,8 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         BrowserDevToolsRegistry devToolsRegistry,
         IAgentRunContextAccessor runContext,
         IImageAttachmentStore images,
-        IImageAttachmentPruner pruner)
+        IImageAttachmentPruner pruner,
+        BrowserRecordingFileStore recordings)
     {
         _pane = pane;
         _registry = registry;
@@ -37,6 +43,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         _runContext = runContext;
         _images = images;
         _pruner = pruner;
+        _recordings = recordings;
     }
 
     public Task EnsureBrowserTabAsync(CancellationToken cancellationToken = default) =>
@@ -56,37 +63,56 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
             var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
-            switch (action)
+            tab.IsLoading = true;
+            try
             {
-                case BrowserNavigateAction.Back:
-                    if (webView.CanGoBack)
-                    {
-                        webView.GoBack();
-                    }
-                    break;
-                case BrowserNavigateAction.Forward:
-                    if (webView.CanGoForward)
-                    {
-                        webView.GoForward();
-                    }
-                    break;
-                case BrowserNavigateAction.Reload:
-                    await BrowserDocumentLoad.ReloadAsync(webView, cancellationToken).ConfigureAwait(true);
-                    break;
-                default:
+                switch (action)
                 {
-                    var normalized = BrowserWorkspaceTabViewModel.NormalizeUrl(url);
-                    if (string.IsNullOrWhiteSpace(normalized))
+                    case BrowserNavigateAction.Back:
+                        if (webView.CanGoBack)
+                        {
+                            webView.GoBack();
+                            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
+                        }
+                        else
+                        {
+                            tab.IsLoading = false;
+                        }
+                        break;
+                    case BrowserNavigateAction.Forward:
+                        if (webView.CanGoForward)
+                        {
+                            webView.GoForward();
+                            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
+                        }
+                        else
+                        {
+                            tab.IsLoading = false;
+                        }
+                        break;
+                    case BrowserNavigateAction.Reload:
+                        await BrowserDocumentLoad.ReloadAsync(webView, cancellationToken).ConfigureAwait(true);
+                        break;
+                    default:
                     {
-                        throw new InvalidOperationException("A valid http(s) or file:// URL is required.");
-                    }
+                        var normalized = BrowserWorkspaceTabViewModel.NormalizeUrl(url);
+                        if (string.IsNullOrWhiteSpace(normalized))
+                        {
+                            throw new InvalidOperationException("A valid http(s) or file:// URL is required.");
+                        }
 
-                    tab.AddressText = normalized;
-                    tab.CurrentUrl = normalized;
-                    await BrowserDocumentLoad.NavigateAsync(webView, normalized, cancellationToken)
-                        .ConfigureAwait(true);
-                    break;
+                        tab.AddressText = normalized;
+                        tab.CurrentUrl = normalized;
+                        await BrowserDocumentLoad.NavigateAsync(webView, normalized, cancellationToken)
+                            .ConfigureAwait(true);
+                        break;
+                    }
                 }
+            }
+            catch
+            {
+                tab.IsLoading = false;
+                throw;
             }
         }, cancellationToken);
 
@@ -96,6 +122,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
             var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             return new BrowserPageInfo(
                 webView.Source ?? tab.CurrentUrl ?? string.Empty,
                 webView.DocumentTitle ?? tab.Title ?? string.Empty);
@@ -146,7 +173,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
             // A file navigation can still be committing. Reading before NavigationCompleted
             // walks the previous document while the control is about to paint the new one.
-            await WaitForLoadingToFinishAsync(tab, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             await EnsureAriaHostInjectedAsync(webView).ConfigureAwait(true);
 
             var argsLiteral = string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson.Trim();
@@ -181,6 +208,9 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         UiDispatcherHelper.RunAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var tab = EnsureBrowserTabCore();
+            var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             var session = await ResolveDevToolsSessionAsync(cancellationToken).ConfigureAwait(true);
             return session.ListNetworkEntries(limit, urlContains);
         }, cancellationToken);
@@ -196,6 +226,9 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
                 throw new ArgumentException("requestId is required.", nameof(requestId));
             }
 
+            var tab = EnsureBrowserTabCore();
+            var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             var session = await ResolveDevToolsSessionAsync(cancellationToken).ConfigureAwait(true);
             return await session.GetNetworkEntryAsync(requestId.Trim(), cancellationToken).ConfigureAwait(true);
         }, cancellationToken);
@@ -206,6 +239,9 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         UiDispatcherHelper.RunAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var tab = EnsureBrowserTabCore();
+            var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             var session = await ResolveDevToolsSessionAsync(cancellationToken).ConfigureAwait(true);
             return session.ReadConsoleEntries(limit);
         }, cancellationToken);
@@ -218,6 +254,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             cancellationToken.ThrowIfCancellationRequested();
             var tab = EnsureBrowserTabCore();
             var webView = await WaitForWebViewAsync(tab.Id, cancellationToken).ConfigureAwait(true);
+            await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
             var target = ResolveCookieUrl(url, tab, webView);
             var cookies = await webView.CookieManager.GetCookiesAsync(target).ConfigureAwait(true);
             var entries = new List<BrowserCookieEntry>(cookies.Count);
@@ -241,6 +278,45 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             }
 
             return (IReadOnlyList<BrowserCookieEntry>)entries;
+        }, cancellationToken);
+
+    public Task<IReadOnlyList<BrowserRecordingSummary>> ListRecordingsAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return _recordings.List(ResolveRunSessionId());
+        }, cancellationToken);
+
+    public Task<BrowserRecordingReadResult> ReadRecordingAsync(
+        string recordingId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(recordingId))
+            {
+                throw new ArgumentException("recordingId is required.", nameof(recordingId));
+            }
+
+            return _recordings.Read(ResolveRunSessionId(), recordingId.Trim(), offset, limit);
+        }, cancellationToken);
+
+    public Task<BrowserRecordingNetworkDetail> GetRecordingNetworkAsync(
+        string recordingId,
+        string requestId,
+        CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(recordingId) || string.IsNullOrWhiteSpace(requestId))
+            {
+                throw new ArgumentException("recordingId and requestId are required.");
+            }
+
+            return _recordings.GetNetwork(ResolveRunSessionId(), recordingId.Trim(), requestId.Trim());
         }, cancellationToken);
 
     private static string ResolveCookieUrl(string? url, BrowserWorkspaceTabViewModel tab, CoreWebView2 webView)
@@ -389,7 +465,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
             await Dispatcher.Yield(DispatcherPriority.Loaded);
         }
 
-        await WaitForLoadingToFinishAsync(tab, cancellationToken).ConfigureAwait(true);
+        await WaitForCurrentDocumentAsync(tab, webView, cancellationToken).ConfigureAwait(true);
 
         try
         {
@@ -625,6 +701,44 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         }
     }
 
+    /// <summary>
+    /// Tools must not read the previous document: wait until navigation commits and the
+    /// current page reports that it is no longer loading.
+    /// </summary>
+    private static async Task WaitForCurrentDocumentAsync(
+        BrowserWorkspaceTabViewModel tab,
+        CoreWebView2 webView,
+        CancellationToken cancellationToken)
+    {
+        await WaitForLoadingToFinishAsync(tab, cancellationToken).ConfigureAwait(true);
+
+        try
+        {
+            await EvaluateScriptAwaitingPromiseAsync(
+                    webView,
+                    """
+                    (async function () {
+                      if (document.readyState === 'loading') {
+                        await new Promise(function (resolve) {
+                          document.addEventListener('DOMContentLoaded', resolve, { once: true });
+                        });
+                      }
+                      return document.readyState;
+                    })()
+                    """,
+                    cancellationToken)
+                .ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // The document may still be usable; loading wait already ran.
+        }
+    }
+
     private static async Task WaitForLoadingToFinishAsync(
         BrowserWorkspaceTabViewModel tab,
         CancellationToken cancellationToken)
@@ -634,6 +748,11 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         {
             cancellationToken.ThrowIfCancellationRequested();
             await Task.Delay(50, cancellationToken).ConfigureAwait(true);
+        }
+
+        if (tab.IsLoading)
+        {
+            throw new TimeoutException("Timed out waiting for the Browser page to finish loading.");
         }
     }
 
@@ -728,11 +847,17 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         }
     }
 
-    internal static string? TryLoadAriaHostScript()
+    internal static string? TryLoadAriaHostScript() =>
+        TryLoadBrowserScript("athlon-aria-host.js", AriaHostEmbeddedResourceName);
+
+    internal static string? TryLoadRecordHostScript() =>
+        TryLoadBrowserScript("athlon-record-host.js", RecordHostEmbeddedResourceName);
+
+    private static string? TryLoadBrowserScript(string fileName, string embeddedName)
     {
         try
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Browser", "athlon-aria-host.js");
+            var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Browser", fileName);
             if (File.Exists(path))
             {
                 return File.ReadAllText(path);
@@ -746,7 +871,7 @@ public sealed class BrowserAutomationHost : IBrowserAutomationHost
         try
         {
             var assembly = typeof(BrowserAutomationHost).Assembly;
-            using var stream = assembly.GetManifestResourceStream(AriaHostEmbeddedResourceName);
+            using var stream = assembly.GetManifestResourceStream(embeddedName);
             if (stream is null)
             {
                 return null;

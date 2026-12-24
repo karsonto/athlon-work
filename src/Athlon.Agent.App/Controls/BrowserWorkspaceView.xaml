@@ -40,9 +40,16 @@
                             Content="↻"
                             Width="28"
                             Height="28"
-                            Margin="0,0,8,0"
+                            Margin="0,0,4,0"
                             Style="{StaticResource IconButtonStyle}"
                             ToolTip="{loc:Localize Key=Workspace_BrowserReload}" />
+                    <Button Command="{Binding ToggleRecordCommand}"
+                            Content="{Binding RecordButtonContent}"
+                            Width="28"
+                            Height="28"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource IconButtonStyle}"
+                            ToolTip="{Binding RecordButtonToolTip}" />
                 </StackPanel>
                 <TextBox Grid.Column="1"
                          Text="{Binding AddressText, UpdateSourceTrigger=PropertyChanged}"

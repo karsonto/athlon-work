@@ -64,4 +64,18 @@ public interface IBrowserAutomationHost
     Task<IReadOnlyList<BrowserCookieEntry>> GetCookiesAsync(
         string? url,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BrowserRecordingSummary>> ListRecordingsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<BrowserRecordingReadResult> ReadRecordingAsync(
+        string recordingId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<BrowserRecordingNetworkDetail> GetRecordingNetworkAsync(
+        string recordingId,
+        string requestId,
+        CancellationToken cancellationToken = default);
 }

@@ -34,8 +34,19 @@ public sealed class BrowserDevToolsSession : IDisposable
         Subscribe("Network.loadingFailed", json => _buffer.IngestNetworkEvent("Network.loadingFailed", json));
         Subscribe("Runtime.consoleAPICalled", json => _buffer.IngestConsoleEvent("Runtime.consoleAPICalled", json));
         Subscribe("Runtime.exceptionThrown", json => _buffer.IngestConsoleEvent("Runtime.exceptionThrown", json));
+        _webView.NavigationStarting += OnNavigationStarting;
 
         _enabled = true;
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        // A cancelled native refresh is about to be replaced; keep the buffer until the
+        // cache-bypassing reload actually starts.
+        if (!e.Cancel)
+        {
+            _buffer.Clear();
+        }
     }
 
     public BrowserNetworkListResult ListNetworkEntries(int limit, string? urlContains) =>
@@ -114,6 +125,7 @@ public sealed class BrowserDevToolsSession : IDisposable
         }
 
         _subscriptions.Clear();
+        _webView.NavigationStarting -= OnNavigationStarting;
 
         if (_enabled)
         {

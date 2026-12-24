@@ -321,6 +321,7 @@ Runtime data lives under `%USERPROFILE%\.athlon-agent\`:
 | `todo_write` | Task plan management |
 | `browser_navigate` / `browser_aria_query` / `browser_aria_interact` / … | Explore and drive the built-in Browser tab (WebView2) |
 | `browser_devtools` | Inspect captured network traffic, console output, and cookies from the Browser tab |
+| `browser_recording` | Read a user walkthrough recording: actions plus every captured network request |
 | `computer_observe` / `computer_interact` | Desktop automation (Computer Use, when active) |
 | `terminal_open` / `terminal_send_input` / `terminal_read` | Interactive workspace Terminal (ConPTY) |
 | MCP tools | Dynamic tool discovery via configured MCP servers |

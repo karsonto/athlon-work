@@ -7,13 +7,23 @@ namespace Athlon.Agent.App.Services.Browser;
 /// <summary>In-memory ring buffers for CDP network and console events (testable without WebView2).</summary>
 public sealed class BrowserDevToolsCaptureBuffer
 {
-    public const int DefaultMaxNetworkEntries = 50;
-    public const int DefaultMaxConsoleEntries = 100;
+    public const int DefaultMaxNetworkEntries = 200;
+    public const int DefaultMaxConsoleEntries = 200;
 
     private readonly object _gate = new();
     private readonly List<string> _networkOrder = [];
     private readonly Dictionary<string, NetworkEntryState> _networkEntries = new(StringComparer.Ordinal);
     private readonly List<BrowserConsoleEntry> _consoleEntries = [];
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _networkOrder.Clear();
+            _networkEntries.Clear();
+            _consoleEntries.Clear();
+        }
+    }
 
     public void IngestNetworkEvent(string eventName, string json)
     {
@@ -168,12 +178,12 @@ public sealed class BrowserDevToolsCaptureBuffer
             return;
         }
 
-        if (!_networkEntries.ContainsKey(requestId))
+        // Late responses from the previous document must not recreate entries after a refresh.
+        if (!_networkEntries.TryGetValue(requestId, out var entry))
         {
-            AddNetworkEntry(requestId);
+            return;
         }
 
-        var entry = _networkEntries[requestId];
         entry.ResourceType = GetString(root, "type") ?? entry.ResourceType;
 
         if (root.TryGetProperty("response", out var response))
@@ -210,12 +220,11 @@ public sealed class BrowserDevToolsCaptureBuffer
             return;
         }
 
-        if (!_networkEntries.ContainsKey(requestId))
+        if (!_networkEntries.TryGetValue(requestId, out var entry))
         {
-            AddNetworkEntry(requestId);
+            return;
         }
 
-        var entry = _networkEntries[requestId];
         entry.LoadingError = GetString(root, "errorText") ?? entry.LoadingError;
         entry.ResourceType = GetString(root, "type") ?? entry.ResourceType;
     }

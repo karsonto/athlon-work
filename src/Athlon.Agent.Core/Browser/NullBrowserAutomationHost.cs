@@ -48,4 +48,21 @@ public sealed class NullBrowserAutomationHost : IBrowserAutomationHost
         string? url,
         CancellationToken cancellationToken = default) =>
         Task.FromException<IReadOnlyList<BrowserCookieEntry>>(new InvalidOperationException("Browser automation host is not available."));
+
+    public Task<IReadOnlyList<BrowserRecordingSummary>> ListRecordingsAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<IReadOnlyList<BrowserRecordingSummary>>(new InvalidOperationException("Browser automation host is not available."));
+
+    public Task<BrowserRecordingReadResult> ReadRecordingAsync(
+        string recordingId,
+        int offset,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<BrowserRecordingReadResult>(new InvalidOperationException("Browser automation host is not available."));
+
+    public Task<BrowserRecordingNetworkDetail> GetRecordingNetworkAsync(
+        string recordingId,
+        string requestId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<BrowserRecordingNetworkDetail>(new InvalidOperationException("Browser automation host is not available."));
 }

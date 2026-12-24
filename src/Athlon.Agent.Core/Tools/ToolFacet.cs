@@ -10,7 +10,7 @@ public enum ToolFacet
     RemoteWorkspace = 1 << 2,
     Browser = 1 << 3,
     Terminal = 1 << 4,
-    /// <summary><c>browser_navigate</c> — may open a tab; does not require an open tab.</summary>
+    /// <summary><c>browser_navigate</c> / <c>browser_recording</c> — does not require an open tab.</summary>
     BrowserBootstrap = 1 << 5,
     /// <summary><c>terminal_open</c> — may open a tab; does not require an open tab.</summary>
     TerminalBootstrap = 1 << 6,
