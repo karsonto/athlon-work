@@ -174,13 +174,33 @@ public partial class MainShellViewModel
     private bool IsSessionLoadCurrent(int loadGeneration) =>
         loadGeneration == Volatile.Read(ref _sessionLoadGeneration);
 
+    /// <summary>
+    /// Cache hits finish well under 200 ms; showing "Loading conversation" on those
+    /// switches is the flash Alma avoids by painting the cached thread immediately.
+    /// </summary>
+    private async Task AnnounceLoadingIfSlowAsync(int loadGeneration)
+    {
+        await Task.Delay(200).ConfigureAwait(true);
+        if (IsSessionLoadCurrent(loadGeneration) && IsLoadingSession)
+        {
+            SetComposerStatus(_loc["Shell_LoadingConversation"]);
+        }
+    }
+
     private async Task LoadSessionInternalAsync(string sessionId, bool announceLoad = true)
     {
         var loadGeneration = Interlocked.Increment(ref _sessionLoadGeneration);
         IsLoadingSession = true;
-        SetComposerStatus(_loc["Shell_LoadingConversation"]);
+        _ = AnnounceLoadingIfSlowAsync(loadGeneration);
         try
         {
+            var paintedResident = await TryPaintResidentSessionAsync(sessionId, loadGeneration)
+                .ConfigureAwait(true);
+            if (!IsSessionLoadCurrent(loadGeneration))
+            {
+                return;
+            }
+
             SessionNavigationSnapshot? snapshot;
             using (SessionSwitchProfiler.Measure(SessionSwitchPhases.SnapshotLoad))
             {
@@ -203,6 +223,11 @@ public partial class MainShellViewModel
                 return;
             }
 
+            if (paintedResident)
+            {
+                SessionSwitchProfiler.SetHitKind(SessionSwitchHitKind.Snapshot);
+            }
+
             // Preserve live Chat/Teams UI when this session is still running in the background.
             var preserveActiveTurn = IsSessionRunning(sessionId);
             // A session with a running turn already holds live in-memory state. Keep it instead of
@@ -220,10 +245,14 @@ public partial class MainShellViewModel
                 _runtime.Attach(snapshot.Session, sessionComplete: !snapshot.SessionIsPartial);
             }
 
-            SwitchDisplayedSession(attachedSession);
+            if (!paintedResident)
+            {
+                SwitchDisplayedSession(attachedSession);
+                ApplyLoadedSessionChrome();
+            }
+
             _olderDisplayCursor = snapshot.OlderDisplayCursor;
             _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
-            ApplyLoadedSessionChrome();
 
             if (!IsSessionLoadCurrent(loadGeneration))
             {
@@ -240,15 +269,23 @@ public partial class MainShellViewModel
                 firstPaintDone.Task);
             try
             {
-                // First paint: the display page is enough to render the timeline. When the session
-                // is still a metadata-only shell this shows history immediately instead of blocking
-                // on the full session.json deserialization.
-                await _activeUi.HydrateDisplayAsync(
-                    _session,
-                    displayMessages,
-                    synthesizeInterruptedToolResults: false,
-                    activitySourceMessages: snapshot.ActivitySource,
-                    preserveActiveTurn: preserveActiveTurn).ConfigureAwait(true);
+                var skipHydrate = SessionSwitchResidentPaint.CanSkipHydrate(
+                    paintedResident,
+                    preserveActiveTurn,
+                    _activeUi.DisplayMessagesSnapshot,
+                    displayMessages);
+                if (!skipHydrate)
+                {
+                    // First paint: the display page is enough to render the timeline. When the session
+                    // is still a metadata-only shell this shows history immediately instead of blocking
+                    // on the full session.json deserialization.
+                    await _activeUi.HydrateDisplayAsync(
+                        _session,
+                        displayMessages,
+                        synthesizeInterruptedToolResults: false,
+                        activitySourceMessages: snapshot.ActivitySource,
+                        preserveActiveTurn: preserveActiveTurn).ConfigureAwait(true);
+                }
 
                 _runtime.MarkHydrated(sessionId, _olderDisplayCursor);
 
@@ -275,7 +312,11 @@ public partial class MainShellViewModel
                 // First paint is on screen: hide the loading overlay now instead of waiting for the
                 // full payload. This is the point of the two-phase load — the timeline is visible
                 // while session.json finishes loading in the background.
-                SessionSwitchProfiler.RecordElapsed(SessionSwitchPhases.FirstPaint);
+                if (!paintedResident)
+                {
+                    SessionSwitchProfiler.RecordElapsed(SessionSwitchPhases.FirstPaint);
+                }
+
                 IsLoadingSession = false;
                 NotifyCommandStatesChanged();
 
@@ -328,194 +369,6 @@ public partial class MainShellViewModel
     }
 
     /// <summary>
-    /// Completes a two-phase session load: awaits the full session payload and adopts it once the
-    /// user can actually interact with the conversation. Awaiters (<see cref="EnsureDisplayedSessionReadyAsync"/>)
-    /// are gated on this task, so a turn can never start from the metadata-only shell.
-    /// </summary>
-    private async Task LoadFullSessionAndAdoptAsync(
-        string sessionId,
-        int loadGeneration,
-        IReadOnlyList<ChatMessage> displayMessages,
-        bool preserveActiveTurn,
-        Task firstPaintDone)
-    {
-        AgentSession? full;
-        try
-        {
-            // Reported separately from the adopt below so the log shows which half of the
-            // post-first-paint tail actually cost the time: deserialization or UI adoption.
-            using (SessionSwitchProfiler.Measure(SessionSwitchPhases.FullSessionLoad))
-            {
-                full = await _sessionNavigation.LoadFullSessionAsync(sessionId).ConfigureAwait(true);
-            }
-        }
-        catch (Exception ex)
-        {
-            App.StartupTrace($"Full session load failed for {sessionId}: {ex.Message}");
-            if (IsSessionLoadCurrent(loadGeneration))
-            {
-                ShowShellToast(_loc["Shell_LoadConversationFailed"], ShellToastKind.Error);
-            }
-
-            return;
-        }
-
-        // The full payload is ready, but do not adopt it until the display page has been painted:
-        // adopting earlier would make the ready-task complete while the timeline is still empty.
-        await firstPaintDone.ConfigureAwait(true);
-
-        // Paired with the Begin/Lower raised when first paint completed. This is where the adopt
-        // continuation actually resumes, so the gap is the delay the UI thread imposed on it.
-        SessionSwitchHotspotProfiler.Continue(AdoptMarker, _logger);
-
-        if (full is null)
-        {
-            if (IsSessionLoadCurrent(loadGeneration))
-            {
-                ShowShellToast(_loc["Shell_LoadConversationFailed"], ShellToastKind.Error);
-            }
-
-            return;
-        }
-
-        if (!IsSessionLoadCurrent(loadGeneration))
-        {
-            return;
-        }
-
-        // While the session loaded, a running turn may have produced newer in-memory messages.
-        // Prefer that live session over the (possibly older) on-disk snapshot so the delayed load
-        // never rolls the conversation back.
-        var adopted = full;
-        if (preserveActiveTurn
-            && _runtime.TryGetEntry(sessionId, out var live)
-            && live.Session is not null
-            && live.Session.UpdatedAt > full.UpdatedAt)
-        {
-            adopted = live.Session;
-        }
-
-        // We hold the full payload now: flip the entry back to SessionComplete so the flush path
-        // may persist again (the guard in ReplaceDisplayAsync/FlushSessionCore depends on it), and
-        // refresh the navigation cache so switching back skips the reload. The whole tail is one
-        // `adopt` phase so the log can split "session.json loaded" (fullSessionLoad) from
-        // "payload published to the UI" (adopt) instead of hiding both inside `total`.
-        using (SessionSwitchProfiler.Measure(SessionSwitchPhases.Adopt))
-        {
-            // Re-check immediately before mutating: ClearContext / NewSession bump the generation
-            // while this task may already be past the earlier gate with a stale full payload.
-            if (!IsSessionLoadCurrent(loadGeneration))
-            {
-                return;
-            }
-
-            _runtime.Attach(adopted, sessionComplete: true);
-            if (!IsSessionLoadCurrent(loadGeneration))
-            {
-                return;
-            }
-
-            adopted = await _sessionSurface.SyncModelCacheAsync(adopted).ConfigureAwait(true);
-            _session = adopted;
-            _sessionNavigation.UpdateCachedSession(adopted);
-
-            // conversation.jsonl is a display cache. Always rematerialize from the human track when
-            // the event log has content so OlderCursor / multi-page history stay event-backed
-            // (event first-paint alone leaves OlderCursor null and never rewrites jsonl).
-            var humanTrack = await _sessionSurface.LoadHumanTrackAsync(adopted).ConfigureAwait(true);
-            if (humanTrack.Count > 0)
-            {
-                await AdoptRebuiltDisplayAsync(sessionId, adopted, loadGeneration, preserveActiveTurn)
-                    .ConfigureAwait(true);
-            }
-            else if (displayMessages.Count > 0)
-            {
-                // Cleared event log: wipe a stale jsonl first-paint so Clear cannot resurrect.
-                await AdoptRebuiltDisplayAsync(sessionId, adopted, loadGeneration, preserveActiveTurn)
-                    .ConfigureAwait(true);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Rebuilds and paints the timeline for a session that had no display rows on disk. Kept out of
-    /// the adopt scope's body so the scope reads as "publish the loaded payload" and this
-    /// generation-guarded rebuild stays in one place.
-    /// </summary>
-    private async Task AdoptRebuiltDisplayAsync(
-        string sessionId,
-        AgentSession adopted,
-        int loadGeneration,
-        bool preserveActiveTurn)
-    {
-        if (!IsSessionLoadCurrent(loadGeneration))
-        {
-            return;
-        }
-
-        // Prefer the human track so switching onto a compacted session still shows pre-replace
-        // dialogue when events.jsonl exists.
-        var humanTrack = await _sessionSurface.LoadHumanTrackAsync(adopted).ConfigureAwait(true);
-        await _runtime.ReplaceDisplayAsync(adopted, humanTrack).ConfigureAwait(true);
-        if (!IsSessionLoadCurrent(loadGeneration))
-        {
-            return;
-        }
-
-        _sessionNavigation.InvalidateDisplayPage(sessionId);
-        // Reload through the same snapshot path as first paint so the tail page, older cursor and
-        // turn-start activity backfill stay on one source (human track when events.jsonl exists).
-        var rebuilt = await _sessionNavigation.LoadSnapshotAsync(sessionId).ConfigureAwait(true);
-        if (!IsSessionLoadCurrent(loadGeneration))
-        {
-            return;
-        }
-
-        var rebuiltMessages = rebuilt is { DisplayMessages.Count: > 0 }
-            ? rebuilt.DisplayMessages
-            : humanTrack.TakeLast(ConversationDisplayLimits.PageSize).ToArray();
-        var rebuiltActivity = rebuilt is { ActivitySource.Count: > 0 }
-            ? rebuilt.ActivitySource
-            : rebuiltMessages;
-        _olderDisplayCursor = rebuilt?.OlderDisplayCursor;
-        _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
-
-        // First paint already rendered this exact page: replaying it a second time would clear and
-        // rebuild the whole timeline for identical pixels, which is both the largest remaining cost
-        // of a switch and the reason the content blinks and loses its scroll position. Compare the
-        // visible page only — the activity source is allowed to be longer when the page starts
-        // mid-turn, and requiring it to equal the page forced a second replay that dropped the
-        // turn's user row.
-        if (!preserveActiveTurn
-            && SessionDisplayEquivalence.AreEquivalent(_activeUi.DisplayMessagesSnapshot, rebuiltMessages))
-        {
-            ChatRenderTrace.Record(
-                "adoptSkipped",
-                $"session={sessionId} msgs={rebuiltMessages.Count} older={_olderDisplayCursor is not null}");
-            if (_savedChatView is not null)
-            {
-                await _savedChatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null)
-                    .ConfigureAwait(true);
-            }
-
-            return;
-        }
-
-        await _activeUi.HydrateDisplayAsync(
-            adopted,
-            rebuiltMessages,
-            synthesizeInterruptedToolResults: false,
-            activitySourceMessages: rebuiltActivity,
-            preserveActiveTurn: preserveActiveTurn).ConfigureAwait(true);
-
-        if (_savedChatView is not null)
-        {
-            await _savedChatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null)
-                .ConfigureAwait(true);
-        }
-    }
-
-    /// <summary>
     /// Resolves once the displayed session's full payload has been adopted (or immediately when
     /// there is nothing to wait for). Turn-start paths await this so a metadata-only shell can
     /// never be used as the model context. Never throws: a failed background load already raised a
@@ -539,6 +392,55 @@ public partial class MainShellViewModel
         }
     }
 
+    /// <summary>
+    /// Alma-style revisit: bind the cached session and swap the resident timeline in before
+    /// the display page is re-read from disk.
+    /// </summary>
+    private async Task<bool> TryPaintResidentSessionAsync(string sessionId, int loadGeneration)
+    {
+        var hasCachedSession = _sessionNavigation.TryGetCachedSession(sessionId, out var cachedSession);
+        var hasResidentUi = _uiCache.TryGet(sessionId, out var residentUi) && residentUi is not null;
+        if (!SessionSwitchResidentPaint.CanPaintFirst(
+                _appSettings.Ui.FastSessionSwitch,
+                hasCachedSession,
+                hasResidentUi)
+            || _savedChatView is null)
+        {
+            return false;
+        }
+
+        var attachedSession = cachedSession;
+        if (IsSessionRunning(sessionId)
+            && _runtime.TryGetEntry(sessionId, out var runningEntry)
+            && runningEntry.Session is not null)
+        {
+            attachedSession = runningEntry.Session;
+        }
+        else
+        {
+            _runtime.Attach(cachedSession, sessionComplete: true);
+        }
+
+        SwitchDisplayedSession(attachedSession);
+        _olderDisplayCursor = _activeUi.OlderDisplayCursor;
+        _activeUi.UpdateSurfaceCursor(_olderDisplayCursor);
+        ApplyLoadedSessionChrome();
+
+        var restored = await _savedChatView.TryRestoreCachedSessionAsync(sessionId).ConfigureAwait(true);
+        if (!IsSessionLoadCurrent(loadGeneration) || !restored)
+        {
+            return false;
+        }
+
+        await _savedChatView.SetOlderMessagesAvailableAsync(_olderDisplayCursor is not null)
+            .ConfigureAwait(true);
+        SessionSwitchProfiler.SetHitKind(SessionSwitchHitKind.Snapshot);
+        SessionSwitchProfiler.RecordElapsed(SessionSwitchPhases.FirstPaint);
+        IsLoadingSession = false;
+        NotifyCommandStatesChanged();
+        return true;
+    }
+
     private void ApplyLoadedSessionChrome()
     {
         CurrentSessionTitle = _session.Title;
@@ -552,9 +454,8 @@ public partial class MainShellViewModel
         else
         {
             ChatPage.ComposerText = string.Empty;
+            ChatPage.ClearPendingComposerAttachments();
         }
-        PendingImageAttachments.Clear();
-        PendingDocumentAttachments.Clear();
     }
 
     private void ConfigureWorkspaceWatcher() =>

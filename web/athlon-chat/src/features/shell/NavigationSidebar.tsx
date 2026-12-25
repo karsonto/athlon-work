@@ -14,7 +14,9 @@ import {
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Pin,
   Plus,
+  Search,
   Send,
   Settings,
   Square,
@@ -27,6 +29,7 @@ import { openCaptureWindow } from "../capture/CaptureWindowModal";
 import { openRecordWindow } from "../record/RecordWindowEngine";
 import { ActivitySparkIcon } from "../timeline/icons/ActivitySparkIcon";
 import { sidebarStore, type SidebarStateSnapshot } from "./sidebarStore";
+import { filterSidebarGroups } from "./sidebarSessionFilter";
 import { ipcClient } from "../../protocol/ipc";
 
 export function NavigationSidebar() {
@@ -40,7 +43,9 @@ export function NavigationSidebar() {
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [sessionDraft, setSessionDraft] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [sessionQuery, setSessionQuery] = useState("");
   const moreWrapRef = useRef<HTMLDivElement>(null);
+  const visibleGroups = filterSidebarGroups(state.groups, sessionQuery);
 
   useEffect(() => {
     void ipcClient
@@ -150,6 +155,16 @@ export function NavigationSidebar() {
           <LayoutGrid size={14} />
           <span>{state.labels.skillHub}</span>
         </button>
+        <label className="nav-session-search-wrap">
+          <Search size={13} />
+          <input
+            className="nav-session-search"
+            value={sessionQuery}
+            placeholder="Search conversations"
+            aria-label="Search conversations"
+            onChange={(e) => setSessionQuery(e.target.value)}
+          />
+        </label>
       </div>
 
       <div className="nav-sidebar-scroll">
@@ -157,7 +172,7 @@ export function NavigationSidebar() {
           <div className="nav-empty-text">{state.labels.noAgentRecords}</div>
         ) : (
           <div className="nav-groups">
-            {state.groups.map((group) => (
+            {visibleGroups.map((group) => (
               <div key={group.key} className="nav-group">
                 <div className="nav-group-header">
                   <button
@@ -217,7 +232,7 @@ export function NavigationSidebar() {
                         key={item.id}
                         className={`nav-session-row${item.isActive ? " is-active" : ""}${
                           item.isRunning ? " is-running" : ""
-                        }`}
+                        }${item.isPinned ? " is-pinned" : ""}`}
                       >
                         {editingSessionId === item.id ? (
                           <input
@@ -261,6 +276,15 @@ export function NavigationSidebar() {
                           </span>
                         ) : null}
                         <div className="nav-session-actions">
+                          <button
+                            type="button"
+                            className="nav-session-pin"
+                            title={item.isPinned ? "Unpin" : "Pin"}
+                            aria-label={`${item.isPinned ? "Unpin" : "Pin"} ${item.title}`}
+                            onClick={() => call("sidebar.togglePin", { sessionId: item.id })}
+                          >
+                            <Pin size={11} />
+                          </button>
                           {item.isRunning ? (
                             <button
                               type="button"

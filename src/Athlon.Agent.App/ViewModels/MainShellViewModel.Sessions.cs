@@ -573,6 +573,38 @@ public partial class MainShellViewModel
     private void OnDeleteChatRequested(object? sender, string messageId) =>
         _ = DeleteChatFromMessageAsync(messageId);
 
+    /// <summary>
+    /// Live user bubbles keep the id minted by <c>AddUserMessage</c>; delete / fork / rewrite
+    /// must address the durable transcript id for the same turn.
+    /// </summary>
+    private string ResolveDisplayedTimelineMessageId(
+        string? messageId,
+        IReadOnlyList<ChatMessage> humanTrack)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return messageId ?? string.Empty;
+        }
+
+        var displayed = new List<DisplayedTimelineMessage>(_activeUi.Messages.Count);
+        foreach (var message in _activeUi.Messages)
+        {
+            if (message.IsHiddenPlaceholder || string.IsNullOrWhiteSpace(message.MessageId))
+            {
+                continue;
+            }
+
+            var role = message.IsUser
+                ? MessageRole.User
+                : message.IsTool
+                    ? MessageRole.Tool
+                    : MessageRole.Assistant;
+            displayed.Add(new DisplayedTimelineMessage(message.MessageId, role, message.Content ?? string.Empty));
+        }
+
+        return SessionDisplayedUserIdResolver.Resolve(messageId, displayed, humanTrack);
+    }
+
     private void OnExpandCompactionRequested(object? sender, string messageId) =>
         _ = ExpandCompactionAsync(messageId);
 
@@ -681,6 +713,7 @@ public partial class MainShellViewModel
             await EnsureDisplayedSessionReadyAsync().ConfigureAwait(true);
             // Delete targets the human track (shadowed pre-compact turns are still visible there).
             var humanBefore = await _sessionSurface.LoadHumanTrackAsync(_session).ConfigureAwait(true);
+            messageId = ResolveDisplayedTimelineMessageId(messageId, humanBefore);
             if (SessionMessageDelete.TryRemoveUserTurn(humanBefore, messageId) is null
                 && SessionMessageDelete.TryRemoveUserTurn(_session.Messages, messageId) is null)
             {
@@ -741,6 +774,7 @@ public partial class MainShellViewModel
             var source = _session;
             // Fork from the human track so pre-compact turns remain forkable after replace.
             var humanTrack = await _sessionSurface.LoadHumanTrackAsync(source).ConfigureAwait(true);
+            messageId = ResolveDisplayedTimelineMessageId(messageId, humanTrack);
             var slice = SessionFork.TrySlice(humanTrack, messageId)
                 ?? SessionFork.TrySlice(source.Messages, messageId);
             if (slice is null)

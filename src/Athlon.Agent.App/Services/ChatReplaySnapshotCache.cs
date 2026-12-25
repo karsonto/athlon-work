@@ -23,7 +23,7 @@ public sealed class ChatReplaySnapshotCache
     /// Independent of <see cref="SessionUiCache"/>. Opened session controllers stay resident;
     /// this cache only keeps a small LRU of serialized replay shards.
     /// </summary>
-    public const int DefaultCapacity = 4;
+    public const int DefaultCapacity = 12;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);

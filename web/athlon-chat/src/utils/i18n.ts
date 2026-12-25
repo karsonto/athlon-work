@@ -31,13 +31,12 @@ export function formatThoughtWithDuration(durationMs?: number | null): string {
   return t("thoughtWithDuration", "Thought for {0}").replace("{0}", secondsLabel);
 }
 
-/** Formats host `startedAt` (`yyyy-MM-dd HH:mm:ss`) like Alma: `11:53 PM`. */
-export function formatMessageTime(startedAt?: string | null): string {
-  if (!startedAt) return "";
+function parseHostDate(startedAt?: string | null): Date | null {
+  if (!startedAt) return null;
   const match = startedAt.match(
     /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/
   );
-  if (!match) return startedAt;
+  if (!match) return null;
   const date = new Date(
     Number(match[1]),
     Number(match[2]) - 1,
@@ -46,7 +45,36 @@ export function formatMessageTime(startedAt?: string | null): string {
     Number(match[5]),
     Number(match[6] || 0)
   );
-  if (Number.isNaN(date.getTime())) return startedAt;
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function calendarDayKey(startedAt?: string | null): string {
+  if (!startedAt) return "";
+  const match = startedAt.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : "";
+}
+
+/** Day chip above a turn, matching Alma's quiet date divider. */
+export function formatDayLabel(startedAt?: string | null): string {
+  const date = parseHostDate(startedAt);
+  if (!date) return "";
+  const today = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOf(today) - startOf(date)) / 86_400_000);
+  if (diffDays === 0) return t("today", "Today");
+  if (diffDays === 1) return t("yesterday", "Yesterday");
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+  });
+}
+
+/** Formats host `startedAt` (`yyyy-MM-dd HH:mm:ss`) like Alma: `11:53 PM`. */
+export function formatMessageTime(startedAt?: string | null): string {
+  if (!startedAt) return "";
+  const date = parseHostDate(startedAt);
+  if (!date) return startedAt;
   return date.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",

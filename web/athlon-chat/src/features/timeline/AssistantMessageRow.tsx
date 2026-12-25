@@ -1,7 +1,9 @@
-import { memo, useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Square, Volume2 } from "lucide-react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Check, Copy, Download, RotateCcw, Square, Volume2 } from "lucide-react";
 import { type AssistantEntry, type TtsPlaybackState } from "../../protocol/types";
 import { postToHost } from "../../protocol/bridge";
+import { ipcClient } from "../../protocol/ipc";
+import { composerStore } from "../composer/composerStore";
 import { formatResponseDuration, t, toSpeakableText } from "../../utils/i18n";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -20,6 +22,11 @@ export const AssistantMessageRow = memo(function AssistantMessageRow({
 }) {
   const [copied, setCopied] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const isBusy = useSyncExternalStore(
+    composerStore.subscribe,
+    () => composerStore.getSnapshot().isBusy,
+    () => composerStore.getSnapshot().isBusy
+  );
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -108,6 +115,19 @@ export const AssistantMessageRow = memo(function AssistantMessageRow({
                   )}
                 </button>
               ) : null}
+              <button
+                type="button"
+                className="message-action-btn"
+                title={t("regenerate", "Regenerate")}
+                disabled={isBusy}
+                onClick={() =>
+                  void ipcClient
+                    .invoke("composer.regenerate", { messageId: entry.messageId }, 120_000)
+                    .catch(() => {})
+                }
+              >
+                <RotateCcw size={13} strokeWidth={1.75} />
+              </button>
               <div className="message-download" ref={menuRef}>
                 <button
                   type="button"

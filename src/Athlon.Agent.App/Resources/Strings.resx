@@ -211,6 +211,33 @@
   <data name="Chat_DeleteBusy" xml:space="preserve">
     <value>请先停止当前回合再删除</value>
   </data>
+  <data name="Chat_Edit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="Chat_Regenerate" xml:space="preserve">
+    <value>重新生成</value>
+  </data>
+  <data name="Chat_Quote" xml:space="preserve">
+    <value>引用</value>
+  </data>
+  <data name="Chat_JumpToLatest" xml:space="preserve">
+    <value>回到底部</value>
+  </data>
+  <data name="Chat_FindInChat" xml:space="preserve">
+    <value>在对话中查找</value>
+  </data>
+  <data name="Chat_ExpandComposer" xml:space="preserve">
+    <value>展开输入框</value>
+  </data>
+  <data name="Chat_CollapseComposer" xml:space="preserve">
+    <value>收起输入框</value>
+  </data>
+  <data name="Chat_RewriteBusy" xml:space="preserve">
+    <value>请先停止当前回合再编辑或重新生成</value>
+  </data>
+  <data name="Chat_RewriteFailed" xml:space="preserve">
+    <value>无法编辑或重新生成这条消息</value>
+  </data>
   <data name="Chat_ExpandCompactionDone" xml:space="preserve">
     <value>已展开压缩前消息（{0}）</value>
   </data>

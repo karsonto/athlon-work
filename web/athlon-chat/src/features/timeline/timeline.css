@@ -17,9 +17,17 @@
  * `auto` in contain-intrinsic-size makes the browser remember each row's real height once it has
  * been rendered, so scrolling up does not keep re-estimating.
  */
-#messages > .message-row:not(:nth-last-child(-n + 8)) {
+#messages > .message-row:not(:nth-last-child(-n + 8)),
+#messages > .chat-day-group:not(:nth-last-child(-n + 8)) .message-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
+}
+
+.chat-day-group {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 18px;
 }
 
 .message-row.user {
@@ -40,7 +48,7 @@
 .message-row.user .message-stack {
   align-self: flex-end;
   align-items: flex-end;
-  max-width: 78%;
+  max-width: 80%;
 }
 .message-row.assistant-row .message-stack {
   align-items: flex-start;
@@ -53,17 +61,30 @@
 }
 
 .message-row.user .bubble {
-  background: var(--user-bubble, #232329);
-  color: var(--user-bubble-text, #f4f4f5);
-  border-radius: 18px 6px 18px 18px;
-  padding: 11px 15px;
+  background: var(--user-bubble, #232327);
+  color: var(--user-bubble-text, #ededf1);
+  border-radius: 24px 4px 24px 24px;
+  padding: 12px 16px;
+  overflow: hidden;
 }
 
 .user-text {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 14px;
-  line-height: 1.72;
+  line-height: 1.55;
+}
+
+.chat-day-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 4px 0 2px;
+  color: var(--c-muted, #71717a);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
 }
 
 .message-row.user.is-clarification .message-stack {

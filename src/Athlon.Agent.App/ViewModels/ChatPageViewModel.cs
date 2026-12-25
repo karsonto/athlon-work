@@ -25,6 +25,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
     private readonly ILocalizationService _loc;
     private readonly IPlanPhaseAccessor _planPhaseAccessor;
     private readonly IUserQuestionState _userQuestions;
+    private readonly ComposerUiStateStore _uiState;
     private string? _speechDraftBase;
     private bool _disposed;
 
@@ -59,7 +60,8 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         ISpeechToTextService speechToText,
         ILocalizationService localization,
         IPlanPhaseAccessor planPhaseAccessor,
-        IUserQuestionState userQuestions)
+        IUserQuestionState userQuestions,
+        ComposerUiStateStore uiState)
     {
         _composer = composer;
         _sessionTurns = sessionTurns;
@@ -70,6 +72,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         _loc = localization;
         _planPhaseAccessor = planPhaseAccessor;
         _userQuestions = userQuestions;
+        _uiState = uiState;
 
         _speechToText.AvailabilityChanged += OnSpeechAvailabilityChanged;
         _speechToText.PartialText += OnSpeechPartialText;
@@ -139,14 +142,31 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         }
 
         _composerDrafts[sessionId] = ComposerText ?? string.Empty;
+        PersistComposerUi(sessionId);
     }
 
-    /// <summary>Restores a session's draft text (empty when it was never visited).</summary>
+    /// <summary>Restores a session's draft text and pending attachments.</summary>
     public void RestoreComposerDraft(string? sessionId)
     {
-        ComposerText = sessionId is not null && _composerDrafts.TryGetValue(sessionId, out var draft)
-            ? draft
-            : string.Empty;
+        if (sessionId is null)
+        {
+            ComposerText = string.Empty;
+            ClearPendingComposerAttachments();
+            return;
+        }
+
+        if (_composerDrafts.TryGetValue(sessionId, out var draft))
+        {
+            ComposerText = draft;
+        }
+        else
+        {
+            var stored = _uiState.Get(sessionId);
+            ComposerText = stored.Text ?? string.Empty;
+            _composerDrafts[sessionId] = ComposerText;
+        }
+
+        RestorePendingComposerUi(sessionId);
     }
 
     /// <summary>Drops a session's draft (deleted conversation).</summary>
@@ -155,6 +175,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(sessionId))
         {
             _composerDrafts.Remove(sessionId);
+            _uiState.Forget(sessionId);
         }
     }
 
@@ -319,6 +340,7 @@ public sealed partial class ChatPageViewModel : ObservableObject, IDisposable
         PendingImageAttachments.Clear();
         PendingDocumentAttachments.Clear();
         OnPendingDocumentsChanged();
+        SaveComposerDraft(displayedSessionId);
 
         if (_sessionTurns.IsRunning(displayedSessionId))
         {

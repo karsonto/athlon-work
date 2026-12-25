@@ -5,6 +5,7 @@ export interface SidebarSessionItem {
   statusText: string;
   isActive: boolean;
   isRunning: boolean;
+  isPinned?: boolean;
 }
 
 export interface SidebarRecordGroup {

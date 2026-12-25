@@ -20,6 +20,19 @@ public sealed class SessionSnapshotProtocolTests
     }
 
     [Fact]
+    public void Switch_session_command_allows_paint_first_without_revision()
+    {
+        var json = ChatEventSerializer.SerializeSwitchSessionCommand("sess-42", revision: null, 9);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+
+        Assert.Equal("switchSession", root.GetProperty("command").GetString());
+        Assert.Equal("sess-42", root.GetProperty("sessionId").GetString());
+        Assert.False(root.TryGetProperty("revision", out _));
+        Assert.Equal(9, root.GetProperty("renderGeneration").GetInt32());
+    }
+
+    [Fact]
     public void Invalidate_session_command_carries_session_id()
     {
         var json = ChatEventSerializer.SerializeInvalidateSessionCommand("sess-42");

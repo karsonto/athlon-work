@@ -45,6 +45,7 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
     Services.Chat.IKnowledgeBridgeHost,
     Services.Chat.ITeamsBridgeHost,
     Services.Chat.ISkillHubBridgeHost,
+    Services.Chat.IChatTurnRewriteHost,
     Services.ICodeBlockNoticeHost
 {
     private readonly IFileStorageService _storage;
@@ -1123,7 +1124,12 @@ public partial class MainShellViewModel : ObservableObject, IDisposable, ISessio
             IsBusy = IsBusy,
             IsCompacting = IsCompacting,
             MessageCount = Messages.Count,
-            CompactAsync = cancellationToken => _compactionService.CompactAsync(_session, cancellationToken),
+            CompactAsync = async cancellationToken =>
+            {
+                _ = cancellationToken;
+                await CompactDisplayedContextAsync().ConfigureAwait(true);
+                return new ManualCompactionResult(_session, Compacted: true);
+            },
             ClearContextAsync = ClearContextAsync,
             SetStatus = status => ShowShellToast(status, ShellToastKind.Info),
             NotifyCommandStatesChanged = NotifyCommandStatesChanged

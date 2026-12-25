@@ -99,7 +99,7 @@ internal static partial class ChatEventSerializer
     /// path). The page answers <c>snapshotRestored</c> or <c>snapshotMiss</c>; a miss (or no answer
     /// in time) means the caller must run the normal replay.
     /// </summary>
-    public static string SerializeSwitchSessionCommand(string sessionId, string revision, int renderGeneration) =>
+    public static string SerializeSwitchSessionCommand(string sessionId, string? revision, int renderGeneration) =>
         JsonSerializer.Serialize(
             new
             {

@@ -17,4 +17,5 @@
 @import "../features/knowledge/knowledge.css";
 @import "../features/teams/teams.css";
 @import "../features/timeline/activity-icons.css";
+@import "../features/timeline/chat-loop.css";
 @import "../features/shell/update-modal.css";

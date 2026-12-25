@@ -263,6 +263,98 @@ describe("TimelineStore", () => {
     expect(store.getSnapshot().entries).toHaveLength(1);
   });
 
+  it("paints a cached session immediately when switchSession omits revision", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [{ type: "USER_MESSAGE", messageId: "u1", text: "cached", seq: 1 }],
+      },
+      (p) => posted.push(p)
+    );
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s2",
+        revision: "r2",
+        renderGeneration: 2,
+        replayComplete: true,
+        events: [{ type: "USER_MESSAGE", messageId: "u2", text: "other", seq: 1 }],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s1", renderGeneration: 3 },
+      (p) => posted.push(p)
+    );
+    expect(posted[posted.length - 1].type).toBe("snapshotRestored");
+    expect((store.getSnapshot().entries[0] as { text?: string }).text).toBe("cached");
+  });
+
+  it("keeps the previous session on screen until a miss replay completes", () => {
+    const store = new TimelineStore();
+    const posted: Record<string, unknown>[] = [];
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s1",
+        revision: "r1",
+        renderGeneration: 1,
+        replayComplete: true,
+        events: [{ type: "USER_MESSAGE", messageId: "u1", text: "keep me", seq: 1 }],
+      },
+      (p) => posted.push(p)
+    );
+
+    store.handleCommand(
+      { command: "switchSession", sessionId: "s2", revision: "r2", renderGeneration: 2 },
+      (p) => posted.push(p)
+    );
+    expect(store.getSnapshot().entries).toHaveLength(1);
+    expect((store.getSnapshot().entries[0] as { text?: string }).text).toBe("keep me");
+
+    store.handleCommand(
+      {
+        command: "replay",
+        sessionId: "s2",
+        renderGeneration: 2,
+        replayComplete: false,
+        events: [
+          { type: "RESET_TIMELINE" },
+          { type: "USER_MESSAGE", messageId: "u2", text: "incoming", seq: 0 },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+    expect((store.getSnapshot().entries[0] as { text?: string }).text).toBe("keep me");
+
+    store.handleCommand(
+      {
+        command: "append",
+        renderGeneration: 2,
+        replayComplete: true,
+        revision: "r2",
+        events: [
+          {
+            type: "STATIC_ASSISTANT_HTML",
+            messageId: "a2",
+            markdown: "done",
+            seq: 2_000,
+          },
+        ],
+      },
+      (p) => posted.push(p)
+    );
+    expect(store.getSnapshot().sessionId).toBe("s2");
+    expect(store.getSnapshot().entries.map((e) => e.kind)).toEqual(["user", "assistant"]);
+  });
+
   it("does not restore a prepend-shifted snapshot against the original page revision", () => {
     const store = new TimelineStore();
     const posted: Record<string, unknown>[] = [];

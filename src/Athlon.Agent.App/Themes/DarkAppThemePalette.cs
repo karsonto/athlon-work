@@ -85,7 +85,7 @@ public static class DarkAppThemePalette
         SurfaceActive = C("#27272A"),
 
         // Chat bubbles
-        UserBubble = C("#27272A"),
+        UserBubble = C("#232327"),
         UserBubbleOpacity = 1,
         AssistantBubble = C("#141414"),
 

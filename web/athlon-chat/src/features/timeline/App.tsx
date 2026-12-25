@@ -10,7 +10,7 @@ import {
   type TurnActivityEntry,
   type TurnActivityItem,
 } from "../../protocol/types";
-import { t } from "../../utils/i18n";
+import { calendarDayKey, formatDayLabel, t } from "../../utils/i18n";
 import { shouldShowEmptyComposerHero } from "./sessionTitle";
 import { UserMessageRow } from "./UserMessageRow";
 import { AssistantMessageRow } from "./AssistantMessageRow";
@@ -21,10 +21,15 @@ import { ToolCallCard } from "./ToolCallCard";
 import { PlanClarifyCard, PlanReadyCard } from "./PlanCards";
 import { CompactionCard } from "./CompactionCard";
 import { ImageLightbox } from "./ImageLightbox";
+import { ChatLoopChrome } from "./ChatLoopChrome";
 import { ComposerDock } from "../composer/ComposerDock";
 import { ChatHeader } from "../shell/ChatHeader";
 import { StatusFooter } from "./StatusFooter";
-import { QuestionRail, buildQuestionRailItems } from "./QuestionRail";
+import {
+  QuestionRail,
+  buildQuestionRailItems,
+  conversationMessageCount,
+} from "./QuestionRail";
 
 /** Turn-scoped Expand all: generation bumps force every fold in the turn to sync. */
 export type TurnExpandCommand = { generation: number; expand: boolean };
@@ -264,6 +269,19 @@ function stableExpandCallback(
   return cb;
 }
 
+function dayDividerBefore(entries: TimelineEntry[], index: number): string {
+  const entry = entries[index];
+  if (!entry || entry.kind !== "user") return "";
+  const key = calendarDayKey(entry.startedAt);
+  if (!key) return "";
+  for (let i = index - 1; i >= 0; i--) {
+    const prev = entries[i];
+    if (prev.kind !== "user") continue;
+    return calendarDayKey(prev.startedAt) === key ? "" : formatDayLabel(entry.startedAt);
+  }
+  return formatDayLabel(entry.startedAt);
+}
+
 function renderEntry(
   entry: TimelineEntry,
   ttsEnabled: boolean,
@@ -348,18 +366,19 @@ export function App() {
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const shownSessionRef = useRef<string | null>(null);
+  const [sessionEnter, setSessionEnter] = useState(false);
   const [turnExpand, setTurnExpand] = useState<Record<string, TurnExpandCommand>>({});
   const displayEntries = useMemo(
     () => consolidateTurnActivities(state.entries),
     [state.entries]
   );
   const questionRailItems = useMemo(
-    () =>
-      buildQuestionRailItems(
-        displayEntries.filter((entry): entry is Extract<TimelineEntry, { kind: "user" }> =>
-          entry.kind === "user"
-        )
-      ),
+    () => buildQuestionRailItems(displayEntries),
+    [displayEntries]
+  );
+  const railMessageCount = useMemo(
+    () => conversationMessageCount(displayEntries),
     [displayEntries]
   );
   const onToggleTurnExpand = useCallback((turnKey: string, expand: boolean) => {
@@ -382,6 +401,18 @@ export function App() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const nextId = state.sessionId;
+    if (!nextId) return;
+    if (shownSessionRef.current && shownSessionRef.current !== nextId) {
+      setSessionEnter(true);
+      const timer = window.setTimeout(() => setSessionEnter(false), 140);
+      shownSessionRef.current = nextId;
+      return () => window.clearTimeout(timer);
+    }
+    shownSessionRef.current = nextId;
+  }, [state.sessionId]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -426,7 +457,7 @@ export function App() {
       <ChatHeader composer={composerState} layout={layoutState} />
       <div className={`chat-shell-body${isEmptyWithComposer ? " is-empty-shell" : ""}`}>
         {!isEmptyWithComposer ? (
-          <div className="chat-scroll-host">
+          <div className={`chat-scroll-host${sessionEnter ? " is-session-enter" : ""}`}>
             <div id="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
               <div id="empty-state" className="empty-state" aria-hidden="true" />
               <div id="messages">
@@ -447,8 +478,9 @@ export function App() {
                     </button>
                   </div>
                 ) : null}
-                {displayEntries.map((entry) =>
-                  renderEntry(
+                {displayEntries.map((entry, index) => {
+                  const dayLabel = dayDividerBefore(displayEntries, index);
+                  const row = renderEntry(
                     entry,
                     state.ttsEnabled,
                     state.ttsMessageId,
@@ -456,14 +488,30 @@ export function App() {
                     state.themeVersion,
                     turnExpand,
                     onToggleTurnExpand
-                  )
-                )}
+                  );
+                  if (!dayLabel) return row;
+                  return (
+                    <div key={`day-wrap:${entry.key}`} className="chat-day-group">
+                      <div className="chat-day-divider">{dayLabel}</div>
+                      {row}
+                    </div>
+                  );
+                })}
                 {composerState.isBusy && !hasLiveWorkingIndicator(displayEntries) ? (
                   <ThinkingIndicator />
                 ) : null}
               </div>
             </div>
-            <QuestionRail items={questionRailItems} scrollRef={scrollRef} />
+            <ChatLoopChrome
+              scrollRef={scrollRef}
+              sessionId={state.sessionId}
+              entryCount={displayEntries.length}
+            />
+            <QuestionRail
+              items={questionRailItems}
+              messageCount={railMessageCount}
+              scrollRef={scrollRef}
+            />
           </div>
         ) : null}
         <ComposerDock state={composerState} workspaceMaximized={layoutState.workspaceMaximized} />

@@ -145,7 +145,7 @@ public sealed class SessionNavigationStore
             ActiveWorkspaceId = entry.ActiveWorkspaceId
         };
 
-    private bool TryGetCachedSession(string sessionId, out AgentSession session)
+    public bool TryGetCachedSession(string sessionId, out AgentSession session)
     {
         lock (_cacheLock)
         {

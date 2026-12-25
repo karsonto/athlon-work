@@ -15,17 +15,12 @@ import {
   UserEntry,
   resolveEventMarkdown,
 } from "../../protocol/types";
-
-interface SessionSnapshot {
-  revision: string;
-  entries: Map<string, TimelineEntry>;
-  liveTurn: number;
-  liveContentOrdinal: number;
-  maxSeq: number;
-  scrollTop: number;
-}
-
-const MAX_SESSION_SNAPSHOTS = 8;
+import {
+  rememberSessionSnapshot,
+  snapshotMatchesRevision,
+  takeSessionSnapshot,
+  type SessionSnapshot,
+} from "./timelineSessionSnapshots";
 
 /** Matches host TimelineOrderPolicy turn band so live + replay seq share one namespace. */
 const TURN_BAND = 1_000_000;
@@ -53,6 +48,11 @@ class TimelineStore {
   private currentSessionId: string | null = null;
   private renderedRevision: string | null = null;
   private currentScrollTop = 0;
+  /**
+   * Incoming replay for a different session is buffered until the last shard so the
+   * previous transcript stays on screen instead of flashing empty / half-built.
+   */
+  private replayHold: { sessionId: string | null; events: AguiEvent[] } | null = null;
   /**
    * True while older history is being merged in. Those events are already numbered by the host,
    * so they must not advance the live turn counters (a hydrated page would otherwise inflate
@@ -212,6 +212,46 @@ class TimelineStore {
     }
   }
 
+  private shouldHoldIncomingReplay(sessionId?: string): boolean {
+    return Boolean(
+      sessionId &&
+        this.state.sessionId &&
+        sessionId !== this.state.sessionId &&
+        this.state.entries.length > 0
+    );
+  }
+
+  private bufferReplayHold(
+    sessionId: string | undefined,
+    events: AguiEvent[] | undefined,
+    complete: boolean
+  ) {
+    if (!this.replayHold || (sessionId && this.replayHold.sessionId && sessionId !== this.replayHold.sessionId)) {
+      this.replayHold = { sessionId: sessionId || this.currentSessionId, events: [] };
+    }
+    if (events && events.length > 0) {
+      this.replayHold.events.push(...events);
+    }
+    if (complete) {
+      const held = this.replayHold;
+      this.replayHold = null;
+      if (held.sessionId) this.currentSessionId = held.sessionId;
+      this.applyReplayEvents(held.events);
+    }
+  }
+
+  private applyReplayEvents(events: AguiEvent[] | undefined) {
+    this.beginBatch();
+    // Authoritative: replace the whole timeline. An empty event list still means
+    // "this is the full transcript" (clear-context / new chat), so always reset
+    // first — otherwise a host empty-replay leaves the previous session on screen.
+    this.resetTimeline();
+    for (const ev of events || []) {
+      this.handleEvent(ev);
+    }
+    this.endBatch(true);
+  }
+
   resetTimeline() {
     this.entriesMap.clear();
     this.liveTurn = 0;
@@ -229,39 +269,30 @@ class TimelineStore {
   }
 
   saveCurrentSnapshot() {
-    if (!this.currentSessionId || !this.renderedRevision) return;
-    if (this.snapshots.has(this.currentSessionId)) {
-      this.snapshots.delete(this.currentSessionId);
-    }
-    this.snapshots.set(this.currentSessionId, {
-      revision: this.renderedRevision,
+    if (!this.currentSessionId) return;
+    rememberSessionSnapshot(this.snapshots, this.currentSessionId, {
+      revision: this.renderedRevision ?? "",
       entries: new Map(this.entriesMap),
       liveTurn: this.liveTurn,
       liveContentOrdinal: this.liveContentOrdinal,
       maxSeq: this.maxSeq,
       scrollTop: this.currentScrollTop,
     });
-    while (this.snapshots.size > MAX_SESSION_SNAPSHOTS) {
-      const oldestKey = this.snapshots.keys().next().value;
-      if (oldestKey !== undefined) this.snapshots.delete(oldestKey);
-    }
   }
 
   switchSession(sessionId?: string, revision?: string): boolean {
+    this.replayHold = null;
     this.saveCurrentSnapshot();
-    if (!sessionId || !revision) return false;
-    const snap = this.snapshots.get(sessionId);
-    if (!snap || snap.revision !== revision) {
+    if (!sessionId) return false;
+    const snap = takeSessionSnapshot(this.snapshots, sessionId);
+    if (!snap || !snapshotMatchesRevision(snap, revision)) {
       this.currentSessionId = sessionId;
       this.renderedRevision = null;
       return false;
     }
-    // Refresh LRU order
-    this.snapshots.delete(sessionId);
-    this.snapshots.set(sessionId, snap);
 
     this.currentSessionId = sessionId;
-    this.renderedRevision = snap.revision;
+    this.renderedRevision = snap.revision || null;
     this.entriesMap = new Map(snap.entries);
     this.liveTurn = snap.liveTurn;
     this.liveContentOrdinal = snap.liveContentOrdinal;
@@ -296,18 +327,18 @@ class TimelineStore {
           }
           this.currentSessionId = command.sessionId;
         }
-        this.beginBatch();
-        // Authoritative: replace the whole timeline. An empty event list still means
-        // "this is the full transcript" (clear-context / new chat), so always reset
-        // first — otherwise a host empty-replay leaves the previous session on screen.
-        this.resetTimeline();
-        for (const ev of command.events || []) {
-          this.handleEvent(ev);
+        if (this.shouldHoldIncomingReplay(command.sessionId) || this.replayHold) {
+          this.bufferReplayHold(command.sessionId, command.events, Boolean(command.replayComplete));
+          break;
         }
-        this.endBatch(true);
+        this.applyReplayEvents(command.events);
         break;
       }
       case "append": {
+        if (this.replayHold) {
+          this.bufferReplayHold(this.replayHold.sessionId || undefined, command.events, Boolean(command.replayComplete));
+          break;
+        }
         this.beginBatch();
         for (const ev of command.events || []) {
           this.handleEvent(ev);
@@ -386,6 +417,7 @@ class TimelineStore {
         break;
       }
       case "reset": {
+        this.replayHold = null;
         this.beginBatch();
         this.resetTimeline();
         this.endBatch(false);

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { t } from "../../utils/i18n";
 import { type AtCompletionItem } from "./composerStore";
 import { ipcClient } from "../../protocol/ipc";
 import {
@@ -147,6 +149,7 @@ export function ComposerEditor({
   const [completionItems, setCompletionItems] = useState<AtCompletionItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [completionMode, setCompletionMode] = useState<"at" | "slash" | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const closeCompletion = () => {
     completionGenerationRef.current += 1;
@@ -168,10 +171,10 @@ export function ComposerEditor({
     if (!el) return;
     el.style.height = "auto";
     const minH = isEmptyLayout ? 68 : 28;
-    const maxH = 200;
+    const maxH = expanded ? Math.round(window.innerHeight * 0.52) : 200;
     const next = Math.max(minH, Math.min(maxH, el.scrollHeight));
     el.style.height = `${next}px`;
-  }, [isEmptyLayout]);
+  }, [isEmptyLayout, expanded]);
 
   const applyDom = useCallback(
     (text: string, caretIndex?: number) => {
@@ -519,7 +522,16 @@ export function ComposerEditor({
   const isEmpty = !value;
 
   return (
-    <div className="composer-editor-wrap">
+    <div className={`composer-editor-wrap${expanded ? " is-expanded" : ""}`}>
+      <button
+        type="button"
+        className="composer-expand-btn"
+        title={expanded ? t("collapseComposer", "Collapse composer") : t("expandComposer", "Expand composer")}
+        aria-label={expanded ? t("collapseComposer", "Collapse composer") : t("expandComposer", "Expand composer")}
+        onClick={() => setExpanded((prev) => !prev)}
+      >
+        {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+      </button>
       {completionOpen && completionItems.length > 0 ? (
         <div
           ref={completionPopupRef}

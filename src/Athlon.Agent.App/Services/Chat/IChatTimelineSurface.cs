@@ -58,6 +58,12 @@ public interface IChatTimelineSurface
 
     void InvalidateSessionSnapshotInPage(string? sessionId);
 
+    /// <summary>
+    /// Paint-first restore of a previously rendered session. Omits the content revision so the
+    /// page can swap the cached timeline in before the host reloads disk state.
+    /// </summary>
+    Task<bool> TryRestoreCachedSessionAsync(string sessionId);
+
     Task ApplyAssistantMarkdownAsync(
         ChatMessageViewModel message,
         bool streaming = false,

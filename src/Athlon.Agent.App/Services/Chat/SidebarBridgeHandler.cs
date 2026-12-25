@@ -20,6 +20,7 @@ public sealed class SidebarBridgeHandler : IDisposable
     private readonly WebBridgeDispatcher _bridge;
     private readonly ISidebarBridgeHost _shell;
     private readonly BridgeStatePusher _pusher;
+    private readonly SessionPinStore _pins;
     private bool _disposed;
 
     public SidebarBridgeHandler(
@@ -31,6 +32,7 @@ public sealed class SidebarBridgeHandler : IDisposable
     {
         _bridge = bridge;
         _shell = shell;
+        _pins = new SessionPinStore(new Athlon.Agent.Infrastructure.AppPathProvider());
         _pusher = new BridgeStatePusher(
             "sidebar",
             postJson,
@@ -147,6 +149,10 @@ public sealed class SidebarBridgeHandler : IDisposable
             if (item is not null && _shell.DeleteSessionCommand.CanExecute(item))
             {
                 await _shell.DeleteSessionCommand.ExecuteAsync(item).ConfigureAwait(true);
+                if (!string.IsNullOrWhiteSpace(sessionId))
+                {
+                    _pins.Forget(sessionId);
+                }
             }
 
             SchedulePushState();
@@ -169,6 +175,18 @@ public sealed class SidebarBridgeHandler : IDisposable
             if (_shell.RenameSessionCommand.CanExecute(item))
             {
                 await _shell.RenameSessionCommand.ExecuteAsync(item).ConfigureAwait(true);
+            }
+
+            SchedulePushState();
+            return new { ok = true };
+        });
+
+        bridge.RegisterSync(WebBridgeMethods.Sidebar.TogglePin, parameters =>
+        {
+            var sessionId = GetString(parameters, "sessionId");
+            if (!string.IsNullOrWhiteSpace(sessionId))
+            {
+                _pins.Toggle(sessionId);
             }
 
             SchedulePushState();
@@ -418,7 +436,8 @@ public sealed class SidebarBridgeHandler : IDisposable
                     metaText = item.MetaText,
                     statusText = item.StatusText,
                     isActive = item.IsActive,
-                    isRunning = item.IsRunning
+                    isRunning = item.IsRunning,
+                    isPinned = _pins.IsPinned(item.Id)
                 }).ToArray()
             }).ToArray(),
             queuedTurns = _shell.QueuedTurns.Select(q => new

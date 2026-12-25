@@ -16,6 +16,7 @@ public static class WebBridgeMethods
         public const string DebugAction = "composer.debugAction";
         public const string DeleteTaskPlan = "composer.deleteTaskPlan";
         public const string DropFiles = "composer.dropFiles";
+        public const string EditMessage = "composer.editMessage";
         public const string GetRunOnMenu = "composer.getRunOnMenu";
         public const string GetState = "composer.getState";
         public const string GetToolAccessMenu = "composer.getToolAccessMenu";
@@ -29,6 +30,7 @@ public static class WebBridgeMethods
         public const string QuestionSubmit = "composer.questionSubmit";
         public const string QueueRemove = "composer.queueRemove";
         public const string QueueSave = "composer.queueSave";
+        public const string Regenerate = "composer.regenerate";
         public const string RemoveDocument = "composer.removeDocument";
         public const string RemoveImage = "composer.removeImage";
         public const string SelectAttachments = "composer.selectAttachments";
@@ -63,6 +65,7 @@ public static class WebBridgeMethods
         public const string StopSession = "sidebar.stopSession";
         public const string ToggleGroup = "sidebar.toggleGroup";
         public const string ToggleSidebar = "sidebar.toggleSidebar";
+        public const string TogglePin = "sidebar.togglePin";
         public const string ToggleToolsNav = "sidebar.toggleToolsNav";
         public const string UpdateLater = "sidebar.updateLater";
         public const string UpdateRestart = "sidebar.updateRestart";

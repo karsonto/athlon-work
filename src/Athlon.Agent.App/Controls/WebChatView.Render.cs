@@ -454,7 +454,7 @@ public partial class WebChatView
     /// <c>snapshotRestored</c> for the current generation; every other outcome (miss, timeout,
     /// superseded render) returns false so the caller falls back to the authoritative replay.
     /// </summary>
-    private async Task<bool> TrySwitchSessionSnapshotAsync(string sessionId, string revision, int expectedGeneration)
+    private async Task<bool> TrySwitchSessionSnapshotAsync(string sessionId, string? revision, int expectedGeneration)
     {
         if (expectedGeneration != _renderGeneration || ChatWebView?.CoreWebView2 is null)
         {

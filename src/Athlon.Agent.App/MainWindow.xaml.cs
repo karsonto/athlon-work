@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private Windows.ComputerUseMonitorWindow? _computerUseMonitor;
 
     private ComposerBridgeHandler? _composerBridge;
+    private ChatRewriteBridgeHandler? _rewriteBridge;
     private SidebarBridgeHandler? _sidebarBridge;
     private WorkspaceBridgeHandler? _workspaceBridge;
     private ShellLayoutBridgeHandler? _layoutBridge;
@@ -111,6 +112,11 @@ public partial class MainWindow : Window
         StateChanged += OnMainWindowStateChanged;
 
         _composerBridge = new ComposerBridgeHandler(UnifiedShellWebView, UnifiedShellWebView, _viewModel);
+        _rewriteBridge = new ChatRewriteBridgeHandler(
+            UnifiedShellWebView.Bridge,
+            new ChatTurnRewriteService(_viewModel),
+            UnifiedShellWebView.Dispatcher,
+            afterRewrite: () => _composerBridge?.SchedulePushState());
         _sidebarBridge = new SidebarBridgeHandler(
             UnifiedShellWebView.Bridge,
             UnifiedShellWebView.PostRawJsonAsync,
@@ -459,6 +465,8 @@ public partial class MainWindow : Window
         _workspaceBridge = null;
         _sidebarBridge?.Dispose();
         _sidebarBridge = null;
+        _rewriteBridge?.Dispose();
+        _rewriteBridge = null;
         _composerBridge?.Dispose();
         _composerBridge = null;
 

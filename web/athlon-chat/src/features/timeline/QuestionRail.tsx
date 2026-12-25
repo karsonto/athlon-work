@@ -1,22 +1,75 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
-import { type UserEntry } from "../../protocol/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { type TimelineEntry } from "../../protocol/types";
+import { toSpeakableText } from "../../utils/i18n";
+
+const TL_MIN_W = 10;
+const TL_MAX_W = 22;
+const TL_MIN_MSGS = 5;
+const TL_CLOSE_MS = 140;
 
 export type QuestionRailItem = {
   messageId: string;
-  label: string;
+  title: string;
+  body: string;
+  length: number;
+  tickWidth: number;
 };
 
-function summarizeUserText(text: string, maxLen = 18): string {
+function clipPreview(text: string, maxLen: number): string {
   const cleaned = text.replace(/\s+/g, " ").trim();
-  if (!cleaned) return "…";
+  if (!cleaned) return "";
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, maxLen)}…`;
 }
 
-export function buildQuestionRailItems(users: UserEntry[]): QuestionRailItem[] {
-  return users.map((entry) => ({
-    messageId: entry.messageId,
-    label: summarizeUserText(entry.text || ""),
+function tickWidthFor(length: number, minL: number, maxL: number): number {
+  if (maxL <= minL) return (TL_MIN_W + TL_MAX_W) / 2;
+  const r = (length - minL) / (maxL - minL);
+  return Math.round((TL_MIN_W + r * (TL_MAX_W - TL_MIN_W)) * 4) / 4;
+}
+
+export function conversationMessageCount(entries: TimelineEntry[]): number {
+  let n = 0;
+  for (const entry of entries) {
+    if (entry.kind === "user" || entry.kind === "assistant") n += 1;
+  }
+  return n;
+}
+
+export function buildQuestionRailItems(entries: TimelineEntry[]): QuestionRailItem[] {
+  const turns: Array<Omit<QuestionRailItem, "tickWidth">> = [];
+  let current = -1;
+  for (const entry of entries) {
+    if (entry.kind === "user") {
+      const title = (entry.text || "").replace(/\s+/g, " ").trim();
+      turns.push({
+        messageId: entry.messageId,
+        title,
+        body: "",
+        length: title.length,
+      });
+      current = turns.length - 1;
+      continue;
+    }
+    if (entry.kind === "assistant" && current >= 0) {
+      const text = toSpeakableText(entry.markdown || "");
+      if (!text) continue;
+      const turn = turns[current];
+      turn.body = turn.body ? `${turn.body} ${text}` : text;
+      turn.length += text.length;
+    }
+  }
+
+  let minL = 0;
+  let maxL = 1;
+  turns.forEach((turn, index) => {
+    if (index === 0 || turn.length < minL) minL = turn.length;
+    if (turn.length > maxL) maxL = turn.length;
+  });
+
+  return turns.map((turn) => ({
+    ...turn,
+    tickWidth: tickWidthFor(turn.length, minL, maxL),
   }));
 }
 
@@ -33,22 +86,51 @@ function findUserMessageNode(
 
 export function QuestionRail({
   items,
+  messageCount,
   scrollRef,
 }: {
   items: QuestionRailItem[];
+  messageCount: number;
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [cardTop, setCardTop] = useState(0);
 
   const ids = useMemo(() => items.map((item) => item.messageId), [items]);
+  const visible = messageCount > TL_MIN_MSGS && items.length > 0;
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openHover = (index: number, target?: HTMLElement | null) => {
+    clearCloseTimer();
+    setHoverIndex(index);
+    const panel = panelRef.current;
+    const item = target ?? panel?.querySelectorAll<HTMLElement>(".question-rail-item")[index];
+    if (panel && item) {
+      setCardTop(item.offsetTop - panel.scrollTop + item.offsetHeight / 2);
+    }
+  };
+
+  const scheduleClose = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setHoverIndex(null);
+      closeTimerRef.current = null;
+    }, TL_CLOSE_MS);
+  };
 
   const syncActive = useCallback(() => {
     const root = scrollRef.current;
     if (!root || ids.length === 0) return;
 
-    // At (or near) the bottom: always highlight the latest question.
-    // Distance-to-top-anchor fails here when the last user turn is followed by a long reply.
     const distanceFromBottom =
       root.scrollHeight - root.scrollTop - root.clientHeight;
     if (distanceFromBottom <= 48) {
@@ -59,7 +141,6 @@ export function QuestionRail({
 
     const rootRect = root.getBoundingClientRect();
     const anchorY = rootRect.top + Math.min(120, rootRect.height * 0.22);
-    // Last user message that has scrolled past the reading anchor.
     let bestId = ids[0];
     for (const id of ids) {
       const node = findUserMessageNode(root, id);
@@ -77,7 +158,7 @@ export function QuestionRail({
 
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || ids.length < 2) return;
+    if (!root || !visible) return;
 
     syncActive();
     root.addEventListener("scroll", syncActive, { passive: true });
@@ -86,7 +167,7 @@ export function QuestionRail({
       root.removeEventListener("scroll", syncActive);
       window.removeEventListener("resize", syncActive);
     };
-  }, [ids, scrollRef, syncActive]);
+  }, [ids, scrollRef, syncActive, visible]);
 
   useEffect(() => {
     if (ids.length === 0) {
@@ -97,6 +178,8 @@ export function QuestionRail({
       setActiveId(ids[ids.length - 1] ?? null);
     }
   }, [activeId, ids]);
+
+  useEffect(() => () => clearCloseTimer(), []);
 
   const jumpTo = (messageId: string) => {
     const root = scrollRef.current;
@@ -110,39 +193,64 @@ export function QuestionRail({
     setActiveId(messageId);
   };
 
-  if (items.length < 2) return null;
+  if (!visible) return null;
+
+  const hoverItem = hoverIndex != null ? items[hoverIndex] : null;
+  const dense = items.length > 36;
 
   return (
     <nav
-      className={`question-rail${expanded ? " is-expanded" : ""}`}
-      aria-label="Questions"
-      onMouseEnter={() => setExpanded(true)}
-      onMouseLeave={() => setExpanded(false)}
-      onFocusCapture={() => setExpanded(true)}
+      className={`question-rail${dense ? " is-dense" : ""}`}
+      aria-label="Conversation timeline"
+      onMouseLeave={scheduleClose}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setExpanded(false);
+          scheduleClose();
         }
       }}
     >
-      <div className="question-rail-panel">
-        {items.map((item) => {
+      <div className="question-rail-panel" ref={panelRef}>
+        {items.map((item, index) => {
           const active = item.messageId === activeId;
+          const hovered = hoverIndex === index;
+          const width = hovered || active ? item.tickWidth : item.tickWidth * 0.55;
           return (
             <button
               key={item.messageId}
               type="button"
-              className={`question-rail-item${active ? " is-active" : ""}`}
-              title={item.label}
+              className={`question-rail-item${active ? " is-active" : ""}${
+                hovered ? " is-hovered" : ""
+              }`}
               aria-current={active ? "true" : undefined}
+              aria-label={item.title || "Turn"}
+              onMouseEnter={(e) => openHover(index, e.currentTarget)}
+              onFocus={(e) => openHover(index, e.currentTarget)}
               onClick={() => jumpTo(item.messageId)}
             >
-              <span className="question-rail-label">{item.label}</span>
-              <span className="question-rail-tick" aria-hidden="true" />
+              <span
+                className="question-rail-tick"
+                aria-hidden="true"
+                style={{ width: `${width}px` }}
+              />
             </button>
           );
         })}
       </div>
+      {hoverItem && hoverIndex != null ? (
+        <div
+          className="question-rail-card"
+          style={{ top: `${cardTop}px` }}
+          onMouseEnter={() => openHover(hoverIndex)}
+          onClick={() => jumpTo(hoverItem.messageId)}
+        >
+          <div className="question-rail-card-title">
+            {clipPreview(hoverItem.title, 96) || "…"}
+          </div>
+          {hoverItem.body ? (
+            <div className="question-rail-card-body">{clipPreview(hoverItem.body, 180)}</div>
+          ) : null}
+        </div>
+      ) : null}
     </nav>
   );
 }

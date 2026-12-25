@@ -211,6 +211,33 @@
   <data name="Chat_DeleteBusy" xml:space="preserve">
     <value>Stop the current turn before deleting</value>
   </data>
+  <data name="Chat_Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Chat_Regenerate" xml:space="preserve">
+    <value>Regenerate</value>
+  </data>
+  <data name="Chat_Quote" xml:space="preserve">
+    <value>Quote</value>
+  </data>
+  <data name="Chat_JumpToLatest" xml:space="preserve">
+    <value>Jump to latest</value>
+  </data>
+  <data name="Chat_FindInChat" xml:space="preserve">
+    <value>Find in conversation</value>
+  </data>
+  <data name="Chat_ExpandComposer" xml:space="preserve">
+    <value>Expand composer</value>
+  </data>
+  <data name="Chat_CollapseComposer" xml:space="preserve">
+    <value>Collapse composer</value>
+  </data>
+  <data name="Chat_RewriteBusy" xml:space="preserve">
+    <value>Stop the current turn before editing or regenerating</value>
+  </data>
+  <data name="Chat_RewriteFailed" xml:space="preserve">
+    <value>Couldn't edit or regenerate this message</value>
+  </data>
   <data name="Chat_ExpandCompactionDone" xml:space="preserve">
     <value>Expanded pre-compaction messages ({0})</value>
   </data>

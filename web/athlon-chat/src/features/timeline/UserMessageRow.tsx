@@ -1,11 +1,14 @@
-import { memo, useEffect, useMemo, useState } from "react";
-import { Check, ChevronsDownUp, ChevronsUpDown, Copy, GitFork, Trash2 } from "lucide-react";
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Check, ChevronsDownUp, ChevronsUpDown, Copy, GitFork, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { type UserEntry } from "../../protocol/types";
 import { postToHost } from "../../protocol/bridge";
+import { ipcClient } from "../../protocol/ipc";
+import { composerStore } from "../composer/composerStore";
 import { timelineStore } from "./timelineStore";
 import { parseClarificationAnswers } from "./clarificationAnswers";
 import { formatMessageTime, t } from "../../utils/i18n";
 import { ClarificationAnswerBubble } from "./ClarificationAnswerBubble";
+import { MarkdownContent } from "./MarkdownContent";
 
 export const UserMessageRow = memo(function UserMessageRow({
   entry,
@@ -17,6 +20,11 @@ export const UserMessageRow = memo(function UserMessageRow({
   onToggleTurnExpand?: (expand: boolean) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const isBusy = useSyncExternalStore(
+    composerStore.subscribe,
+    () => composerStore.getSnapshot().isBusy,
+    () => composerStore.getSnapshot().isBusy
+  );
   const clarification = useMemo(
     () => (entry.text ? parseClarificationAnswers(entry.text) : null),
     [entry.text]
@@ -66,7 +74,7 @@ export const UserMessageRow = memo(function UserMessageRow({
           {clarification ? (
             <ClarificationAnswerBubble data={clarification} />
           ) : entry.text ? (
-            <div className="user-text">{entry.text}</div>
+            <MarkdownContent content={entry.text} className="user-text" />
           ) : null}
         </div>
       </div>
@@ -82,6 +90,32 @@ export const UserMessageRow = memo(function UserMessageRow({
               onClick={handleCopy}
             >
               {copied ? <Check size={13} strokeWidth={1.75} /> : <Copy size={13} strokeWidth={1.75} />}
+            </button>
+            <button
+              type="button"
+              className="message-action-btn"
+              title={t("edit", "Edit")}
+              disabled={isBusy}
+              onClick={() =>
+                void ipcClient
+                  .invoke("composer.editMessage", { messageId: entry.messageId }, 120_000)
+                  .catch(() => {})
+              }
+            >
+              <Pencil size={13} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              className="message-action-btn"
+              title={t("regenerate", "Regenerate")}
+              disabled={isBusy}
+              onClick={() =>
+                void ipcClient
+                  .invoke("composer.regenerate", { messageId: entry.messageId }, 120_000)
+                  .catch(() => {})
+              }
+            >
+              <RotateCcw size={13} strokeWidth={1.75} />
             </button>
             <button
               type="button"

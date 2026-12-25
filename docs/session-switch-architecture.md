@@ -18,10 +18,12 @@ Layer overview: [`architecture.md`](architecture.md). AI edit rules: [`../AGENTS
 ```
 MainShellViewModel.SessionSwitch.cs     OpenSessionByIdAsync / LoadSessionInternalAsync
   -> PrepareSessionForSwitchAsync       save outgoing draft, persist
+  -> TryPaintResidentSessionAsync       cached session + JS snapshot paint first
+  -> LoadSnapshotAsync                  display page / disk reconcile after first paint
   -> LoadFullSessionAndAdoptAsync       hydrate the display window (paged)
   -> SwitchDisplayedSession             reuse the shell WebChatView (no re-create)
      -> WorkspacePane.BindDisplayedSession  swap session-scoped Terminal/Browser tab bag
-  -> SessionTurnUiController.SyncChatView(immediate)
+  -> SessionTurnUiController.SyncChatView(immediate)   skipped when resident paint still matches
      -> SessionTurnUiController.Display.cs   HydrateDisplayAsync (vm rebuild)
      -> WebChatView.LoadMessagesAsync        replay shards -> WebView2
         -> timelineStore.handleCommand       React AG-UI / replay path
@@ -76,8 +78,10 @@ Resolution order for a session turn:
 2. **Markdown HTML memoization** (implemented) - `MarkdownHtmlRenderer.ToHtmlFragment`
    - content-hash LRU (256 entries, 32 KiB/entry) so even a cold session avoids re-rendering the
      same Markdown fragment twice.
-3. **JS per-session DOM snapshot** (not yet implemented) - planned follow-up: keep a per-session
-   timeline root so a hit swaps state instead of full replay rebuild.
+3. **JS per-session timeline snapshot** (implemented) - `timelineStore` keeps up to 12 recently
+   visited sessions. A revisit first posts `switchSession` without a revision so the page can
+   paint the cached timeline immediately (Alma-style resident thread). Disk load and, if the
+   page changed, authoritative replay run after that first paint.
 
 ## Invalidation matrix (conservative: unsure => miss)
 

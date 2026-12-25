@@ -86,6 +86,9 @@ public partial class App : Application
                 new SessionTurnHostRunProbe(sp.GetRequiredService<SessionTurnHost>()));
             services.AddSingleton<QueuedTurnPresenter>();
             services.AddSingleton<ComposerAtCompletionService>();
+            services.AddSingleton<ComposerUiStateStore>();
+            services.AddSingleton<IComposerSlashCommand, CompactSlashCommand>();
+            services.AddSingleton<IComposerSlashCommand, ClearSlashCommand>();
             services.AddSingleton<IComposerSlashCommandRegistry>(sp =>
                 new ComposerSlashCommandRegistry(sp.GetServices<IComposerSlashCommand>()));
             services.AddSingleton<ComposerSlashCommandExecutor>();
